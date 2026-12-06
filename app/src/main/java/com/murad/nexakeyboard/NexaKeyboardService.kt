@@ -3098,12 +3098,13 @@ class NexaKeyboardService : InputMethodService() {
     private fun iconScaleDp(baseDp: Int): Int =
         Math.round(baseDp * keyHeightDp / 44f)
 
-    // v2.7.52 (1) — টুলবার আইকন: কি-সাইজের সাথে বাড়ে, তবে
-    // ২৮dp-এ ক্যাপ (৩২dp স্ট্রিপে জায়গা রাখতে — স্ট্রিপ ৩২dp-ই
-    // থাকবে, বাড়বে না)। short-এ ২৪dp, medium-এ ২৭dp, tall-এ ২৮dp।
-    // v2.7.52-TOOLBAR-ICON-SCALE
+    // v2.7.53 — টুলবার আইকন: বেস স্মলে ১৮dp (v2.7.52-এর
+    // ২৪dp স্মলে বড় দেখাত — মুরাদ, ২১:৩২); কি-সাইজের সাথে
+    // বাড়ে (iconScaleDp-এর মতোই), তবে ২৮dp-এ ক্যাপ (৩২dp
+    // স্ট্রিপে জায়গা রাখতে)। short-এ ১৮dp, medium-এ ২০dp,
+    // tall-এ ২৩dp। v2.7.53-TOOLBAR-ICON-BASE
     private fun toolbarIconSizeDp(): Int =
-        minOf(28, Math.round(24f * keyHeightDp / 44f))
+        minOf(28, Math.round(18f * keyHeightDp / 44f))
 
     /** টুলবার আইটেমের আইকন ভিউ (vector বা monochrome গ্লিফ)। */
     private fun toolbarItemIconView(item: String): View {
@@ -3140,11 +3141,11 @@ class NexaKeyboardService : InputMethodService() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor())
-            // v2.7.52 (3) — উপরের প্যাডিং ৪dp → ০dp: হেডার-লেখা
-            // Dictionary-র মতো ২dp থেকে শুরু হবে (৪dp প্যাডিং +
-            // ৬dp sectionHeader-প্যাডিংয়ে ১০dp হয়ে যেত)।
-            // v2.7.52-PANEL-TOP-PAD
-            setPadding(dp(4), dp(0), dp(4), dp(4))
+            // v2.7.53 — বাম প্যাডিং ৪dp → ০dp (হেডার-লেখা
+            // Dictionary-র মতো ১২dp থেকে শুরু হবে) আর উপরের
+            // প্যাডিং ০dp → ২dp: হেডার ৪৮dp-তে সেন্টার হয়ে
+            // লেখা ২৬dp লাইনে থাকে। v2.7.53-PANEL-HEADER-ALIGN
+            setPadding(dp(0), dp(2), dp(4), dp(4))
         }
         val visible = toolbarOrder
         // v2.7.12 (৪) — লুকানো আইটেমের ক্রমও সেভ করা
@@ -3202,11 +3203,16 @@ class NexaKeyboardService : InputMethodService() {
         textSize = 14f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor())
-        // v2.7.52 (3) — প্যাডিং Dictionary-র মতো (উপর ২dp/নিচ
-        // ৬dp): আগে উল্টো ছিল (উপর ৬dp/নিচ ২dp) বলে লেখা ~৪dp
-        // নিচে বসত; প্যানেল বদলালে হেডিং লাফাত।
-        // v2.7.52-HEADER-PADDING
-        setPadding(dp(8), dp(2), dp(8), dp(6))
+        // v2.7.53 — হেডার উচ্চতা ৪৮dp ফিক্সড, লেখা সেন্টারে
+        // (২৬dp লাইন); উপর/নিচের প্যাডিং তোলা (উচ্চতা ফিক্সড
+        // বলে সেন্টারিং-ই অবস্থান ঠিক করে)।
+        // v2.7.53-HEADER-HEIGHT
+        setPadding(dp(8), dp(0), dp(8), dp(0))
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(48)
+        )
     }
 
     /** ৫ কলামের কার্ড-গ্রিড (সারি করে LinearLayout দিয়ে)।
@@ -3348,10 +3354,11 @@ class NexaKeyboardService : InputMethodService() {
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor())
-            // v2.7.52 (3) — উপরের প্যাডিং ৪dp → ০dp: হেডার-লেখা
-            // Dictionary-র মতো ২dp থেকে শুরু হবে (৪dp প্যাডিংয়ে
-            // ৬dp হয়ে যেত)। v2.7.52-MODE-TOP-PAD
-            setPadding(dp(4), dp(0), dp(4), dp(4))
+            // v2.7.53 — বাম প্যাডিং ৪dp → ০dp (হেডার-লেখা
+            // Dictionary-র মতো ১২dp থেকে শুরু হবে) আর উপরের
+            // প্যাডিং ০dp → ২dp: হেডার ৪৮dp-তে সেন্টার হয়ে
+            // লেখা ২৬dp লাইনে থাকে। v2.7.53-MODE-HEADER-ALIGN
+            setPadding(dp(0), dp(2), dp(4), dp(4))
         }
         list.addView(TextView(this).apply {
             text = "AI Writing Mode"
@@ -3362,8 +3369,16 @@ class NexaKeyboardService : InputMethodService() {
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
-            setPadding(dp(8), dp(2), dp(8), dp(6))
-            gravity = Gravity.START
+            // v2.7.53 — হেডার উচ্চতা ৪৮dp ফিক্সড, লেখা সেন্টারে
+            // (২৬dp লাইন); উপর/নিচের প্যাডিং তোলা (উচ্চতা
+            // ফিক্সড বলে সেন্টারিং-ই অবস্থান ঠিক করে)।
+            // v2.7.53-HEADER-HEIGHT
+            setPadding(dp(8), dp(0), dp(8), dp(0))
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            )
         })
         val current = SettingsStore.tone(this)
         val row = LinearLayout(this).apply {
@@ -4242,22 +4257,22 @@ class NexaKeyboardService : InputMethodService() {
         // হেডারের মতো): হেডার থাকলে গ্রিড একটু নিচে নামে,
         // দেখতে সুন্দর লাগে (মুরাদ, ১৫:৫০)। ট্যাব বদলালে
         // refreshKeyboard() প্যানেল আবার বানায়, তাই
-        // হেডারের নামও বদলে যায়। উচ্চতা ফিক্সড ২৮dp —
-        // গ্রিড থেকে ২৮dp কমানো, মোট উচ্চতা আগের মতোই।
-        val emojiHeaderH = dp(28)
+        // হেডারের নামও বদলে যায়। উচ্চতা ফিক্সড ৪৮dp (+ ২dp
+        // উপর মার্জিন) — গ্রিড থেকে ৫০dp কমানো, মোট উচ্চতা আগের মতোই।
+        val emojiHeaderH = dp(48)
         root.addView(TextView(this).apply {
             text = cat.name
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
-            // v2.7.52 (3) — হেডার-লেখা Dictionary-র মতো ২dp
-            // থেকে শুরু হবে: আগে ২৮dp হেডারে মাঝখানে বসে ~৪.৫dp
-            // নিচে থাকত। v2.7.52-EMOJI-HEADER-ALIGN
-            setPadding(dp(8), dp(2), dp(8), 0)
-            gravity = Gravity.START or Gravity.TOP
+            // v2.7.53 — হেডার উচ্চতা ৪৮dp ফিক্সড (+ ২dp উপর
+            // মার্জিন), লেখা সেন্টারে (২৬dp লাইন); উপর/নিচের
+            // প্যাডিং তোলা। v2.7.53-HEADER-HEIGHT
+            setPadding(dp(8), dp(0), dp(8), 0)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, emojiHeaderH
-            )
+            ).apply { topMargin = dp(2) }
         })
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (chunk in cat.emojis.chunked(8)) {
@@ -4277,7 +4292,7 @@ class NexaKeyboardService : InputMethodService() {
                 // তাই গ্রিড ৩২dp লম্বা: মোট উচ্চতা অক্ষরের কীবোর্ডের
                 // সমান (৩২+২৩০+১২dp) — কীবোর্ড আর নিচে নামে না।
                 // v2.7.50 (7) — ট্যাব-সারির (এক সারি) জায়গা কমানো।
-                rowsAreaHeightPx() - 2 * rowPx + dp(32) - emojiHeaderH
+                rowsAreaHeightPx() - 2 * rowPx + dp(32) - emojiHeaderH - dp(2)
             )
             addView(grid)
         }
@@ -4455,9 +4470,13 @@ class NexaKeyboardService : InputMethodService() {
         // হলো; বন্ধ শুধু বামের ☰→✕ দিয়ে।
         val header = FrameLayout(this).apply {
             setPadding(dp(8), dp(2), dp(8), dp(6))
+            // v2.7.53 — হেডার উচ্চতা ৫৬dp ফিক্সড (৪৮dp কনটেন্ট
+            // + ২/৬dp প্যাডিং — Clipboard হেডারের সমান): লেখা
+            // আর "+ Add" সেন্টারে বসে, সব হেডারের লেখা একই
+            // লাইনে (২৬dp) থাকে। v2.7.53-HEADER-HEIGHT
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(56)
             )
         }
         // v2.7.32 (3) — ব্যাক তীর (←) তোলা হলো।
@@ -4647,10 +4666,17 @@ class NexaKeyboardService : InputMethodService() {
     private fun addDictionaryAddRows(panel: LinearLayout) {
         // ---- Header: title + Cancel (v2.7.36 (5) — বামের ←
         // তীর বাদ; ডানের Cancel-ই Add মোড থেকে তালিকায় ফেরে) ----
+        // v2.7.53 — হেডার উচ্চতা ৫৬dp ফিক্সড (অন্য হেডারের
+        // সমান): লেখা সেন্টারে বসে, সব হেডারের লেখা একই লাইনে
+        // (২৬dp) থাকে। v2.7.53-HEADER-HEIGHT
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(2), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(56)
+            )
         }
         header.addView(TextView(this).apply {
             text = "Add shortcut"
@@ -4943,11 +4969,12 @@ class NexaKeyboardService : InputMethodService() {
         // টগল, বল ডানে = অন)। আগের চিকন লাইন+বল সুইচ বাদ।
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            // v2.7.52 (3) — gravity TOP: ৪০dp টগলে সারি লম্বা
-            // বলে লেখা মাঝখানে বসে ~১৪dp নিচে নেমে যেত; এখন
-            // লেখা Dictionary-র মতো ২dp থেকে শুরু হবে।
-            // v2.7.52-CLIP-HEADER-GRAVITY
-            gravity = Gravity.TOP
+            // v2.7.53 — gravity CENTER_VERTICAL: লেখা, আইকন
+            // বাটন, টগল — সবগুলোর সেন্টার একই লাইনে (টগলের
+            // লাইন); TOP-এ সিঁড়ির মতো হতো। সব হেডারের লেখা
+            // একই লাইনে (২৬dp) থাকে।
+            // v2.7.53-CLIP-HEADER-CENTER
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(2), dp(8), dp(6))
         }
         // v2.7.32 (4) — ব্যাক বাটন (←) তোলা হলো।
@@ -4968,58 +4995,46 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.7 (১১) — প্যানেলেই 'Clear clipboard history':
         // এক চাপে আনপিন করা হিস্ট্রি মুছে যাবে (পিন করা
         // আইটেম থাকবে); Undo বারে ফেরানো যাবে।
-        // v2.7.52 (6) — Clear/Edit/Done টেক্সটের মাপে (compact):
-        // মাঝের জায়গায় সেন্টার করা গ্রুপ; প্রতিটা বাটন
-        // WRAP_CONTENT, লেখা আর আউটলাইনের মাঝে অল্প ফাঁকা
-        // (প্যাডিং ৬/৮dp) — আউটলাইন লেখার গায়ে লাগানো নয়
-        // (মুরাদ, ২১:০২)। v2.7.52-CLIP-HEADER-BTNS
+        // v2.7.53 — Clear/Edit/Done আইকন (মুরাদ, ২১:৩৮):
+        // টেক্সট বাটনের বদলে আইকন — Clear=ট্র্যাশ ক্যান,
+        // Edit=পেনসিল, Done=টিক চিহ্ন; মাঝের জায়গায় সেন্টার
+        // করা গ্রুপ; প্রতিটা আইকন ২৪dp, ট্যাপ-এরিয়া ৪০dp,
+        // ripple আছে, আউটলাইন নেই। v2.7.53-CLIP-HEADER-ICONS
         val midRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(midRow)
-        midRow.addView(TextView(this).apply {
-            text = "Clear"
-            textSize = 14f
-            setTextColor(textColor())
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            background = headerButtonBg()
+        midRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_delete_trash)
+            setColorFilter(textColor())
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "Clear"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            background = toolbarRippleBg()
             setOnClickListener { clearClipboardHistoryFromPanel() }
         })
-        midRow.addView(TextView(this).apply {
-            text = "Edit"
-            textSize = 14f
-            setTextColor(textColor())
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(8) }
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            background = headerButtonBg()
+        midRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_edit_pencil)
+            setColorFilter(textColor())
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "Edit"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
+            background = toolbarRippleBg()
             visibility = if (clipboardEditMode) View.GONE else View.VISIBLE
             setOnClickListener {
                 clipboardEditMode = !clipboardEditMode
                 refreshKeyboard()
             }
         })
-        midRow.addView(TextView(this).apply {
-            text = "Done"
-            textSize = 14f
-            setTextColor(textColor())
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(8) }
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            background = headerButtonBg()
+        midRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_done_check)
+            setColorFilter(textColor())
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "Done"
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
+            background = toolbarRippleBg()
             visibility = if (clipboardEditMode) View.VISIBLE else View.GONE
             setOnClickListener {
                 clipboardEditMode = !clipboardEditMode
