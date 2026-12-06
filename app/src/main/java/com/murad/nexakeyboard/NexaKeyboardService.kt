@@ -543,14 +543,16 @@ class NexaKeyboardService : InputMethodService() {
     // timeout-ই থামা শেষ করে।
     private var voiceStopping = false
     private var voiceStopTimeoutRunnable: Runnable? = null
-    // v2.7.54 (P1) — সেগমেন্ট-স্টার্ট ওয়াচডগ + recognizer
-    // পুনর্ব্যবহার: একটাই recognizer পুরো সেশনে (বারবার
-    // destroy/create নয়); সেগমেন্ট শুরু না হলে (~১৫০০ms-এ
-    // onReadyForSpeech/partial/result/error কিছু না এলে)
-    // ওয়াচডগ ধরে আবার চেষ্টা করে। voiceForceRecreate সত্যি
-    // হলে পরের সেগমেন্ট নতুন recognizer দিয়ে শুরু হয়
-    // (ERROR_CLIENT / ERROR_RECOGNIZER_BUSY-র ফলব্যাক)।
-    private var voiceForceRecreate = false
+    // v2.7.55 — P1-1 রিভার্ট: প্রতি সেগমেন্টে নতুন recognizer
+    // (v2.7.53-এর মতো, destroy+recreate)। v2.7.54-এ একটাই
+    // recognizer পুনর্ব্যবহার করায় সেটা শুরু হয়েছে দেখালেও
+    // আসলে অডিও ধরত না — পুরো ডিক্টেশন হারিয়ে "কোনো ভয়েস
+    // ইনপুট পাওয়া যায়নি" আসত (v2.5.7-এর মন্তব্যেও লেখা ছিল
+    // পুনর্ব্যবহারে ERROR_RECOGNIZER_BUSY/ERROR_CLIENT হয়)।
+    // সেগমেন্ট-স্টার্ট ওয়াচডগ (~১৫০০ms) রাখা হলো — নতুন
+    // recognizer-এর সাথেও কাজ করে (শুরু না হলে ধ্বংস করে
+    // আবার চেষ্টা, সর্বোচ্চ ৫ বার)।
+    // v2.7.55-REVERT-P11
     private var voiceSegmentSeq = 0
     private var voiceSegmentAlive = false
     private var voiceSegmentWatchdogRunnable: Runnable? = null
@@ -6792,7 +6794,8 @@ class NexaKeyboardService : InputMethodService() {
         if (!isVoiceListening || voiceStopping) return
         speechRecognizer?.destroy()
         speechRecognizer = null
-        voiceForceRecreate = true
+        // v2.7.55 — নতুন recognizer-ই বানানো হয় (beginVoiceSegment
+        // সবসময় destroy+recreate করে), তাই ফোর্স-ফ্ল্যাগ নেই।
         voiceRestartAttempts++
         if (voiceRestartAttempts >= 5) {
             stopVoiceTyping()
@@ -6921,7 +6924,7 @@ class NexaKeyboardService : InputMethodService() {
         voiceDeferredCommitRunnable = null
         voiceDrainRecognizer = null
         voiceDrainUntilMs = 0
-        voiceForceRecreate = false
+        // v2.7.55-CANCEL-NOFORCE — ফোর্স-ফ্ল্যাগ তোলা (প্রতি সেগমেন্টে নতুন recognizer)।
         // v2.7.8 (৮) — ক্যান্সেল করলে "কোন ভয়েস ইনপুট
         // পাওয়া যায়নি" লেখাটাও সাথে সাথে সরে যাবে।
         clearVoiceNoInput()
@@ -7180,8 +7183,8 @@ class NexaKeyboardService : InputMethodService() {
             voiceDeferredCommitRunnable = null
             commitVoiceBuffer()
         }
-        // v2.7.54 (P1) — নতুন সেশন: ফোর্স-ফ্ল্যাগ/স্ট্রিক/drain রিসেট।
-        voiceForceRecreate = false
+        // v2.7.55 — নতুন সেশন: স্ট্রিক/drain রিসেট (ফোর্স-ফ্ল্যাগ
+        // আর নেই — প্রতি সেগমেন্টে নতুন recognizer বানানো হয়)।
         voiceClientErrorStreak = 0
         voiceDrainRecognizer = null
         voiceDrainUntilMs = 0
@@ -7263,61 +7266,46 @@ class NexaKeyboardService : InputMethodService() {
         // v2.5.13 — নতুন সেগমেন্ট নতুন এন্ট্রি দিয়ে শুরু করবে,
         // তাই পুরনো সেগমেন্টের জমানো-অবস্থা রিসেট করো।
         voiceSegmentSaved = ""
-        // v2.7.54 (P1-1) — একটাই recognizer পুরো সেশনে: আগেরটা
-        // থাকলে সেটাই আবার startListening করবে (destroy/create
-        // নয় — প্রতিবার bind-এর খরচ আর ঠান্ডা-শুরুর ঝুঁকি
-        // বাদ); শুধু recognizer না থাকলে বা voiceForceRecreate
-        // সত্যি হলে (ERROR_CLIENT/BUSY-র ফলব্যাক) নতুন বানাও।
-        val reused = speechRecognizer != null && !voiceForceRecreate
-        if (!reused) {
+        // v2.7.55 — P1-1 রিভার্ট: প্রতি সেগমেন্টে নতুন recognizer
+        // (destroy+recreate, v2.7.53-এর মতো — যেটা কাজ করত)।
+        // v2.7.55-REVERT-P11-SEG
+        // v2.7.54-এ একটাই recognizer পুনর্ব্যবহার করায় সেটা
+        // startListening-এ সাড়া দিত (onReadyForSpeech আসত,
+        // ওয়াচডগ বাতিল হতো) কিন্তু আসলে অডিও ধরত না — সেশন
+        // "জীবিত" দেখাত অথচ বধির থাকত, কিছুই জমা হতো না, আর
+        // থামার সময় "কোনো ভয়েস ইনপুট পাওয়া যায়নি" আসত।
+        // v2.5.7-এর মন্তব্যেও লেখা ছিল পুনর্ব্যবহারে
+        // ERROR_RECOGNIZER_BUSY/ERROR_CLIENT হয়। তাই আবার
+        // নতুন recognizer — ব্যর্থ হলে scheduleVoiceRestart-এর
+        // retry ladder (সর্বোচ্চ ৫ বার) আবার চেষ্টা করে।
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = recognizer
+            // v2.5.19 — Java হেলপার দিয়ে মোড়ানো: onLanguageDetection
+            // callback ধরতে (kotlinc এই default মেথড override করতে পারে না)।
+            recognizer.setRecognitionListener(
+                VoiceListener(makeVoiceListener(recognizer)) { tag, confidence ->
+                    onVoiceLanguageDetected(recognizer, tag, confidence)
+                }
+            )
+        } catch (e: Exception) {
             speechRecognizer?.destroy()
             speechRecognizer = null
-            voiceForceRecreate = false
-            try {
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                speechRecognizer = recognizer
-                // v2.5.19 — Java হেলপার দিয়ে মোড়ানো: onLanguageDetection
-                // callback ধরতে (kotlinc এই default মেথড override করতে পারে না)।
-                recognizer.setRecognitionListener(
-                    VoiceListener(makeVoiceListener(recognizer)) { tag, confidence ->
-                        onVoiceLanguageDetected(recognizer, tag, confidence)
-                    }
-                )
-            } catch (e: Exception) {
-                speechRecognizer?.destroy()
-                speechRecognizer = null
-                return false
-            }
+            return false
         }
         val recognizer = speechRecognizer ?: return false
         return try {
             recognizer.startListening(intent)
             armVoiceSegmentWatchdog()
-            voiceDiag("SEG ${voiceSegmentSeq} START lang=$voiceListeningLanguage reused=$reused")
+            voiceDiag("SEG ${voiceSegmentSeq} START lang=$voiceListeningLanguage")
             true
         } catch (e: Exception) {
-            // v2.7.54 (P1-1) — reused ইনস্ট্যান্সে startListening
-            // ফেল করলে একবার নতুন বানিয়ে আবার চেষ্টা করো।
             voiceDiag("SEG startListening sync fail: ${e.message}")
-            try {
-                speechRecognizer?.destroy()
-                speechRecognizer = null
-                val fresh = SpeechRecognizer.createSpeechRecognizer(this)
-                speechRecognizer = fresh
-                fresh.setRecognitionListener(
-                    VoiceListener(makeVoiceListener(fresh)) { tag, confidence ->
-                        onVoiceLanguageDetected(fresh, tag, confidence)
-                    }
-                )
-                fresh.startListening(intent)
-                armVoiceSegmentWatchdog()
-                voiceDiag("SEG ${voiceSegmentSeq} START lang=$voiceListeningLanguage reused=false (after sync fail)")
-                true
-            } catch (e2: Exception) {
-                speechRecognizer?.destroy()
-                speechRecognizer = null
-                false
-            }
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+            false
         }
     }
 
@@ -7327,8 +7315,9 @@ class NexaKeyboardService : InputMethodService() {
      *  ১২০০ms...) সর্বোচ্চ ৫ বার চেষ্টা; ৫ বারেও শুরু না হলে তবেই
      *  থামবে আর টোস্ট দেখাবে। সফল শুরুতে কাউন্টার রিসেট হয়। */
     // v2.7.54 (P2-5) — ডিফল্ট দেরি ৪০০ms থেকে ১০০ms: সেগমেন্টের
-    // মাঝের বধির ফাঁক ছোট হলো (recognizer পুনর্ব্যবহারে
-    // destroy/create-ও নেই)। ব্যর্থতায় backoff আগের মতোই।
+    // মাঝের বধির ফাঁক ছোট হলো। v2.7.55 — প্রতি সেগমেন্টে নতুন
+    // recognizer (destroy+recreate) ফিরলেও ১০০ms দেরিই থাকে;
+    // ব্যর্থতায় backoff আগের মতোই।
     private fun scheduleVoiceRestart(delayMs: Long = 100) {
         // v2.7.44 (2) — থামা চললে নতুন সেগমেন্ট শুরু নয়।
         if (voiceStopping) return
@@ -7482,8 +7471,10 @@ class NexaKeyboardService : InputMethodService() {
                         // v2.7.54 (P1-3) — বর্তমান recognizer-এর
                         // ERROR_CLIENT আর উপেক্ষা নয় (আগে নীরবে
                         // মরা সেশন হতো): নতুন recognizer দিয়ে
-                        // আবার শোনা শুরু করো। পরপর ৩ বার হলে থামা।
-                        voiceForceRecreate = true
+                        // আবার শোনা শুরু করো (v2.7.55 — প্রতি
+                        // সেগমেন্টে নতুন recognizer বানানো হয়,
+                        // তাই আলাদা ফোর্স-ফ্ল্যাগ লাগে না)।
+                        // পরপর ৩ বার হলে থামা।
                         voiceClientErrorStreak++
                         if (voiceClientErrorStreak >= 3) {
                             stopVoiceTyping()
@@ -7513,9 +7504,9 @@ class NexaKeyboardService : InputMethodService() {
                         // নীরবতা / ব্যস্ত / নেটওয়ার্ক — চুপচাপ আবার শোনা।
                         // নেটওয়ার্ক/সার্ভার error পরপর ৩ বার হলে তবেই থামা।
                         voiceErrorStreak++
-                        // v2.7.54 (P1-1) — recognizer ব্যস্ত থাকলে
-                        // পরের সেগমেন্ট নতুন recognizer দিয়ে শুরু।
-                        if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) voiceForceRecreate = true
+                        // v2.7.55 — recognizer ব্যস্ত থাকলে পরের
+                        // সেগমেন্ট এমনিতেই নতুন recognizer দিয়ে
+                        // শুরু হয় (প্রতি সেগমেন্টে destroy+recreate)।
                         val isNetworkError = error == SpeechRecognizer.ERROR_NETWORK ||
                             error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                             error == SpeechRecognizer.ERROR_SERVER

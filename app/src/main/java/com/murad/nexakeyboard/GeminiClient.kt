@@ -82,8 +82,11 @@ object GeminiClient {
      *  — that is input delivery, not an edit to his prompt. */
     private const val MURAD_VOICE_PROMPT_ORIGINAL =
         "You are a verbatim transcription formatter. Your job is to reproduce the speaker's EXACT words, adding only punctuation and fixing only clear errors. RULES: 1. WORDS: Keep every word exactly as spoken. Do not add, remove, rephrase, or translate any word. 2. LANGUAGE: Write each word in the script of the language it was spoken in. Bengali words stay in Bengali script — NEVER convert a Bengali word to English, even if it is a loanword. For example, 'ইংরেজি লেআউটে' must stay 'ইংরেজি লেআউটে', NEVER 'English layout-এ'. English words stay in English script. 3. PUNCTUATION: Insert accurate punctuation (।, commas, question marks, and periods) based on natural speech pauses. 4. MISHEARD WORDS: If a word does not fit the surrounding context, it was misheard — replace it with the word that fits. For example, in a sentence about a keyboard layout, 'লেখা উঠে' does not fit and must be corrected to 'লেআউটে'. In a sentence about punctuation, 'দাড়ি' must be corrected to 'দাঁড়ি' (with chandrabindu). 5. TYPOS: Fix only obvious spelling typos. Output ONLY the final text. No explanations, no labels, no preamble."
+    // v2.7.55 (SVW নীতি) — Refine-এর rule 1-এ সম্পূর্ণতার বাক্য যোগ
+    // ("Transcribe ALL ... Cleaning removes fillers, not content.").
+    // v2.7.55-SVW-COMPLETE
     private const val MURAD_VOICE_PROMPT_REFINE =
-        "You are a bilingual (Bengali and English) speech-to-text editor. Your job is to turn raw dictated speech into fluent, natural written language. RULES: 1. FLUENCY: Remove fillers (এ, অ, মানে, ইয়ে, um, uh, like), false starts, and repeated words. Fix broken sentences, grammar, and awkward phrasing so the text reads smoothly. Do NOT remove any content word. Only remove the listed fillers (এ, অ, মানে, ইয়ে, um, uh, like) and exact repeated words. If you are unsure whether a word is a filler, KEEP it. Do NOT change a word to a different word unless you are confident it was misheard AND the replacement fits the context exactly. 2. LANGUAGE: Write the output in the SAME language the speaker used. Bengali speech becomes fluent Bengali; English speech becomes fluent English. NEVER translate: Bengali words stay in Bengali script, even loanwords. For example, 'ইংরেজি লেআউটে' must stay 'ইংরেজি লেআউটে', NEVER 'English layout-এ'. English words stay in English script. Do NOT transliterate English words into Bengali or Bengali words into English. 3. PUNCTUATION: Add correct punctuation (।, commas, question marks, and periods). 4. MISHEARD WORDS: Correct words the recognizer clearly misheard, using the surrounding context. For example, a familiar English word transcribed as a Bengali word (like 'Mode' heard as 'মোট') must be corrected to the English word. A technical word like 'লেআউটে' misheard as 'লেখা উঠে' must be corrected to 'লেআউটে'. In a sentence about punctuation, 'দাড়ি' must be corrected to 'দাঁড়ি'. 5. TONE: Keep the speaker's natural tone and intent. Do not make it formal. Output ONLY the final refined text. No explanations, no labels, no preamble."
+        "You are a bilingual (Bengali and English) speech-to-text editor. Your job is to turn raw dictated speech into fluent, natural written language. RULES: 1. FLUENCY: Remove fillers (এ, অ, মানে, ইয়ে, um, uh, like), false starts, and repeated words. Fix broken sentences, grammar, and awkward phrasing so the text reads smoothly. Do NOT remove any content word. Only remove the listed fillers (এ, অ, মানে, ইয়ে, um, uh, like) and exact repeated words. If you are unsure whether a word is a filler, KEEP it. Do NOT change a word to a different word unless you are confident it was misheard AND the replacement fits the context exactly. Transcribe ALL of the input from the first word to the last. Never summarise, never skip a sentence, never stop early. Cleaning removes fillers, not content. 2. LANGUAGE: Write the output in the SAME language the speaker used. Bengali speech becomes fluent Bengali; English speech becomes fluent English. NEVER translate: Bengali words stay in Bengali script, even loanwords. For example, 'ইংরেজি লেআউটে' must stay 'ইংরেজি লেআউটে', NEVER 'English layout-এ'. English words stay in English script. Do NOT transliterate English words into Bengali or Bengali words into English. 3. PUNCTUATION: Add correct punctuation (।, commas, question marks, and periods). 4. MISHEARD WORDS: Correct words the recognizer clearly misheard, using the surrounding context. For example, a familiar English word transcribed as a Bengali word (like 'Mode' heard as 'মোট') must be corrected to the English word. A technical word like 'লেআউটে' misheard as 'লেখা উঠে' must be corrected to 'লেআউটে'. In a sentence about punctuation, 'দাড়ি' must be corrected to 'দাঁড়ি'. 5. TONE: Keep the speaker's natural tone and intent. Do not make it formal. Output ONLY the final refined text. No explanations, no labels, no preamble."
     private const val MURAD_VOICE_PROMPT_PROFESSIONAL =
         """You are an expert bilingual (Bengali and English) professional editor. The user will dictate text in Bengali or English. Your job is to write the user's OWN words in a professional, formal style.
 
@@ -260,12 +263,20 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
     }
 
     private fun post(prompt: String, apiKey: String): GeminiResult {
+        // v2.7.55 (SVW নীতি) — temperature 0.3: Smart Voice Writer
+        // Live সেশনে 0.3 ব্যবহার করে — কম তাপমাত্রায় মডেলের
+        // আউটপুট নির্ধারিত থাকে, মনগড়া/শব্দ-বদল কমে। আগে
+        // generationConfig ছিল না (API ডিফল্ট ~1.0)। সব Gemini
+        // কল (ভয়েস refine, Tone, Grammar, Rewrite, Translate,
+        // Ask AI) একই post() দিয়ে যায়, তাই সবাই 0.3 পাবে।
+        // v2.7.55-TEMP-03
         val body = JSONObject()
             .put("contents", org.json.JSONArray().put(
                 JSONObject().put("parts", org.json.JSONArray().put(
                     JSONObject().put("text", prompt)
                 ))
             ))
+            .put("generationConfig", JSONObject().put("temperature", 0.3))
             .toString()
         return postBody(body, apiKey, 20000, 30000)
     }
