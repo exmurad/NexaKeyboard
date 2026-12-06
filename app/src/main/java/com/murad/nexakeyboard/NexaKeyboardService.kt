@@ -1298,7 +1298,13 @@ class NexaKeyboardService : InputMethodService() {
         // স্ট্রিপের পরে।
         // v2.5.19 — SYMBOLS মোডেও (নম্বর প্যাড + চিহ্নের দ্বিতীয়
         // পেজ) একই টুলবার/স্ট্রিপ থাকে — আগে শুধু অক্ষরের মোডে হতো।
-        if (mode == Mode.BANGLA || mode == Mode.ENGLISH || mode == Mode.SYMBOLS) {
+        // v2.7.48 (2a) — টুলবার/স্ট্রিপ CLIPBOARD আর
+        // DICTIONARY মোডেও বানাও: নইলে এই দুটোয় স্ট্রিপ
+        // থাকে না বলে কিবোর্ড ৩২dp ছোট হয়ে যায় (মুরাদ,
+        // 6 Dec 11:45) — অপশন কিবোর্ডের ভেতরেই খুলবে,
+        // সাইজ অপরিবর্তিত থাকবে (Mode প্যানেলের মতো)।
+        if (mode == Mode.BANGLA || mode == Mode.ENGLISH || mode == Mode.SYMBOLS ||
+            mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) {
             val toolbar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 // v2.7.23 (৯) — স্ট্রিপ দুই লাইনে বাড়লে মেনু/
@@ -1345,10 +1351,15 @@ class NexaKeyboardService : InputMethodService() {
             // ফিট-হিসেব অপরিবর্তিত)।
             val stripSideW = stripSideWidthPx()
             val menuButton = makeToolbarIconButton(
-                if (toolbarPanelOpen || modePanelOpen) R.drawable.ic_close else R.drawable.ic_menu_hamburger, 4
+                // v2.7.48 (2a) — CLIPBOARD/DICTIONARY মোডেও
+                // প্যানেল খোলা থাকে, তাই মেনু ✕ দেখায়।
+                if (toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) R.drawable.ic_close else R.drawable.ic_menu_hamburger, 4
             ) {
                 if (isVoiceListening || micAnimState != 0) cancelVoiceTyping()
                 else if (modePanelOpen) closeModePanel()
+                // v2.7.48 (2a) — ✕ চাপলে Clipboard/Dictionary
+                // প্যানেল বন্ধ হয়ে অক্ষরের কীবোর্ডে ফেরে।
+                else if (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) closePanelMode()
                 else toggleToolbarPanel()
             }
             // v2.7.46 (6) — মেনু আইকন বাম কিনারায়: বাটন ৪৮dp, আইকন
@@ -1369,6 +1380,9 @@ class NexaKeyboardService : InputMethodService() {
                 } else {
                     makeToolbarButton(label ?: "") { onSpecialKey(type) }
                 }
+                // v2.7.48 (3) — উইন্ডো খোলা থাকলে আইকন ধূসর
+                // থাকে (চাপের ripple-এর বদলে স্থায়ী ধূসর)।
+                if (isToolbarToolActive(item)) view.background = toolbarActiveBg()
                 // v2.5.17 — টুলবার আইকন long-press করে ধরে প্যানেলের
                 // দিকে টানলে সেটা টুলবার থেকে সরে (লুকানো) যাবে।
                 view.setOnLongClickListener {
@@ -1718,6 +1732,41 @@ class NexaKeyboardService : InputMethodService() {
         return android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(color), null, mask
         )
+    }
+
+    // v2.7.48 (3) — খোলা উইন্ডোর টুল আইকনের স্থায়ী ধূসর
+    // ব্যাকগ্রাউন্ড: toolbarRippleBg-এর ধূসর রঙেরই সলিড
+    // সংস্করণ — চাপের ধূসর আর খোলা-অবস্থার ধূসর একই
+    // দেখাবে; keyShape অনুযায়ী গোল/চৌকো। চাপলেও ripple
+    // থাকে (RippleDrawable-র content-ই ধূসর)।
+    private fun toolbarActiveBg(): android.graphics.drawable.RippleDrawable {
+        val grey = if (darkTheme) Color.argb(0x66, 0x9A, 0xA0, 0xA6)
+            else Color.argb(0x55, 0x5F, 0x63, 0x68)
+        val content = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = if (keyShape == "square") 0f else dp(10).toFloat()
+            setColor(grey)
+        }
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = if (keyShape == "square") 0f else dp(10).toFloat()
+            setColor(Color.WHITE)
+        }
+        return android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(grey), content, mask
+        )
+    }
+
+    // v2.7.48 (3) — এই টুলের উইন্ডো কি খোলা আছে (তাহলে
+    // আইকন ধূসর থাকবে)? Mode → প্যানেল খোলা; Clipboard/
+    // Dictionary → ওই মোডে আছি। ☰/মাইক এখানে আসে না।
+    private fun isToolbarToolActive(item: String): Boolean {
+        return when (item) {
+            "mode" -> modePanelOpen
+            "clipboard" -> mode == Mode.CLIPBOARD
+            "dictionary" -> mode == Mode.DICTIONARY
+            else -> false
+        }
     }
 
     private fun makeToolbarButton(label: String, ripple: Boolean = true, onClick: () -> Unit): Button =
@@ -3181,10 +3230,14 @@ class NexaKeyboardService : InputMethodService() {
         }
         list.addView(TextView(this).apply {
             text = "AI Writing Mode"
-            textSize = 18f
+            // v2.7.48 (1) — হেডার ১৪sp বোল্ড (১৮sp বড় লাগত),
+            // ডানে সারিবদ্ধ (মুরাদ, 11:54 — সব হেডিং ডানেই
+            // হবে; আইকনের বরাবর সারিবদ্ধ করার নিয়ম বাতিল)।
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
             setPadding(dp(8), dp(2), dp(8), dp(6))
+            gravity = Gravity.END
         })
         val current = SettingsStore.tone(this)
         val row = LinearLayout(this).apply {
@@ -3257,6 +3310,8 @@ class NexaKeyboardService : InputMethodService() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
             setPadding(dp(8), dp(4), dp(8), dp(4))
+            // v2.7.48 (1) — কনফার্মেশনও ডানে সারিবদ্ধ।
+            gravity = Gravity.END
         }
         modeSelectedView = selectedView
         list.addView(selectedView)
@@ -3294,6 +3349,17 @@ class NexaKeyboardService : InputMethodService() {
         modePanelView?.visibility = View.GONE
         rowsContainerView?.visibility = View.VISIBLE
         updateStripState()
+    }
+
+    // v2.7.48 (2a) — Clipboard/Dictionary প্যানেল বন্ধ করে
+    // অক্ষরের কীবোর্ডে ফেরো (প্যানেলের ✕ বাটনের মতোই)।
+    // Add মোডে থাকলে তালিকায় ফেরে (dictAddMode false)।
+    private fun closePanelMode() {
+        mode = lastLangMode
+        toolbarPanelOpen = false
+        clipboardEditMode = false
+        dictAddMode = false
+        refreshKeyboard()
     }
 
     /** Mode বাছা হলো: সেভ করো — প্যানেল খোলাই থাকে (v2.7.46 (5):
@@ -4095,19 +4161,13 @@ class NexaKeyboardService : InputMethodService() {
         val rowsPx = (if (showNumberRow) 5 else 4) * (dp(keyHeightDp) + 2 * dp(keyVerticalMarginDp))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = if (dictAddMode) {
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            } else {
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    // v2.7.42 (3) — মোট উচ্চতা সারি-এলাকার নির্দিষ্ট
-                    // উচ্চতার সমান (অক্ষরের কীবোর্ডের সমান)।
-                    rowsPx
-                )
-            }
+            // v2.7.48 (2b) — Add মোডেও মোট উচ্চতা rowsPx
+            // (WRAP_CONTENT বাদ): ছোট উইন্ডো নয়, কিবোর্ডের
+            // উচ্চতার সমান — লিস্ট মোডের মতোই।
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                rowsPx
+            )
         }
         if (dictAddMode) addDictionaryAddRows(panel) else addDictionaryListRows(panel)
         root.addView(panel)
@@ -8283,6 +8343,10 @@ class NexaKeyboardService : InputMethodService() {
         // দেখানোর সময়ও স্ট্রিপ VOICE অবস্থায় থাকে (স্ট্যাটাস
         // ভিউটা দেখায়), তারপর মেনু ফিরে আসে।
         if (voiceNoInputActive) return StripState.VOICE
+        // v2.7.48 (2a) — Clipboard/Dictionary মোডে স্ট্রিপে
+        // সবসময় টুলবার (MENUS): টাইপিং/সাজেশন/চিপ নয় —
+        // নইলে পুরনো সাজেশন বা কপি-চিপ টুল লুকিয়ে ফেলত।
+        if (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) return StripState.MENUS
         // v2.7.25 (F4) — শব্দ খালি + ফিল্ড অপঠনযোগ্য হলে
         // stale ভিউ-টেক্সট দেখে SUGGESTIONS-এ যেও না —
         // সরাসরি MENUS (voice-চেকগুলো আগেই হয়ে গেছে)।
