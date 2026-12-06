@@ -7394,10 +7394,19 @@ class NexaKeyboardService : InputMethodService() {
 
             override fun onReadyForSpeech(params: Bundle?) {
                 if (!isCurrent()) return
+                // v2.7.56 (watchdog fix) — recognizer প্রস্তুত হলেই
+                // সেগমেন্ট জীবিত: ওয়াচডগ বাতিল। না হলে ১৫০০ms-এ
+                // প্রথম partial না এলে ওয়াচডগ recognizer মেরে
+                // ফেলত (v2.7.54/v2.7.55-এর বাগ)।
+                // v2.7.56-WATCHDOG-FIX
+                markVoiceSegmentAlive()
                 startMicAnimationListening()
             }
             override fun onBeginningOfSpeech() {
                 if (!isCurrent()) return
+                // v2.7.56 (watchdog fix) — বলা শুরু মানেই সেগমেন্ট
+                // জীবিত: ওয়াচডগ বাতিল।
+                markVoiceSegmentAlive()
                 startMicAnimationListening()
             }
             override fun onRmsChanged(rmsdB: Float) {}
