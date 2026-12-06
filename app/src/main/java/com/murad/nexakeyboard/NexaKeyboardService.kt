@@ -170,6 +170,14 @@ class NexaKeyboardService : InputMethodService() {
     // উচ্চতার হিসাব এই একটা মানই ব্যবহার করে।
     private val keyVerticalMarginDp = 1
     private var keyFontSizeSp = 26f
+    // v2.7.47 (3) — বাংলা স্বরবর্ণের ভিজ্যুয়াল সাইজ ব্যঞ্জনবর্ণের
+    // সমান: একই sp-তেও স্বরবর্ণের গ্লিফ ~২১% লম্বা আর ~৩৮% বেশি
+    // কালি (Noto Sans Bengali মাপা: স্বরবর্ণ গড় h=৮৩.৮/area=৬৮৭৪
+    // বনাম ব্যঞ্জনবর্ণ h=৬৯.২/area=৫০০০) — তাই স্বরবর্ণের সারি
+    // ০.৮৫× সাইজে (Medium-এ ২২.১sp — মাপা মিল: w ৯৯%, h ১০৩%,
+    // area ১০২%)। ব্যঞ্জনবর্ণ ২৬sp-ই থাকে। ২২f সেন্টিনেলের সাথে
+    // সংঘর্ষ নেই (২২.১f ≠ ২২f)।
+    private fun banglaVowelTextSizeSp(): Float = keyFontSizeSp * 0.85f
     private var autocorrectBangla = false
     private var autocorrectEnglish = true
     private var toolbarOrder = SettingsStore.DEFAULT_TOOLBAR_ORDER
@@ -183,6 +191,17 @@ class NexaKeyboardService : InputMethodService() {
     // Professional — টুলবার প্যানেলের মতোই অক্ষরের সারির
     // জায়গায় খোলে; দুটো প্যানেল একসাথে কখনো খোলে না)।
     private var modePanelView: View? = null
+    // v2.7.47 (1) — Mode সিলেক্টেড লেখার টাইপিং অ্যানিমেশন:
+    // মোডে ক্লিক করলে "<mode> mode selected" অক্ষরে অক্ষরে টাইপ
+    // হয়ে আসে (typewriter, ৪৫ms/অক্ষর)। টার্গেট + কতটা দেখানো
+    // হয়েছে + চলছে কিনা — ফিল্ডে থাকে, তাই প্যানেল নতুন করে
+    // বানালেও (refreshKeyboard) অ্যানিমেশন ঠিক জায়গা থেকে চলে।
+    private var modeSelectedView: TextView? = null
+    private var modeTypewriterTarget = ""
+    private var modeTypewriterCount = 0
+    private var modeTypewriterRunning = false
+    private val modeTypewriterHandler = Handler(Looper.getMainLooper())
+    private val modeTypewriterRunnable = Runnable { tickModeTypewriter() }
     private var modePanelOpen = false
     // v2.7.1 — অক্ষর/প্যাডের সারিগুলোর কন্টেইনার (প্যানেল খোলা
     // থাকলে লুকিয়ে যায়)।
@@ -2337,7 +2356,7 @@ class NexaKeyboardService : InputMethodService() {
         val row1Keys = if (karRowConsonant != null) karRowDefs(karRowConsonant!!)
             else GboardBanglaLayout.row1.map { UiKey.Char(it) }
         val banglaRowPx = banglaRowHeights().first
-        addRow(container, row1Keys, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
+        addRow(container, row1Keys, banglaVowelTextSizeSp(), rowHeightPx = banglaRowPx, hideAlts = true)
         // addRow শেষে যোগ করে — ০ নম্বর জায়গায় নিয়ে যাও।
         val newRow = container.getChildAt(container.childCount - 1)
         container.removeViewAt(container.childCount - 1)
@@ -3143,11 +3162,14 @@ class NexaKeyboardService : InputMethodService() {
      *  (rowsAreaHeightPx — কমপ্যাক্ট dp(96) বাতিল): তিন
      *  মোড উপরে, নিচে ফাঁকা — কীবোর্ড কখনো ছোট হয় না।
      *  ট্যাপে selectMode (সেভ + বন্ধ) — আগের মতোই। */
-    /** v2.7.46 (5) — মোডের বর্ণনা (হুবহু, ইংরেজিতে) — Mode প্যানেলে দেখায়। */
+    /** v2.7.47 (1) — মোডের বর্ণনা, বাংলায় (হুবহু) — Mode প্যানেলে
+     *  দেখায়। ইংরেজি বর্ণনা অনেকেই বুঝবে না (মুরাদ, ০৩:২৯) —
+     *  তাই তিন মোডের কাজ বাংলায় লেখা। সিলেক্টেড লেখা ("<mode>
+     *  mode selected") ইংরেজিতেই থাকে (মুরাদের সংশোধন, ০৩:৩৩)। */
     private fun modeDescription(tone: String): String = when (tone) {
-        "Original" -> "Original keeps your words exactly as you spoke them. Only punctuation is added and obvious typos are fixed. Nothing is rephrased."
-        "Refine" -> "Refine turns your speech into fluent, natural writing. Fillers, false starts and repetitions are removed, and grammar and punctuation are fixed \u2014 your tone and meaning stay the same."
-        "Professional" -> "Professional rewrites your words in a formal, professional tone. Your meaning and content stay exactly the same \u2014 only the style becomes formal."
+        "Original" -> "অরিজিনাল আপনার কথাগুলো হুবহু রাখে, যেমন বলেছেন তেমনই। শুধু দাঁড়ি-কমা বসানো হয় আর স্পষ্ট বানান ভুল ঠিক করা হয়। কিছুই নতুন করে সাজানো হয় না।"
+        "Refine" -> "রিফাইন আপনার কথাকে সাবলীল, স্বাভাবিক লেখায় বদলে দেয়। অপ্রয়োজনীয় শব্দ, ভুল শুরু আর পুনরাবৃত্তি সরিয়ে দেওয়া হয়, আর ব্যাকরণ ও দাঁড়ি-কমা ঠিক করা হয় — আপনার সুর আর অর্থ একই থাকে।"
+        "Professional" -> "প্রফেশনাল আপনার কথাগুলোকে ফরমাল, পেশাদার ঢঙে নতুন করে লেখে। আপনার অর্থ আর বিষয়বস্তু হুবহু একই থাকে — শুধু ধরনটা ফরমাল হয়।"
         else -> ""
     }
 
@@ -3200,19 +3222,44 @@ class NexaKeyboardService : InputMethodService() {
         // + কোন মোড সিলেক্ট করা আছে (নিচের ছোট বক্স)। মোড বদলালে
         // selectMode-এর refreshKeyboard() প্যানেলটা আবার বানায়,
         // তাই বর্ণনা/সিলেক্টেড লেখা নিজে নিজে হালনাগাদ হয়।
+        // v2.7.47 (1) — বর্ণনার জায়গা ফিক্সড (১১৬dp): সবচেয়ে
+        // লম্বা বাংলা বর্ণনা (Refine, ৩২০dp ফোনে ৫ লাইন × ১৮.৮dp
+        // = ৯৪dp + প্যাডিং ১৪dp = ১০৮dp) ধরে, সাথে ৮dp মার্জিন;
+        // ছোট বর্ণনায় নিচে ফাঁকা থাকে, তাই সিলেক্টেড লেখা
+        // সবসময় একই জায়গায় থাকে — বর্ণনার দৈর্ঘ্য বদলালেও
+        // নড়ে না, বর্ণনায় এর কোনো প্রভাব পড়ে না।
         list.addView(TextView(this).apply {
             text = modeDescription(current)
             textSize = 14f
             setTextColor(textColor())
             setPadding(dp(8), dp(10), dp(8), dp(4))
+            gravity = Gravity.TOP
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(116)
+            )
         })
-        list.addView(TextView(this).apply {
-            text = "$current mode selected"
+        // v2.7.47 (1) — সিলেক্টেড লেখা (ইংরেজিতেই থাকে):
+        // টাইপিং অ্যানিমেশন চললে আংশিক লেখা দেখায়, নইলে পুরো।
+        // ভিউটা ফিল্ডে রাখা হয়, যাতে টিক ফাংশন হালনাগাদ করতে পারে।
+        val selectedTarget = "$current mode selected"
+        val selectedText = if (modeTypewriterRunning && modeTypewriterTarget == selectedTarget) {
+            modeTypewriterTarget.substring(0, modeTypewriterCount)
+        } else {
+            modeTypewriterTarget = selectedTarget
+            modeTypewriterCount = selectedTarget.length
+            modeTypewriterRunning = false
+            selectedTarget
+        }
+        val selectedView = TextView(this).apply {
+            text = selectedText
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
             setPadding(dp(8), dp(4), dp(8), dp(4))
-        })
+        }
+        modeSelectedView = selectedView
+        list.addView(selectedView)
         return ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3231,11 +3278,19 @@ class NexaKeyboardService : InputMethodService() {
         modePanelOpen = !modePanelOpen
         // দুটো প্যানেল একসাথে কখনো খোলে না।
         if (modePanelOpen) toolbarPanelOpen = false
+        // v2.7.47 (1) — প্যানেল বন্ধ হলে টাইপিং অ্যানিমেশন থামে।
+        if (!modePanelOpen) {
+            modeTypewriterHandler.removeCallbacks(modeTypewriterRunnable)
+            modeTypewriterRunning = false
+        }
         refreshKeyboard()
     }
 
     private fun closeModePanel() {
         modePanelOpen = false
+        // v2.7.47 (1) — প্যানেল বন্ধ হলে টাইপিং অ্যানিমেশন থামে।
+        modeTypewriterHandler.removeCallbacks(modeTypewriterRunnable)
+        modeTypewriterRunning = false
         modePanelView?.visibility = View.GONE
         rowsContainerView?.visibility = View.VISIBLE
         updateStripState()
@@ -3243,11 +3298,39 @@ class NexaKeyboardService : InputMethodService() {
 
     /** Mode বাছা হলো: সেভ করো — প্যানেল খোলাই থাকে (v2.7.46 (5):
      *  অটো-ক্লোজ বন্ধ; বন্ধ হয় শুধু Mode বাটন/Back-এ)। রেডিও +
-     *  বর্ণনা + সিলেক্টেড লেখা refreshKeyboard()-এ হালনাগাদ হয়। */
+     *  বর্ণনা + সিলেক্টেড লেখা refreshKeyboard()-এ হালনাগাদ হয়।
+     *  v2.7.47 (1) — সিলেক্টেড লেখা টাইপিং অ্যানিমেশনে আসে:
+     *  টার্গেট + কাউন্ট ০ করে refreshKeyboard() (প্যানেল নতুন
+     *  করে বানায় — modeSelectedView নতুন ভিউ), তারপর টিক শুরু। */
     private fun selectMode(tone: String) {
         if (tone !in SettingsStore.TONES) return
         SettingsStore.prefs(this).edit().putString("tone", tone).apply()
+        modeTypewriterHandler.removeCallbacks(modeTypewriterRunnable)
+        modeTypewriterTarget = "$tone mode selected"
+        modeTypewriterCount = 0
+        modeTypewriterRunning = true
         refreshKeyboard()
+        modeTypewriterHandler.postDelayed(modeTypewriterRunnable, 45)
+    }
+
+    /** v2.7.47 (1) — টাইপিং অ্যানিমেশনের এক ধাপ: আরো একটা
+     *  অক্ষর দেখাও; শেষ না হলে ৪৫ms পরে আবার। প্যানেল বন্ধ
+     *  থাকলে, অ্যানিমেশন না চললে বা লেখা শেষ হলে থামে।
+     *  মাঝখানে আরেকটা মোড চাপলে selectMode কলব্যাক সরিয়ে
+     *  নতুন টার্গেটে আবার শুরু করে — পুরনো টিক আর চলে না। */
+    private fun tickModeTypewriter() {
+        if (!modePanelOpen || !modeTypewriterRunning) return
+        if (modeTypewriterCount >= modeTypewriterTarget.length) {
+            modeTypewriterRunning = false
+            return
+        }
+        modeTypewriterCount++
+        modeSelectedView?.text = modeTypewriterTarget.substring(0, modeTypewriterCount)
+        if (modeTypewriterCount < modeTypewriterTarget.length) {
+            modeTypewriterHandler.postDelayed(modeTypewriterRunnable, 45)
+        } else {
+            modeTypewriterRunning = false
+        }
     }
 
     /** টুলবার আইটেমের ড্র্যাগ শুরু (long-press থেকে)। */
@@ -3604,10 +3687,10 @@ class NexaKeyboardService : InputMethodService() {
             val (banglaRowPx, banglaBottomPx) = banglaRowHeights()
             if (shift) {
                 // Shift layer: vowel signs, hasanta/conjuncts, numerals.
-                addRow(root, GboardBanglaLayout.shiftRow1.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
-                addRow(root, GboardBanglaLayout.shiftRow2.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
-                addRow(root, GboardBanglaLayout.shiftRow3.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
-                addRow(root, GboardBanglaLayout.shiftRow4.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
+                addRow(root, GboardBanglaLayout.shiftRow1.map { UiKey.Char(it) }, banglaVowelTextSizeSp(), rowHeightPx = banglaRowPx, hideAlts = true)
+                addRow(root, GboardBanglaLayout.shiftRow2.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
+                addRow(root, GboardBanglaLayout.shiftRow3.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
+                addRow(root, GboardBanglaLayout.shiftRow4.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
                 addRow(
                     root,
                     listOf(UiKey.Special(SpecialKey.SHIFT, "⇪", 1.5f)) +
@@ -3624,10 +3707,10 @@ class NexaKeyboardService : InputMethodService() {
                 } else {
                     GboardBanglaLayout.row1.map { UiKey.Char(it) }
                 }
-                addRow(root, row1Keys, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
-                addRow(root, GboardBanglaLayout.row2.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
-                addRow(root, GboardBanglaLayout.row3.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
-                addRow(root, GboardBanglaLayout.row4.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
+                addRow(root, row1Keys, banglaVowelTextSizeSp(), rowHeightPx = banglaRowPx, hideAlts = true)
+                addRow(root, GboardBanglaLayout.row2.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
+                addRow(root, GboardBanglaLayout.row3.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
+                addRow(root, GboardBanglaLayout.row4.map { UiKey.Char(it) }, 22f, rowHeightPx = banglaRowPx, hideAlts = true)
                 addRow(
                     root,
                     listOf(UiKey.Special(SpecialKey.SHIFT, "⇧", 1.5f)) +
