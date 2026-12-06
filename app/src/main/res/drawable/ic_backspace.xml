@@ -3,12 +3,17 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- v2.7.46 (3) — Backspace (⌫) ভেক্টর আইকন: Material backspace —
-         কি-র আউটলাইন + ভেতরে X। Shift তীরের মতো ৩২dp-তে বসে, তাই
-         Z সারির দুই প্রান্তের ভার মেলে। fillColor কালো; tint runtime-এ
-         বসে (textColor) — অন্য আইকনের মতো। ic_delete.xml (ট্র্যাশ ক্যান)
-         এটা নয় — ওটা ডিলিট-অল/আবর্জনার আইকন। -->
+    <!-- v2.7.50 (6) — Backspace: শুধু আউটলাইন, ভেতরে X নেই।
+         Shift-এর মতো চিকন স্ট্রোক (strokeWidth ১.৫), ভেতর ফাঁকা/
+         ট্রান্সপারেন্ট। আগের Material কি+X (সলিড ফিল) বাদ —
+         মুরাদ পছন্দ করেননি। একটাই drawable (SpecialKey.DELETE →
+         ic_backspace) বলে বাংলা/ইংরেজি/প্যাড/চিহ্নের পেজ —
+         সব ব্যাকস্পেসেই এই আউটলাইন। fillColor স্বচ্ছ, stroke
+         কালো; tint runtime-এ বসে (textColor)। -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M22,3H7c-0.69,0 -1.23,0.35 -1.59,0.88L0,12l5.41,8.11C5.77,20.64 6.31,21 7,21h15c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM18,15.59L15.59,18L12,14.41L8.41,18L6,15.59L9.59,12L6,8.41L8.41,6L12,9.59L15.59,6L18,8.41L14.41,12L18,15.59z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:pathData="M22,3H7c-0.69,0 -1.23,0.35 -1.59,0.88L0,12l5.41,8.11C5.77,20.64 6.31,21 7,21h15c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2z" />
 </vector>
