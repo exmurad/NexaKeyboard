@@ -68,7 +68,7 @@ object SettingsStore {
      *  কম রাখা যাবে (০–৫), বেশির সুযোগ নেই।
      *  v2.7.40 (2) — সর্বোচ্চ ৬টা টুল (মেনু ☰ + মাইক আগের
      *  মতোই ফিক্সড, গণনায় আসে না); Copy/Cut যোগ হলো। */
-    const val MAX_VISIBLE_TOOLBAR_ITEMS = 6
+    const val MAX_VISIBLE_TOOLBAR_ITEMS = 7
     // v2.5 default visible order (6 shortcuts): Grammar, Tone,
     // Ask AI, Rewrite, Clipboard, Settings. The older items
     // (phrases, paste, undo, redo) stay available in Settings —

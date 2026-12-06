@@ -62,6 +62,10 @@ import java.util.Locale
 
 sealed class UiKey {
     data class Char(val def: KeyDef, val weight: Float = 1f) : UiKey()
+    // v2.7.51 (4) — ফাঁকা ঘর (ইমোজি গ্রিডের অসম্পূর্ণ সারি):
+    // ওজনের খালি ঘর — ইমোজি বামদিকের কলামে থাকে,
+    // জাস্টিফাইয়ে ছড়ায় না।
+    data class Spacer(val weight: Float = 1f) : UiKey()
     // v2.7.14 (৪) — textSizeSp: শুধু চিহ্নের পেজের ABC/123-এর
     // জন্য — null হলে আগের নিয়ম (SPACE ১৩f, DELETE অক্ষরের
     // সমান, বাকি ১৭f)।
@@ -566,6 +570,26 @@ class NexaKeyboardService : InputMethodService() {
         // পারমিশন আর নেই (মুরাদের সিদ্ধান্ত) — পপআপ কলে নিজে
         // ম্যানুয়ালি বন্ধ করবেন, ফুল-স্ক্রিন কলে কীবোর্ড লুকালে
         // v2.7.20-এর onFinishInputView গার্ডেই অটো ক্যানসেল হয়।
+        // v2.7.51 (8) — Gemini কী অটো-সুইচ (মুরাদ, ১৫:৫৯):
+        // active কী-তে ৪২৯ (কোটা শেষ) এলে GeminiClient পরের
+        // সংরক্ষিত কী দিয়ে আবার চেষ্টা করে। provider active
+        // কী আগে, বাকিগুলো পরে দেয়; যেই কী চলবে সেটাই active
+        // হয় (saveApiKeys-এ persist হয়) — পরের বার আর মরা
+        // কী-তে কল যায় না।
+        GeminiClient.keyFailoverProvider = {
+            val keys = SettingsStore.apiKeys(applicationContext)
+            (keys.filter { it.active } + keys.filter { !it.active }).map { it.key }
+        }
+        GeminiClient.onKeySwitched = { key ->
+            val keys = SettingsStore.apiKeys(applicationContext)
+            val idx = keys.indexOfFirst { it.key == key }
+            if (idx >= 0 && !keys[idx].active) {
+                SettingsStore.saveApiKeys(
+                    applicationContext,
+                    keys.mapIndexed { i, e -> e.copy(active = i == idx) }
+                )
+            }
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -1890,6 +1914,11 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.43 (7) — নিচের সারির বাটনের কনটেন্ট পিলের
         // নিচের লাইনে (bottom-align)।
         bottomAlignContent: Boolean = false,
+        // v2.7.51 (5) — commitOnDown: ইমোজি গ্রিডে false —
+        // স্ক্রল করলে DOWN-কমিটে ইমোজি বসে যেত; false হলে
+        // পরিষ্কার ট্যাপে (UP-এ) কমিট হয়। অক্ষরের কি-তে
+        // true-ই থাকে (v2.7.42-এর DOWN-কমিট, দ্রুত টাইপিং)।
+        commitOnDown: Boolean = true,
         // শেষ প্যারামিটার — আগের positional কলগুলো না ভাঙতে।
     ): View {
         // v2.5.17 — Gboard-এর মতো overlap লেআউট: ছোট বিকল্প চিহ্ন
@@ -2292,7 +2321,11 @@ class NexaKeyboardService : InputMethodService() {
                         // add() true ফিরলেই (নতুন pointer) কমিট —
                         // স্লাইডে নতুন কি-তে DOWN এলে id আগেই
                         // ব্লকড থাকে, তাই কমিট হয় না।
-                        if (downCommitBlockedPointers.add(plainPointerId)) {
+                        // v2.7.51 (5) — commitOnDown false হলে
+                        // DOWN-এ কমিট নয় (ইমোজি গ্রিড: স্ক্রলের
+                        // শুরুতে আঙুল পড়লেই ইমোজি বসে যেত);
+                        // কমিট হবে UP-এ (পরিষ্কার ট্যাপে)।
+                        if (commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
                             key.performClick()
                             onClick()
                         }
@@ -2307,7 +2340,7 @@ class NexaKeyboardService : InputMethodService() {
                             plainPointerId = event.getPointerId(idx)
                             noteTouchDown(plainPointerId)
                             setKeyPressedVisual(true)
-                            if (downCommitBlockedPointers.add(plainPointerId)) {
+                            if (commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
                                 key.performClick()
                                 onClick()
                             }
@@ -2315,12 +2348,27 @@ class NexaKeyboardService : InputMethodService() {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (plainPointerId != -1) plainFinishUp(event, plainPointerId)
+                        if (plainPointerId != -1) {
+                            // v2.7.51 (5) — UP-কমিট (ইমোজি গ্রিড):
+                            // স্ক্রল হলে ScrollView CANCEL পাঠায়,
+                            // তাই UP আসে শুধু পরিষ্কার ট্যাপে।
+                            if (!commitOnDown) {
+                                key.performClick()
+                                onClick()
+                            }
+                            plainFinishUp(event, plainPointerId)
+                        }
                         true
                     }
                     MotionEvent.ACTION_POINTER_UP -> {
                         val id = event.getPointerId(event.actionIndex)
-                        if (id == plainPointerId) plainFinishUp(event, id)
+                        if (id == plainPointerId) {
+                            if (!commitOnDown) {
+                                key.performClick()
+                                onClick()
+                            }
+                            plainFinishUp(event, id)
+                        }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
@@ -2723,7 +2771,7 @@ class NexaKeyboardService : InputMethodService() {
 
     // v2.5.16 — heightScale: বাংলায় অক্ষরের সারি বেশি বলে
     // কি ছোট করে মোট উচ্চতা ইংরেজির সমান করা হয় (1f = নরমাল)।
-    private fun addRow(root: LinearLayout, keys: List<UiKey>, textSizeSp: Float = 22f, heightScale: Float = 1f, tight: Boolean = false, rowHeightPx: Int? = null, hideAlts: Boolean = false, leftSpacerWeight: Float = 0f, rightSpacerWeight: Float = 0f, bottomAlign: Boolean = false) {
+    private fun addRow(root: LinearLayout, keys: List<UiKey>, textSizeSp: Float = 22f, heightScale: Float = 1f, tight: Boolean = false, rowHeightPx: Int? = null, hideAlts: Boolean = false, leftSpacerWeight: Float = 0f, rightSpacerWeight: Float = 0f, bottomAlign: Boolean = false, commitOnDown: Boolean = true) {
         // v2.5 — letter rows use the default size (26f), which now
         // follows the Settings font-size choice (Small 24 / Medium 26
         // / Large 28). The English number row uses the same default
@@ -2797,7 +2845,8 @@ class NexaKeyboardService : InputMethodService() {
                         bg = letterBg, textColorOverride = keyTextColor(),
                         rowHeightDp = rowKeyHeight,
                         rowHeightPx = rowHeightPx,
-                        sideMarginDp = if (tight) 1 else 2
+                        sideMarginDp = if (tight) 1 else 2,
+                        commitOnDown = commitOnDown
                     )
                     // v2.7.8 (৫) — লেবেল-ভিউটা রেজিস্ট্রিতে রাখো,
                     // যাতে কেস বদলাতে ভিউ না বানিয়ে text বদলানো
@@ -2806,6 +2855,12 @@ class NexaKeyboardService : InputMethodService() {
                     if (labelView != null) letterKeyViews.add(labelView to def)
                     keyViewDefs[keyView] = def
                     row.addView(keyView)
+                }
+                is UiKey.Spacer -> {
+                    row.addView(
+                        View(this),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, k.weight)
+                    )
                 }
                 is UiKey.Special -> {
                     // v2.5.17 — ফাংশন কি-র লেখাও ছোট করা যাবে না।
@@ -2875,11 +2930,16 @@ class NexaKeyboardService : InputMethodService() {
                         SpecialKey.SHIFT -> 32
                         SpecialKey.DELETE -> 32
                         SpecialKey.ENTER -> 28
-                        // v2.7.50 (5) — গ্লোব/ইমোজি ২৮dp → ১৮dp (?123-এর
-                        // ২০sp-র সাথে মিলিয়ে — PIL মাপে ১৮dp আইকনের
-                        // কালি ১৫.০dp, ?123-এর কালি ১৪.৮dp)।
-                        SpecialKey.LANG -> 18
-                        SpecialKey.EMOJI -> 18
+                        // v2.7.51 (1) — গ্লোব/ইমোজি ১৮dp → ২৪dp:
+                        // ১৮dp ফোনে ছোট লাগে (মুরাদ, ১৫:৪৫); ২৮dp
+                        // বড় লেগেছিল (১৫:০৫)। ২৪dp মাঝামাঝি —
+                        // নিচের সারির রেন্ডারে ?123 (২০sp)-এর সাথে
+                        // সমান দেখায়, সারিটা সুষম। বাংলা+ইংরেজি
+                        // দুটোতেই (shared addBottomRow) — ২৪dp-ই
+                        // v2.7.46-এর আগের সাইজ (?123 তখন ১৭sp
+                        // বলে সারিটা ছোট লাগত; এখন ?123 ২০sp)।
+                        SpecialKey.LANG -> 24
+                        SpecialKey.EMOJI -> 24
                         else -> 24
                     }
                     // v2.5.16 — LANG কি হোল্ড করলে ইনপুট মেথড
@@ -2909,7 +2969,8 @@ class NexaKeyboardService : InputMethodService() {
                             isSpacePill = k.type == SpecialKey.SPACE,
                             // v2.7.43 (7) — নিচের সারির বাটন পিলের
                             // নিচের লাইনে (স্পেসবার নিজে নয়)।
-                            bottomAlignContent = bottomAlign && k.type != SpecialKey.SPACE
+                            bottomAlignContent = bottomAlign && k.type != SpecialKey.SPACE,
+                            commitOnDown = commitOnDown
                         )
                     if (k.type == SpecialKey.SHIFT) {
                         shiftKeyView = keyView
@@ -3311,6 +3372,20 @@ class NexaKeyboardService : InputMethodService() {
             setTextColor(textColor())
             setPadding(dp(8), dp(10), dp(8), dp(4))
             gravity = Gravity.TOP
+            // v2.7.51 (9) — বর্ণনা জাস্টিফাই (মুরাদ, ১৬:০২):
+            // লাইনগুলো ছোট-বড় নয় — তিন লাইন হলে তিন লাইন
+            // সমান, চার লাইন হলে চার লাইন সমান। শুধু শেষের
+            // লাইন সমান না হলেও চলে (১৬:০৩: শেষের লাইন জোর
+            // করে বড় করলে ইমোজির মতো জাস্টিফাইয়ে ছড়িয়ে
+            // যায়)। JUSTIFICATION_MODE_INTER_WORD শব্দের
+            // মাঝের ফাঁক বাড়িয়ে সব লাইন সমান করে — শেষের
+            // লাইন ছাড়া (সেটা বাম-সারিবদ্ধই থাকে)। public
+            // API-তে INTER_LINE বলে কিছু নেই (Layout-এ শুধু
+            // NONE আর INTER_WORD — API ২৬+; তার নিচে
+            // বাম-সারিবদ্ধই থাকে)।
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                justificationMode = android.text.Layout.JUSTIFICATION_MODE_INTER_WORD
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(116)
@@ -3518,7 +3593,7 @@ class NexaKeyboardService : InputMethodService() {
                 // আইটেম) বাধা পাবে না।
                 // v2.7.40 (2) — সর্বোচ্চ এখন ৬টা।
                 if (itemKey !in toolbarOrder && toolbarOrder.size >= SettingsStore.MAX_VISIBLE_TOOLBAR_ITEMS) {
-                    toast("Max 6 tools allowed")
+                    toast("Max 7 tools allowed")
                     return true
                 }
                 val newOrder = toolbarOrder.toMutableList()
@@ -4121,9 +4196,35 @@ class NexaKeyboardService : InputMethodService() {
         val rowPx = dp(keyHeightDp) + 2 * dp(keyVerticalMarginDp)
         val cats = EmojiList.categories
         val cat = cats.getOrElse(emojiCategory) { cats[0] }
+        // v2.7.51 (3) — ইমোজি প্যানেলের হেডার (বর্তমান
+        // ক্যাটাগরির নাম, ১৪sp বোল্ড — অন্য প্যানেলের
+        // হেডারের মতো): হেডার থাকলে গ্রিড একটু নিচে নামে,
+        // দেখতে সুন্দর লাগে (মুরাদ, ১৫:৫০)। ট্যাব বদলালে
+        // refreshKeyboard() প্যানেল আবার বানায়, তাই
+        // হেডারের নামও বদলে যায়। উচ্চতা ফিক্সড ২৮dp —
+        // গ্রিড থেকে ২৮dp কমানো, মোট উচ্চতা আগের মতোই।
+        val emojiHeaderH = dp(28)
+        root.addView(TextView(this).apply {
+            text = cat.name
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(textColor())
+            setPadding(dp(8), 0, dp(8), 0)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, emojiHeaderH
+            )
+        })
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (chunk in cat.emojis.chunked(8)) {
-            addRow(grid, chunk.map { UiKey.Char(KeyDef(it, it)) })
+            // v2.7.51 (4) — শেষ সারি অসম্পূর্ণ হলে ফাঁকা ঘর
+            // (Spacer): ৮ কলাম নির্দিষ্ট — ইমোজি বামদিকের
+            // কলামে থাকে, জাস্টিফাইয়ে ছড়ায় না (মুরাদ, ১৫:৫০)।
+            // v2.7.51 (5) — স্ক্রলে ইমোজি বসে না: গ্রিডের কি
+            // DOWN-এ নয়, পরিষ্কার ট্যাপে (UP-এ) কমিট হয়।
+            val padded = chunk.map { UiKey.Char(KeyDef(it, it)) } +
+                List(8 - chunk.size) { UiKey.Spacer(1f) }
+            addRow(grid, padded, commitOnDown = false)
         }
         val gridScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -4132,7 +4233,7 @@ class NexaKeyboardService : InputMethodService() {
                 // তাই গ্রিড ৩২dp লম্বা: মোট উচ্চতা অক্ষরের কীবোর্ডের
                 // সমান (৩২+২৩০+১২dp) — কীবোর্ড আর নিচে নামে না।
                 // v2.7.50 (7) — ট্যাব-সারির (এক সারি) জায়গা কমানো।
-                rowsAreaHeightPx() - 2 * rowPx + dp(32)
+                rowsAreaHeightPx() - 2 * rowPx + dp(32) - emojiHeaderH
             )
             addView(grid)
         }

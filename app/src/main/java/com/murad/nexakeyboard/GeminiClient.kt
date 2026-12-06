@@ -32,6 +32,16 @@ object GeminiClient {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** v2.7.51 (8) — Gemini কী অটো-সুইচ: ৪২৯ (কোটা শেষ) এলে
+     *  পরের সংরক্ষিত কী দিয়ে আবার চেষ্টা করা হয়। provider
+     *  কীগুলো active-প্রথম ক্রমে দেয়; onKeySwitched যেই কী
+     *  চললো সেটাকে active হিসেবে persist করে। সার্ভিস
+     *  (NexaKeyboardService.onCreate) এগুলো বসায়; সেট না
+     *  থাকলে failover হয় না — শুধু আগের মতো একটাই কী
+     *  চেষ্টা হয়। */
+    @Volatile var keyFailoverProvider: (() -> List<String>)? = null
+    @Volatile var onKeySwitched: ((String) -> Unit)? = null
+
     /** Result of a Gemini call: the text, or a plain-language reason. */
     sealed class GeminiResult {
         data class Ok(val text: String) : GeminiResult()
@@ -40,7 +50,9 @@ object GeminiClient {
 
     /** Real connectivity test: asks Gemini to "Say OK". */
     fun testKey(apiKey: String, callback: (GeminiResult) -> Unit) {
-        generateDetailed("Say OK", apiKey, callback)
+        // v2.7.51 (8) — TEST-এ failover নয়: যে কী পরীক্ষা
+        // হচ্ছে সেটাই যাচাই হবে (অন্য কী দিয়ে OK বলা যাবে না)।
+        generateDetailed("Say OK", apiKey, callback, failover = false)
     }
 
     /** v2.7.39 (3) — Murad's OWN voice prompts (4 Dec 2026, his
@@ -176,28 +188,57 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
         generateDetailed(prompt, apiKey, callback)
     }
 
-    fun generate(prompt: String, apiKey: String, callback: (String?) -> Unit) {
-        generateDetailed(prompt, apiKey) { result ->
+    fun generate(prompt: String, apiKey: String, callback: (String?) -> Unit, failover: Boolean = true) {
+        generateDetailed(prompt, apiKey, { result ->
             callback(if (result is GeminiResult.Ok) result.text else null)
-        }
+        }, failover = failover)
     }
 
     /** Full-result version: the callback always gets Ok or Fail. */
-    fun generateDetailed(prompt: String, apiKey: String, callback: (GeminiResult) -> Unit) {
+    fun generateDetailed(prompt: String, apiKey: String, callback: (GeminiResult) -> Unit, failover: Boolean = true) {
         Thread {
-            val result = try {
-                post(prompt, apiKey)
-            } catch (e: java.net.UnknownHostException) {
-                GeminiResult.Fail("No internet — check connection")
-            } catch (e: java.net.SocketTimeoutException) {
-                GeminiResult.Fail("No internet — connection timed out")
-            } catch (e: java.io.IOException) {
-                GeminiResult.Fail("No internet — ${e.message ?: "network error"}")
-            } catch (e: Exception) {
-                GeminiResult.Fail("Gemini error: ${e.message ?: "unknown error"}")
-            }
+            val result = postWithFailover(prompt, apiKey, failover)
             mainHandler.post { callback(result) }
         }.start()
+    }
+
+    /** v2.7.51 (8) — একটা কী দিয়ে চেষ্টা; ৪২৯ (কোটা শেষ)
+     *  হলে provider-এর পরের কীগুলো দিয়ে একই অনুরোধ আবার
+     *  চেষ্টা করো (প্রতিটা কী একবারই)। যেই কী চলবে সেটা
+     *  onKeySwitched-এ জানানো হয় (active persist হয়)।
+     *  সব কী ৪২৯ হলে "Quota exceeded on all keys"। ৪২৯
+     *  ছাড়া অন্য ভুলে (নেটওয়ার্ক/ভুল কী) সুইচ হয় না —
+     *  অন্য কী দিয়ে সেটা ঠিক হবে না। */
+    private fun postWithFailover(prompt: String, apiKey: String, failover: Boolean): GeminiResult {
+        val first = tryPost(prompt, apiKey)
+        if (!failover) return first
+        if (first !is GeminiResult.Fail || !first.reason.startsWith("Quota exceeded")) return first
+        val provider = keyFailoverProvider ?: return first
+        val keys = try { provider() } catch (e: Exception) { return first }
+        for (key in keys) {
+            if (key == apiKey || key.isBlank()) continue
+            val r = tryPost(prompt, key)
+            if (r is GeminiResult.Ok) {
+                onKeySwitched?.invoke(key)
+                return r
+            }
+            if (r !is GeminiResult.Fail || !r.reason.startsWith("Quota exceeded")) return r
+        }
+        return GeminiResult.Fail("Quota exceeded on all keys")
+    }
+
+    private fun tryPost(prompt: String, apiKey: String): GeminiResult {
+        return try {
+            post(prompt, apiKey)
+        } catch (e: java.net.UnknownHostException) {
+            GeminiResult.Fail("No internet — check connection")
+        } catch (e: java.net.SocketTimeoutException) {
+            GeminiResult.Fail("No internet — connection timed out")
+        } catch (e: java.io.IOException) {
+            GeminiResult.Fail("No internet — ${e.message ?: "network error"}")
+        } catch (e: Exception) {
+            GeminiResult.Fail("Gemini error: ${e.message ?: "unknown error"}")
+        }
     }
 
     /** Turn an HTTP error into a plain-language reason. */
