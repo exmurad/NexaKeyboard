@@ -345,11 +345,14 @@ class NexaKeyboardService : InputMethodService() {
     private var dictTab = 0 // 0 = Dictionary (manual), 1 = Learned Dictionary
     // v2.7.50 (7) — ইমোজি ক্যাটাগরি: বর্তমানে বাছা ক্যাটাগরির সূচক।
     private var emojiCategory = 0
-    // v2.7.52 (2) — আগের ট্যাবে ফিরলে (overscroll-এ নিচে সোয়াইপ)
-    // সেই ট্যাব তার নিচ (শেষ) থেকে খুলবে — একটানা স্ক্রলের
-    // অনুভূতি। addEmojiRows-এ consume হয় (post-scroll)।
-    // v2.7.52-EMOJI-OPEN-BOTTOM
-    private var emojiOpenAtBottom = false
+    // v2.7.62 (3) — একটানা স্ক্রলে ট্যাব-ট্যাপ/রিবিল্ডে ফিরতে
+    // হবে যে ক্যাটাগরিতে: ট্যাপ/স্ক্রলে বর্তমান ক্যাটাগরি এখানে
+    // থাকে; addEmojiRows বিল্ডের পর এখানে স্ক্রল করে
+    // (post-scroll), তারপর -1 (consume)। পুরনো
+    // emojiOpenAtBottom (overscroll ট্যাব-বদল) তোলা হলো —
+    // নতুন স্ক্রলে ওটার দরকার নেই।
+    // v2.7.62-EMOJI-SCROLL-TARGET
+    private var emojiScrollToCategory = -1
     private enum class SuggestionSlotKind { NORMAL, LEARNED, DICT }
     private data class SuggestionSlot(val display: String, val value: String, val kind: SuggestionSlotKind)
     private var suggestionSlots: List<SuggestionSlot> = emptyList()
@@ -3304,6 +3307,20 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun closeToolbarPanel() {
+        // v2.7.62 (4) — মোড প্যানেল বন্ধ হলে টুলবারের ধূসরও
+        // যেতেই হবে: ধূসর শুধু টুলবার বিল্ডেই বসে/ওঠে
+        // (isToolbarToolActive → toolbarActiveBg, বিল্ডের
+        // সময়), আর এই ফাংশন আগে রিবিল্ড ছাড়াই প্যানেল
+        // লুকাত — তাই অ্যাকশন বাটন/মাইক চাপলে প্যানেল বন্ধ
+        // হলেও Mode আইকন ধূসর থেকে যেত (মুরাদ, ০৩:১১)।
+        // মোড প্যানেল আসলেই খোলা থাকলে refreshKeyboard()
+        // ডাকো — টুলবার নতুন করে বানায়, ধূসর ওঠে। প্যানেল
+        // খোলা না থাকলে রিবিল্ড নয় (প্রতি কি-প্রেসে এই
+        // ফাংশন ডাকা হয়)। CLIPBOARD/DICTIONARY ট্যাপে
+        // modePanelOpen খোলা থাকলে এখানেও একবার + ওই শাখায়
+        // আরেকবার রিবিল্ড হয় — বিরল পথ, শুধু CPU খরচ, একই
+        // ফ্রেমে দুটো setInputView বলে ফ্লিকার হয় না।
+        val wasModePanelOpen = modePanelOpen
         toolbarPanelOpen = false
         toolbarPanelView?.visibility = View.GONE
         // v2.7.41 (1) — Mode মেনু প্যানেলটাও একই সাথে বন্ধ
@@ -3316,6 +3333,7 @@ class NexaKeyboardService : InputMethodService() {
         // (ভয়েস চালু থাকলে ✕ থাকে — আইকনটা refreshMenuButton
         // updateStripState-এর ভেতর থেকে ঠিক করে)।
         updateStripState()
+        if (wasModePanelOpen) refreshKeyboard()
     }
 
     /** v2.7.41 (1) — Mode মেনু প্যানেল: একটা Mode বাটন,
@@ -4239,27 +4257,27 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun addEmojiRows(root: LinearLayout) {
-        // v2.7.42 (3) — ইমোজি গ্রিড নির্দিষ্ট উচ্চতার ScrollView-এ:
-        // ৬ সারি ইমোজি + নিচের সারি = ৭ সারি হতো (অক্ষরের চেয়ে
-        // ~১০০dp লম্বা) — এখন গ্রিড স্ক্রল হয়, নিচের সারি স্থির,
-        // মোট উচ্চতা অক্ষরের সমান।
-        // v2.7.50 (7) — ক্যাটাগরি ট্যাব-সারি (Gboard-ধাঁচে, নিচে):
-        // ট্যাবে ক্লিক করলে ওই ক্যাটাগরির ইমোজি আসে। গ্রিডের
-        // উচ্চতা এক সারি কমে (ট্যাব-সারির জায়গা) — মোট উচ্চতা
-        // আগের মতোই (অক্ষরের কীবোর্ডের সমান)।
+        // v2.7.62 (3) — একটানা স্মুথ ভার্টিকাল স্ক্রল
+        // (মুরাদ, ০৩:০৮–০৩:১০): ৯টা ক্যাটাগরি আর আলাদা
+        // পেজ নয় — একটাই ScrollView-এ একটার পর একটা স্ট্যাক
+        // করা (প্রতিটার উপরে ছোট হেডার), WhatsApp মেসেজ
+        // স্ক্রলের মতো একটানা উপরে/নিচে যায় — ক্যাটাগরি
+        // বদলে জাম্প কাট নেই। পুরনো overscroll ট্যাব-বদল
+        // (v2.7.52, ২৪dp ড্র্যাগে ট্যাব বদল) তোলা হলো।
+        // ৮-কলাম ফিক্সড গ্রিড, অসম্পূর্ণ সারিতে Spacer,
+        // স্ক্রল-বনাম-ট্যাপ (commitOnDown=false) আগের মতোই;
+        // ইমোজি ৩৫১-ই আছে, একটাও বাদ যায়নি।
         val rowPx = dp(keyHeightDp) + 2 * dp(keyVerticalMarginDp)
         val cats = EmojiList.categories
-        val cat = cats.getOrElse(emojiCategory) { cats[0] }
-        // v2.7.51 (3) — ইমোজি প্যানেলের হেডার (বর্তমান
-        // ক্যাটাগরির নাম, ১৪sp বোল্ড — অন্য প্যানেলের
-        // হেডারের মতো): হেডার থাকলে গ্রিড একটু নিচে নামে,
-        // দেখতে সুন্দর লাগে (মুরাদ, ১৫:৫০)। ট্যাব বদলালে
-        // refreshKeyboard() প্যানেল আবার বানায়, তাই
-        // হেডারের নামও বদলে যায়। উচ্চতা ফিক্সড ৪৮dp (+ ২dp
-        // উপর মার্জিন) — গ্রিড থেকে ৫০dp কমানো, মোট উচ্চতা আগের মতোই।
+        // v2.7.51 (3) — হেডার (বর্তমান ক্যাটাগরির নাম, ১৪sp
+        // বোল্ড — অন্য প্যানেলের হেডারের মতো): স্ক্রল করলে
+        // বর্তমান ক্যাটাগরি বদলায়, হেডারও সাথে সাথে বদলায়
+        // (নিচের স্ক্রল-লিসেনার)। উচ্চতা ফিক্সড ৪৮dp (+ ২dp
+        // উপর মার্জিন) — গ্রিড থেকে ৫০dp কমানো, মোট উচ্চতা
+        // আগের মতোই।
         val emojiHeaderH = dp(48)
-        root.addView(TextView(this).apply {
-            text = cat.name
+        val emojiHeaderView = TextView(this).apply {
+            text = cats.getOrElse(emojiCategory) { cats[0] }.name
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
@@ -4271,17 +4289,40 @@ class NexaKeyboardService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, emojiHeaderH
             ).apply { topMargin = dp(2) }
-        })
+        }
+        root.addView(emojiHeaderView)
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (chunk in cat.emojis.chunked(8)) {
-            // v2.7.51 (4) — শেষ সারি অসম্পূর্ণ হলে ফাঁকা ঘর
-            // (Spacer): ৮ কলাম নির্দিষ্ট — ইমোজি বামদিকের
-            // কলামে থাকে, জাস্টিফাইয়ে ছড়ায় না (মুরাদ, ১৫:৫০)।
-            // v2.7.51 (5) — স্ক্রলে ইমোজি বসে না: গ্রিডের কি
-            // DOWN-এ নয়, পরিষ্কার ট্যাপে (UP-এ) কমিট হয়।
-            val padded = chunk.map { UiKey.Char(KeyDef(it, it)) } +
-                List(8 - chunk.size) { UiKey.Spacer(1f) }
-            addRow(grid, padded, commitOnDown = false)
+        // প্রতিটা ক্যাটাগরি একটা সেকশন: ছোট হেডার + ৮-কলাম
+        // গ্রিড। সেকশনের top দিয়ে স্ক্রলে বর্তমান ক্যাটাগরি
+        // বোঝা যায় (নিচের লিসেনার + ট্যাব-জাম্প)।
+        val sectionViews = mutableListOf<View>()
+        for (c in cats) {
+            val section = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            section.addView(TextView(this).apply {
+                text = c.name
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(textColor())
+                setPadding(dp(8), dp(0), dp(8), 0)
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(32)
+                )
+            })
+            for (chunk in c.emojis.chunked(8)) {
+                // v2.7.51 (4) — শেষ সারি অসম্পূর্ণ হলে ফাঁকা ঘর
+                // (Spacer): ৮ কলাম নির্দিষ্ট — ইমোজি বামদিকের
+                // কলামে থাকে, জাস্টিফাইয়ে ছড়ায় না (মুরাদ, ১৫:৫০)।
+                // v2.7.51 (5) — স্ক্রলে ইমোজি বসে না: গ্রিডের কি
+                // DOWN-এ নয়, পরিষ্কার ট্যাপে (UP-এ) কমিট হয়।
+                val padded = chunk.map { UiKey.Char(KeyDef(it, it)) } +
+                    List(8 - chunk.size) { UiKey.Spacer(1f) }
+                addRow(section, padded, commitOnDown = false)
+            }
+            grid.addView(section)
+            sectionViews.add(section)
         }
         val gridScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -4295,73 +4336,22 @@ class NexaKeyboardService : InputMethodService() {
             addView(grid)
         }
         root.addView(gridScroll)
-        // v2.7.52 (2) — ট্যাবের শেষে/শুরুতে overscroll-এ ট্যাব বদল
-        // (মুরাদ, ২০:৩৮): নিচে আর যাওয়া যায় না + উপরে সোয়াইপ →
-        // পরের ট্যাব; উপরে আর যাওয়া যায় না + নিচে সোয়াইপ →
-        // আগের ট্যাব। শুধু overscroll-এই — সাধারণ স্ক্রল/ট্যাপে
-        // নয় (commitOnDown=false অক্ষত)। শুধু সীমায় পৌঁছে
-        // আরও ২৪dp টানলে বদলায় (মাঝপথে নয়)। false ফেরত —
-        // ScrollView নিজে টাচ সামলায় (স্ক্রল/ট্যাপ আগের মতো)।
-        // v2.7.52-EMOJI-SWIPE
-        var emojiSwipeLastY = 0f
-        var emojiSwipeOverPx = 0f
-        var emojiSwipeSwitched = false
-        val emojiSwipeThresholdPx = dp(24)
-        gridScroll.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    emojiSwipeLastY = event.y
-                    emojiSwipeOverPx = 0f
-                    emojiSwipeSwitched = false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!emojiSwipeSwitched) {
-                        val sv = v as ScrollView
-                        val stepDy = event.y - emojiSwipeLastY
-                        emojiSwipeLastY = event.y
-                        if (stepDy < 0 && !sv.canScrollVertically(1)) {
-                            emojiSwipeOverPx += -stepDy
-                            if (emojiSwipeOverPx >= emojiSwipeThresholdPx) {
-                                if (emojiCategory < EmojiList.categories.size - 1) {
-                                    emojiSwipeSwitched = true
-                                    emojiCategory++
-                                    emojiOpenAtBottom = false
-                                    refreshKeyboard()
-                                }
-                            }
-                        } else if (stepDy > 0 && !sv.canScrollVertically(-1)) {
-                            emojiSwipeOverPx += stepDy
-                            if (emojiSwipeOverPx >= emojiSwipeThresholdPx) {
-                                if (emojiCategory > 0) {
-                                    emojiSwipeSwitched = true
-                                    emojiCategory--
-                                    emojiOpenAtBottom = true
-                                    refreshKeyboard()
-                                }
-                            }
-                        } else {
-                            emojiSwipeOverPx = 0f
-                        }
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    emojiSwipeSwitched = false
-                    emojiSwipeOverPx = 0f
-                }
-            }
-            false
-        }
-        // v2.7.52 (2) — আগের ট্যাবে ফিরলে তার নিচ (শেষ) থেকে খোলা।
-        if (emojiOpenAtBottom) {
-            emojiOpenAtBottom = false
-            gridScroll.post { gridScroll.fullScroll(View.FOCUS_DOWN) }
-        }
         // ক্যাটাগরি ট্যাব-সারি: বাছা ট্যাবে ধূসর (active) ব্যাকগ্রাউন্ড।
         val tabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, rowPx
             )
+        }
+        val tabViews = mutableListOf<TextView>()
+        // হেডার + ট্যাবের সিলেক্টেড অবস্থা বর্তমান ক্যাটাগরির
+        // সাথে মেলাও (স্ক্রল-লিসেনার আর ট্যাব-ট্যাপ দুটোই ডাকে)।
+        fun refreshEmojiHeaderAndTabs() {
+            val cur = emojiCategory.coerceIn(0, cats.size - 1)
+            emojiHeaderView.text = cats[cur].name
+            for ((i, tv) in tabViews.withIndex()) {
+                tv.background = if (i == cur) toolbarActiveBg() else toolbarRippleBg()
+            }
         }
         for ((i, c) in cats.withIndex()) {
             tabRow.addView(TextView(this).apply {
@@ -4373,12 +4363,46 @@ class NexaKeyboardService : InputMethodService() {
                 )
                 background = if (i == emojiCategory) toolbarActiveBg() else toolbarRippleBg()
                 setOnClickListener {
+                    // ট্যাবে ট্যাপ: ওই ক্যাটাগরিতে জাম্প (স্মুথ
+                    // স্ক্রল) — প্যানেল নতুন করে বানানো নয়, তাই
+                    // ফ্লিকার নেই; হেডার/ট্যাব সাথে সাথে বদলায়।
                     emojiCategory = i
-                    refreshKeyboard()
+                    emojiScrollToCategory = i
+                    refreshEmojiHeaderAndTabs()
+                    gridScroll.post {
+                        val top = sectionViews.getOrNull(i)?.top ?: 0
+                        gridScroll.smoothScrollTo(0, top)
+                    }
                 }
-            })
+            }.also { tabViews.add(it) })
         }
         root.addView(tabRow)
+        // স্ক্রলে বর্তমান ক্যাটাগরি: ভিউপোর্টের উপরে যে
+        // সেকশনের হেডার, সেটাই বর্তমান — হেডার + ট্যাব
+        // আপডেট হয়; রিবিল্ডে ফিরতে emojiScrollToCategory-ও
+        // আপডেট হয়। setOnScrollChangeListener API 23+,
+        // minSdk 24 — নিরাপদ।
+        gridScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            var cur = 0
+            for ((i, section) in sectionViews.withIndex()) {
+                if (section.top <= scrollY + 1) cur = i else break
+            }
+            if (cur != emojiCategory) {
+                emojiCategory = cur
+                emojiScrollToCategory = cur
+                refreshEmojiHeaderAndTabs()
+            }
+        }
+        // v2.7.62 (3) — ট্যাব-ট্যাপ/আগের স্ক্রল থেকে ফিরলে
+        // সেই ক্যাটাগরির শুরু থেকে খোলা (post-scroll)।
+        if (emojiScrollToCategory >= 0) {
+            val target = emojiScrollToCategory
+            emojiScrollToCategory = -1
+            gridScroll.post {
+                val top = sectionViews.getOrNull(target)?.top ?: 0
+                gridScroll.scrollTo(0, top)
+            }
+        }
         addRow(
             root,
             listOf(
@@ -6147,6 +6171,26 @@ class NexaKeyboardService : InputMethodService() {
             return
         }
         closeToolbarPanel()
+        // v2.7.62 (2) — অ্যাকশন বাটনে খোলা প্যানেল বন্ধ:
+        // Clipboard/Dictionary মোডে (আইকন ধূসর) Translate/
+        // Rewrite/Tone/Copy/Paste/... চাপলে প্যানেল বন্ধ হয়ে
+        // ধূসর যাবে (মুরাদ, ০৩:০২) — নইলে ধূসর আটকে থাকত।
+        // মোড প্যানেলের কেসটা closeToolbarPanel()-ই সামলায়
+        // (ফিক্স ৪: প্যানেল খোলা থাকলে রিফ্রেশ করে); এখানে
+        // শুধু CLIPBOARD/DICTIONARY মোড বন্ধ করা হলো।
+        // উইন্ডো/মোড-বদলের কি (SHIFT/LANG/SYMBOLS/ABC/EMOJI/
+        // CLIPBOARD/DICTIONARY/PHRASES/MIC/MODE) এখানে পড়ে না।
+        if (type == SpecialKey.GRAMMAR || type == SpecialKey.TONE ||
+            type == SpecialKey.REWRITE || type == SpecialKey.ASKAI ||
+            type == SpecialKey.TRANSLATE || type == SpecialKey.COPY ||
+            type == SpecialKey.CUT || type == SpecialKey.PASTE ||
+            type == SpecialKey.UNDO || type == SpecialKey.REDO ||
+            type == SpecialKey.SELECT_ALL || type == SpecialKey.SETTINGS
+        ) {
+            if (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) {
+                closePanelMode()
+            }
+        }
         dismissAltPopup()
         val ic = currentInputConnection
         // v2.7.10 (২) — ডিকশনারি Add মোডে বিশেষ কি-গুলো
@@ -6357,20 +6401,37 @@ class NexaKeyboardService : InputMethodService() {
                 refreshKeyboard()
             }
             SpecialKey.CLIPBOARD -> {
-                flushPending()
-                mode = Mode.CLIPBOARD
-                // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
-                modePanelOpen = false
-                toolbarPanelOpen = false
-                refreshKeyboard()
+                // v2.7.62 (1) — টগল: Clipboard খোলা থাকলে
+                // দ্বিতীয় ক্লিকে বন্ধ হবে (মোডের মতো — মুরাদ,
+                // ০৩:০৬)। closePanelMode() মোড হোমে ফেরায় +
+                // রিফ্রেশ করে (ধূসরও ওঠে)।
+                if (mode == Mode.CLIPBOARD) {
+                    flushPending()
+                    closePanelMode()
+                } else {
+                    flushPending()
+                    mode = Mode.CLIPBOARD
+                    // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
+                    modePanelOpen = false
+                    toolbarPanelOpen = false
+                    refreshKeyboard()
+                }
             }
             SpecialKey.DICTIONARY -> {
-                flushPending()
-                mode = Mode.DICTIONARY
-                // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
-                modePanelOpen = false
-                toolbarPanelOpen = false
-                refreshKeyboard()
+                // v2.7.62 (1) — টগল: Dictionary খোলা থাকলে
+                // দ্বিতীয় ক্লিকে বন্ধ হবে (মোডের মতো — মুরাদ,
+                // ০৩:০৬)। Add মোডে থাকলেও পুরো উইন্ডো বন্ধ হয়।
+                if (mode == Mode.DICTIONARY) {
+                    flushPending()
+                    closePanelMode()
+                } else {
+                    flushPending()
+                    mode = Mode.DICTIONARY
+                    // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
+                    modePanelOpen = false
+                    toolbarPanelOpen = false
+                    refreshKeyboard()
+                }
             }
             SpecialKey.PHRASES -> {
                 flushPending()
