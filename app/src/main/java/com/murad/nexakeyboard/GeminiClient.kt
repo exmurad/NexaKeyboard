@@ -43,43 +43,6 @@ object GeminiClient {
         generateDetailed("Say OK", apiKey, callback)
     }
 
-    /**
-     * v2.6.0 — Gemini-অডিও ট্রান্সক্রিপশন (Smart Voice Writer-এর
-     * পদ্ধতি, নিজে বানানো — ওদের কোড নয়): রেকর্ড করা অডিও
-     * (WAV bytes) generateContent-এ inlineData হিসেবে পাঠিয়ে
-     * Gemini-কেই লেখায় রূপান্তর করতে বলা হয়। Gemini নিজে বলা
-     * ভাষা শোনে — বাংলা বললে বাংলা অক্ষরে, ইংরেজি বললে
-     * ইংরেজিতে লেখে; কোনো language-switch লাগে না।
-     * মডেল আগের মতোই gemini-3.5-flash-lite — যাচাই করা, ও
-     * অডিও ইনপুট নেয়। অডিও আপলোড + প্রসেসিংয়ের জন্য
-     * timeout লম্বা (৩০/১২০ সেকেন্ড)।
-     */
-    // v2.7.3 — verbatim = true হলে (Tone = Original) যা বলা
-    // হয়েছে হুবহু লেখা হয় — ব্যাকরণ ঠিক করা হয় না, নতুন করে
-    // লেখা হয় না। false হলে আগের মতোই যতিচিহ্নসহ ট্রান্সক্রিপশন।
-    fun transcribeAudio(
-        audioBytes: ByteArray,
-        apiKey: String,
-        verbatim: Boolean = false,
-        professional: Boolean = false,
-        callback: (GeminiResult) -> Unit
-    ) {
-        Thread {
-            val result = try {
-                postAudio(audioBytes, apiKey, verbatim, professional)
-            } catch (e: java.net.UnknownHostException) {
-                GeminiResult.Fail("No internet — check connection")
-            } catch (e: java.net.SocketTimeoutException) {
-                GeminiResult.Fail("No internet — connection timed out")
-            } catch (e: java.io.IOException) {
-                GeminiResult.Fail("No internet — ${e.message ?: "network error"}")
-            } catch (e: Exception) {
-                GeminiResult.Fail("Gemini error: ${e.message ?: "unknown error"}")
-            }
-            mainHandler.post { callback(result) }
-        }.start()
-    }
-
     /** v2.7.39 (3) — Murad's OWN voice prompts (4 Dec 2026, his
      *  words, VERBATIM — do NOT edit, do NOT add safeguards.
      *  The old three voice prompts (Original/Refine/Professional)
@@ -261,55 +224,6 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
             ))
             .toString()
         return postBody(body, apiKey, 20000, 30000)
-    }
-
-    /** v2.6.0 — অডিও ট্রান্সক্রিপশনের POST: টেক্সট প্রম্পট +
-     *  inlineData অডিও (WAV, base64) — একই এন্ডপয়েন্ট, একই কী,
-     *  একই x-goog-api-key হেডার। উত্তর থেকে markdown/কোট
-     *  পরিষ্কার করে শুধু লেখাটা ফেরত দেয়। */
-    private fun postAudio(audioBytes: ByteArray, apiKey: String, verbatim: Boolean = false, professional: Boolean = false): GeminiResult {
-        val prompt = if (verbatim) {
-            // v2.7.39 (3) — Murad's own Original prompt (verbatim).
-            MURAD_VOICE_PROMPT_ORIGINAL
-        } else if (professional) {
-            // v2.7.39 (3) — Murad's own Professional prompt (verbatim).
-            MURAD_VOICE_PROMPT_PROFESSIONAL
-        } else {
-            // v2.7.39 (3) — Murad's own Refine prompt (verbatim).
-            MURAD_VOICE_PROMPT_REFINE
-        }
-        val audioBase64 = android.util.Base64.encodeToString(audioBytes, android.util.Base64.NO_WRAP)
-        val parts = org.json.JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject()
-                .put("mimeType", "audio/wav")
-                .put("data", audioBase64)))
-        val body = JSONObject()
-            .put("contents", org.json.JSONArray().put(
-                JSONObject().put("parts", parts)
-            ))
-            .toString()
-        return when (val result = postBody(body, apiKey, 30000, 120000)) {
-            is GeminiResult.Ok -> GeminiResult.Ok(cleanTranscript(result.text))
-            else -> result
-        }
-    }
-
-    /** Gemini-র উত্তরে markdown ফেন্স বা ঘিরে থাকা কোট থাকলে
-     *  সরিয়ে শুধু লেখাটা নাও (refine-উত্তর পরিষ্কারের মতো)। */
-    private fun cleanTranscript(text: String): String {
-        var t = text.trim()
-        if (t.startsWith("```")) {
-            t = t.removePrefix("```")
-            val nl = t.indexOf('\n')
-            t = if (nl >= 0) t.substring(nl + 1) else t
-            if (t.endsWith("```")) t = t.removeSuffix("```")
-            t = t.trim()
-        }
-        if (t.length >= 2 && t.startsWith("\"") && t.endsWith("\"")) {
-            t = t.substring(1, t.length - 1).trim()
-        }
-        return t
     }
 
     /** generateContent POST-এর শেয়ার করা HTTP অংশ: পাঠানো,

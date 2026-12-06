@@ -172,12 +172,13 @@ class NexaKeyboardService : InputMethodService() {
     private var keyFontSizeSp = 26f
     // v2.7.47 (3) — বাংলা স্বরবর্ণের ভিজ্যুয়াল সাইজ ব্যঞ্জনবর্ণের
     // সমান: একই sp-তেও স্বরবর্ণের গ্লিফ ~২১% লম্বা আর ~৩৮% বেশি
-    // কালি (Noto Sans Bengali মাপা: স্বরবর্ণ গড় h=৮৩.৮/area=৬৮৭৪
-    // বনাম ব্যঞ্জনবর্ণ h=৬৯.২/area=৫০০০) — তাই স্বরবর্ণের সারি
-    // ০.৮৫× সাইজে (Medium-এ ২২.১sp — মাপা মিল: w ৯৯%, h ১০৩%,
-    // area ১০২%)। ব্যঞ্জনবর্ণ ২৬sp-ই থাকে। ২২f সেন্টিনেলের সাথে
-    // সংঘর্ষ নেই (২২.১f ≠ ২২f)।
-    private fun banglaVowelTextSizeSp(): Float = keyFontSizeSp * 0.85f
+    // v2.7.49 (5) — স্বরবর্ণ = ব্যঞ্জনবর্ণ সেম ফন্ট সাইজ
+    // (মুরাদ, ১৪:১৬ — "স্বরবর্ণকে ব্যঞ্জনবর্ণের সেম ফন্ট
+    // সাইজ দাও")। ০.৮৫× তোলা হলো — দুটোই keyFontSizeSp
+    // (২৬sp)। একই সাইজে স্বরবর্ণের গ্লিফ দেখতে একটু বড়
+    // লাগতে পারে (ফন্টের স্বভাব) — মুরাদ ফোনে দেখে বিচার
+    // করবেন। ২২f সেন্টিনেলের সাথে সংঘর্ষ নেই।
+    private fun banglaVowelTextSizeSp(): Float = keyFontSizeSp
     private var autocorrectBangla = false
     private var autocorrectEnglish = true
     private var toolbarOrder = SettingsStore.DEFAULT_TOOLBAR_ORDER
@@ -484,28 +485,6 @@ class NexaKeyboardService : InputMethodService() {
     // পরপর ৫ বার এলে তবেই থামা। সফল ফলাফল/partial এলে রিসেট।
     private var voiceRestartAttempts = 0
     private var voiceUnknownErrorStreak = 0
-    // v2.6.0 — Gemini-অডিও ভয়েস টাইপিং (Smart Voice Writer-এর
-    // পদ্ধতি, নিজে বানানো): মাইক থেকে অডিও রেকর্ড করে Gemini-কে
-    // পাঠিয়ে লেখা হয় — recognizer আর language-switch লাগে না।
-    // কী না থাকলে / Gemini ব্যর্থ হলে আগের SpeechRecognizer
-    // ফ্লো-ই চলে (ফলব্যাক)। geminiAudioSession: থামার পর
-    // আসা পুরনো transcribe-উত্তর যাতে নতুন সেশনে লেখা না বসায়।
-    private var geminiAudioRecorder: GeminiAudioRecorder? = null
-    private var voiceUseGeminiAudio = false
-    private var geminiAudioSession = 0
-    // v2.7.41 (5) — ভয়েস লেটেন্সি: বলার সময়ই অডিও Gemini-কে
-    // পাঠানো (স্ট্রিমিং/চাংক) — থামার পর শুধু শেষ টুকরোটা
-    // (টেইল) পাঠাতে হয়, তাই রিফাইন করা লেখা প্রায় সাথে
-    // সাথেই আসে। voiceChunkTexts = সফল চাংকের লেখা (ক্রমে);
-    // voiceChunkSentBytes = সফল চাংকে পাঠানো PCM বাইট
-    // (টেইলের শুরু); voiceChunkFailed = কোনো চাংক ব্যর্থ
-    // হলে থামার সময় পুরো অডিও পাঠানো হবে (ফলব্যাক)।
-    // টেইল ০.৩ সেকেন্ডের ছোট হলে আর কোনো কল লাগে না।
-    private val voiceChunkTexts = mutableListOf<String>()
-    private var voiceChunkSentBytes = 0
-    private var voiceChunkInFlight = false
-    private var voiceChunkFailed = false
-    private val minVoiceTailBytes = 16000 * 2 * 3 / 10 // ০.৩s PCM
     // v2.5.11 — শুনে জমাও, থামলে ঠিক করে বসাও: কথা বলার সময়
     // ফিল্ডে/সাজেশন বারে কিছু ওঠে না; প্রতিটি সেগমেন্ট
     // voiceSegments-এ জমা হয়, আর চলমান সেগমেন্টের শেষ partial
@@ -946,8 +925,9 @@ class NexaKeyboardService : InputMethodService() {
      *  onFinishInputView চলে না (ইনপুট সেশন শেষ হয় না —
      *  একই ফিল্ডেই থাকে), শুধু onWindowHidden চলে; তাই
      *  onFinishInputView-এর stopVoiceTyping-হুক Back-লুকানো
-     *  ধরত না। এখানে cancelVoiceTyping(): Gemini-অডিও +
-     *  recognizer — দুই পথেই থামে; "লেখা হচ্ছে" পর্যায়ে থাকলে
+     *  ধরত না। এখানে cancelVoiceTyping(): recognizer পথ
+     *  থামে (v2.7.49 (4) — Gemini-অডিও পথ তোলা হলো);
+     *  "লেখা হচ্ছে" পর্যায়ে থাকলে
      *  সেশন নম্বর বাড়িয়ে দেওয়ায় দেরিতে আসা উত্তরের লেখাও
      *  আর বসে না; অ্যানিমেশন থামে, ফ্ল্যাগ সাফ হয়; আবার
      *  দেখা দিলে রেকর্ডিং আবার শুরু হয় না। ফিল্ড বদল/
@@ -3174,6 +3154,13 @@ class NexaKeyboardService : InputMethodService() {
         toolbarPanelOpen = !toolbarPanelOpen
         // দুটো প্যানেল একসাথে কখনো খোলে না।
         if (toolbarPanelOpen) modePanelOpen = false
+        // v2.7.49 (2) — অটো-ক্লোজ: টুলবার প্যানেল খুললে
+        // Clipboard/Dictionary মোড বন্ধ হয় (মোড letter-এ ফেরত)।
+        if (toolbarPanelOpen && (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY)) {
+            mode = lastLangMode
+            clipboardEditMode = false
+            dictAddMode = false
+        }
         refreshKeyboard()
     }
 
@@ -3230,14 +3217,15 @@ class NexaKeyboardService : InputMethodService() {
         }
         list.addView(TextView(this).apply {
             text = "AI Writing Mode"
-            // v2.7.48 (1) — হেডার ১৪sp বোল্ড (১৮sp বড় লাগত),
-            // ডানে সারিবদ্ধ (মুরাদ, 11:54 — সব হেডিং ডানেই
-            // হবে; আইকনের বরাবর সারিবদ্ধ করার নিয়ম বাতিল)।
+            // v2.7.49 (3) — হেডার ১৪sp বোল্ড, বামে সারিবদ্ধ
+            // (মুরাদ, ১৪:০৬ — ১১:৫৪-এর "ডান" বলাটা ভুল ছিল;
+            // আসলে বামে হবে। শুধু রেডিও সারি আর কনফার্মেশন
+            // সেন্টারে)।
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
             setPadding(dp(8), dp(2), dp(8), dp(6))
-            gravity = Gravity.END
+            gravity = Gravity.START
         })
         val current = SettingsStore.tone(this)
         val row = LinearLayout(this).apply {
@@ -3310,8 +3298,8 @@ class NexaKeyboardService : InputMethodService() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            // v2.7.48 (1) — কনফার্মেশনও ডানে সারিবদ্ধ।
-            gravity = Gravity.END
+            // v2.7.49 (3) — কনফার্মেশন সেন্টারে (মুরাদ, ১৪:০৬)।
+            gravity = Gravity.CENTER
         }
         modeSelectedView = selectedView
         list.addView(selectedView)
@@ -3333,6 +3321,14 @@ class NexaKeyboardService : InputMethodService() {
         modePanelOpen = !modePanelOpen
         // দুটো প্যানেল একসাথে কখনো খোলে না।
         if (modePanelOpen) toolbarPanelOpen = false
+        // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল খুললে নিচের
+        // Clipboard/Dictionary মোড বন্ধ হয় (মোড letter-এ
+        // ফেরত, Edit/Add অবস্থাও মুছে) — একসাথে একটাই উইন্ডো।
+        if (modePanelOpen && (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY)) {
+            mode = lastLangMode
+            clipboardEditMode = false
+            dictAddMode = false
+        }
         // v2.7.47 (1) — প্যানেল বন্ধ হলে টাইপিং অ্যানিমেশন থামে।
         if (!modePanelOpen) {
             modeTypewriterHandler.removeCallbacks(modeTypewriterRunnable)
@@ -4175,7 +4171,8 @@ class NexaKeyboardService : InputMethodService() {
 
     private fun addDictionaryListRows(panel: LinearLayout) {
         // ---- Header (v2.7.32 (3)): ব্যাক তীর নেই — টাইটেল বামে,
-        // "+ Add" মাঝখানে (সেন্টার), ✕ ডানে (ক্লোজ উইন্ডো)।
+        // "+ Add" মাঝখানে (সেন্টার)। v2.7.49 (1) — ডানের ✕ তোলা
+        // হলো; বন্ধ শুধু বামের ☰→✕ দিয়ে।
         val header = FrameLayout(this).apply {
             setPadding(dp(8), dp(2), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(
@@ -4223,26 +4220,6 @@ class NexaKeyboardService : InputMethodService() {
                 }
             })
         }
-        // ✕ — ক্লোজ উইন্ডো: প্যানেল বন্ধ করে মেইন কীবোর্ডে ফিরে
-        // (আগের ←-এর কাজটাই করে)।
-        header.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 18f
-            setTextColor(textColor())
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            // v2.7.34 (5) — চাপলে ধূসর ট্যাপ-ব্যাকগ্রাউন্ড, তারপর ক্লোজ।
-            background = toolbarRippleBg()
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.END or Gravity.CENTER_VERTICAL
-            )
-            setOnClickListener {
-                mode = lastLangMode
-                toolbarPanelOpen = false
-                refreshKeyboard()
-            }
-        })
         panel.addView(header)
         // v2.7.20 (3) — dictionary tabs: "Dictionary" (manual,
         // as before) and "Learned Dictionary" (saved emails /
@@ -4750,7 +4727,7 @@ class NexaKeyboardService : InputMethodService() {
             textSize = 14f
             setTextColor(textColor())
             // v2.7.37 (3c) — সমান সেল (weight 1): Clear/
-            // Edit/Done/✕-এর সেন্টার-থেকে-সেন্টার দূরত্ব ঠিক
+            // Edit/Done-এর সেন্টার-থেকে-সেন্টার দূরত্ব ঠিক
             // সমান থাকে; লেখা সেলের মাঝখানে।
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -4762,7 +4739,7 @@ class NexaKeyboardService : InputMethodService() {
             setOnClickListener { clearClipboardHistoryFromPanel() }
         })
         // v2.7.37 (3c) — দুটো সমান স্পেসার তোলা হলো:
-        // Clear/Edit/Done/✕ এখন নিজেরাই সমান ওজনের সেল।
+        // Clear/Edit/Done এখন নিজেরাই সমান ওজনের সেল।
         // v2.7.34 (7) — Edit এখন "Edit" লেখা (Sample 3, মুরাদের
         // বাছাই, 4 Dec 04:05) — আইকন নয়। আগের ক্লিপবোর্ড+পেনসিল
         // ImageView অদৃশ্য ছিল (২৮×২৮dp ভিউ + ১৪dp প্যাডিং =
@@ -4810,27 +4787,6 @@ class NexaKeyboardService : InputMethodService() {
             }
         })
 
-        // ✕ — ক্লোজ উইন্ডো (v2.7.32 (4)): প্যানেল বন্ধ করে মেইন
-        // কীবোর্ডে ফিরে (আগের ←-এর কাজটাই করে)।
-        header.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 18f
-            setTextColor(textColor())
-            // v2.7.37 (3c) — সমান সেল (weight 1)।
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            // v2.7.34 (5) — চাপলে ধূসর ট্যাপ-ব্যাকগ্রাউন্ড, তারপর ক্লোজ।
-            background = toolbarRippleBg()
-            setOnClickListener {
-                mode = lastLangMode
-                clipboardEditMode = false
-                toolbarPanelOpen = false
-                refreshKeyboard()
-            }
-        })
         panel.addView(header)
 
         if (!SettingsStore.isClipboardEnabled(this)) {
@@ -6072,12 +6028,16 @@ class NexaKeyboardService : InputMethodService() {
             SpecialKey.CLIPBOARD -> {
                 flushPending()
                 mode = Mode.CLIPBOARD
+                // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
+                modePanelOpen = false
                 toolbarPanelOpen = false
                 refreshKeyboard()
             }
             SpecialKey.DICTIONARY -> {
                 flushPending()
                 mode = Mode.DICTIONARY
+                // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
+                modePanelOpen = false
                 toolbarPanelOpen = false
                 refreshKeyboard()
             }
@@ -6398,221 +6358,10 @@ class NexaKeyboardService : InputMethodService() {
         }
     }
 
-    /** v2.6.0 — ভয়েস টাইপিং থামানো (ডিসপ্যাচার): Gemini-অডিও
-     *  মোডে থাকলে অডিও-থামার ফ্লো, না থাকলে আগের recognizer ফ্লো। */
+    /** v2.7.49 (4) — ভয়েস টাইপিং থামানো: শুধু recognizer
+     *  ফ্লো (Gemini-অডিও ফলব্যাক সম্পূর্ণ তোলা হলো)। */
     private fun stopVoiceTyping() {
-        if (voiceUseGeminiAudio) {
-            stopGeminiAudioVoiceTyping()
-            return
-        }
         stopRecognizerVoiceTyping()
-    }
-
-    /** v2.7.41 (5) — চাংক-স্ট্রিমিংয়ের অবস্থা পরিষ্কার করো
-     *  (নতুন সেশন শুরুতে / ক্যান্সেলে)। */
-    private fun resetVoiceChunks() {
-        voiceChunkTexts.clear()
-        voiceChunkSentBytes = 0
-        voiceChunkInFlight = false
-        voiceChunkFailed = false
-    }
-
-    /** v2.7.41 (5) — রেকর্ডার একটা চাংক-সীমানা জানালো
-     *  (রেকর্ড-থ্রেড থেকে আসে): মেইন থ্রেডে পোস্ট করে পাঠাও। */
-    private fun onVoiceChunkCut(cutBytes: Int) {
-        voiceDotsHandler.post { sendVoiceChunk(cutBytes) }
-    }
-
-    /** v2.7.41 (5) — একটা চাংক Gemini-কে পাঠাও: [sentBytes,
-     *  cutBytes) টুকরো। একসাথে একটাই চাংক-কল চলে; ব্যস্ত
-     *  থাকলে এই কাট বাদ যায় — পরের কাটে ওই অডিওটাও যাবে
-     *  (sentBytes এগোয় শুধু সফল কলে)। ব্যর্থ হলে ফলব্যাকের
-     *  জন্য ফ্ল্যাগ রাখো — অডিও হারাবে না, থামার সময় পুরো
-     *  অডিও পাঠানো হবে। লাইভ-ইন্টারিম লেখা দেখানো হয় না
-     *  (বাতিল করা পদ্ধতি — ফাইনাল লেখার লেটেন্সি কমে না,
-     *  আর বাংলা রিকগনাইজার ভুল লেখা দেখায়)। */
-    private fun sendVoiceChunk(cutBytes: Int) {
-        if (!isVoiceListening || !voiceUseGeminiAudio) return
-        val recorder = geminiAudioRecorder ?: return
-        if (voiceChunkInFlight || voiceChunkFailed) return
-        val session = geminiAudioSession
-        val pcm = recorder.snapshotPcm()
-        if (cutBytes <= voiceChunkSentBytes || cutBytes > pcm.size) return
-        val key = SettingsStore.geminiKey(this)
-        if (key.isBlank()) return
-        voiceChunkInFlight = true
-        val chunkWav = GeminiAudioRecorder.pcmToWavBytes(pcm.copyOfRange(voiceChunkSentBytes, cutBytes))
-        GeminiClient.transcribeAudio(chunkWav, key, SettingsStore.tone(this) == "Original", SettingsStore.tone(this) == "Professional") { result ->
-            if (session != geminiAudioSession) return@transcribeAudio
-            voiceChunkInFlight = false
-            when (result) {
-                is GeminiClient.GeminiResult.Ok -> {
-                    val text = result.text.trim()
-                    if (text.isNotEmpty()) voiceChunkTexts.add(text)
-                    voiceChunkSentBytes = cutBytes
-                }
-                is GeminiClient.GeminiResult.Fail -> {
-                    voiceChunkFailed = true
-                }
-            }
-        }
-    }
-
-    /** v2.7.41 (5) — Gemini-অডিও উত্তরের কমন হ্যান্ডলিং
-     *  (থামার সময়ের ফুল-অডিও কল আর টেইল-কল — দুই পথেই):
-     *  নতুন সেশন শুরু হয়ে গিয়ে থাকলে পুরনো উত্তর আর বসানো
-     *  যাবে না। সফল হলে লেখা ফিল্ডে বসে; ব্যর্থ হলে কারণসহ
-     *  জানিয়ে ফোনের ভয়েসে ফেরা হয়। */
-    private fun onGeminiAudioResult(result: GeminiClient.GeminiResult, session: Int) {
-        if (session != geminiAudioSession) return
-        if (!isVoiceListening) stopMicAnimation()
-        val target = currentInputConnection
-        when (result) {
-            is GeminiClient.GeminiResult.Ok -> {
-                val text = result.text.trim()
-                if (text.isNotEmpty() && target != null) {
-                    pushUndoSnapshot()
-                    target.commitText("$text ", 1)
-                    updateSuggestions()
-                } else if (target != null) {
-                    // v2.7.8 (৮) — Gemini কিছু শোনেনি/কিছু
-                    // লেখার মতো পায়নি: কিছুই বসবে না।
-                    showVoiceNoInput()
-                }
-            }
-            is GeminiClient.GeminiResult.Fail -> {
-                // v2.7.5 — ব্যর্থতা নীরবে নয়: লম্বা টোস্টে
-                // কারণসহ জানাও, তারপর ফোনের ভয়েসে ফেরো।
-                // v2.7.43 (1) — Gemini এখন শুধু ফলব্যাক
-                // (recognizer না থাকলে): recognizer থাকলে
-                // তবেই ফোনের ভয়েসে ফেরো, নইলে শুধু জানাও।
-                if (SpeechRecognizer.isRecognitionAvailable(this)) {
-                    toast("Gemini audio failed (${result.reason}) — try speaking again with phone voice typing")
-                    startRecognizerVoiceTyping()
-                } else {
-                    toast("Gemini audio failed (${result.reason})")
-                }
-            }
-        }
-    }
-
-    /**
-     * v2.6.0 — Gemini-অডিও থামানো: রেকর্ড থামিয়ে WAV bytes
-     * পড়ে temp ফাইল মুছে ফেলো (অডিও ফোনে রাখা হয় না), তারপর
-     * মাইক "লিখছে" অ্যানিমেশনে যায়, Gemini-কে ট্রান্সক্রাইব করতে দাও।
-     * উত্তর এলে পুরো লেখা একবারে ফিল্ডে বসে (বলার সময় ফিল্ডে
-     * কিছু ওঠে না — আগের commitVoiceBuffer আচরণের মতো)।
-     * ব্যর্থ হলে পুরনো SpeechRecognizer ফ্লো শুরু হয়, যাতে
-     * আবার বললেই লেখা ওঠে।
-     * v2.7.41 (5) — চাংক-স্ট্রিমিং থাকলে থামার পর শুধু টেইল
-     * পাঠানো হয় (নিচে দেখো) — ফুল-অডিও কল শুধু ফলব্যাকে।
-     */
-    private fun stopGeminiAudioVoiceTyping() {
-        val recorder = geminiAudioRecorder
-        geminiAudioRecorder = null
-        voiceUseGeminiAudio = false
-        isVoiceListening = false
-        updateMicIcon()
-        // v2.7.8 (৮) — থামার সময় recognizer-পথের বাফারও
-        // পরিষ্কার থাকবে, যাতে আগের সেশনের লেখা এই নীরব
-        // সেশনে (বা পরের সেশনে) না আসে।
-        voiceSegments.clear()
-        voicePendingPartial = null
-        voiceSegmentSaved = ""
-        val session = geminiAudioSession
-        val wav = try {
-            recorder?.stop()
-        } catch (e: Exception) {
-            null
-        }
-        if (wav == null || !wav.exists() || wav.length() <= 44) {
-            // কিছু বলা হয়নি / রেকর্ড হয়নি — কিছুই বসবে না;
-            // টুলবারে সংক্ষিপ্ত সময় "কোন ভয়েস ইনপুট পাওয়া
-            // যায়নি" লেখা আসবে (v2.7.8 — টোস্ট নয়)।
-            wav?.delete()
-            showVoiceNoInput()
-            return
-        }
-        val audioBytes = try {
-            wav.readBytes()
-        } catch (e: Exception) {
-            null
-        }
-        wav.delete()
-        if (audioBytes == null || audioBytes.size <= 44) {
-            // v2.7.8 (৮) — পড়ার মতো অডিও নেই: কিছুই বসবে না।
-            showVoiceNoInput()
-            return
-        }
-        if (!wavSpeechLike(audioBytes)) {
-            // v2.7.22 (2) — কথা নয় (খুব ছোট রেকর্ডিং / নীরব /
-            // একটানা শব্দ): Gemini-কে ডাকলে সে মনগড়া লেখা
-            // বানাত — তাই Gemini-কে না ডেকে, কিছু না বসিয়ে,
-            // স্ট্রিপে জানিয়ে দাও (v2.7.8-এর RMS-গেটের বদলে)।
-            showVoiceNoInput()
-            return
-        }
-        val key = SettingsStore.geminiKey(this)
-        if (key.isBlank()) {
-            // থামার মাঝে কী মুছে গেলে Gemini-অডিও চলবে না —
-            // পুরনো ফ্লো-ই চলবে।
-            toast("No Gemini key set — phone voice typing will run")
-            stopMicAnimation()
-            startRecognizerVoiceTyping()
-            return
-        }
-        startMicAnimationWriting()
-        // v2.7.3 — Tone = Original হলে verbatim ট্রান্সক্রিপশন
-        // (হুবহু লেখা, ব্যাকরণ ঠিক নয়); Refine হলে আগের মতো।
-        // v2.7.4 — Professional হলে ট্রান্সক্রিপশনের পর প্রফেশনাল
-        // ঢঙে নতুন করে লেখা (একটাই কল, postAudio-র প্রম্পটেই)।
-        val verbatim = SettingsStore.tone(this) == "Original"
-        val professional = SettingsStore.tone(this) == "Professional"
-        // v2.7.41 (5) — চাংক-স্ট্রিমিং: বলার সময় সফল চাংক
-        // থাকলে থামার পর শুধু শেষ টুকরোটা (টেইল) পাঠাতে হয় —
-        // চাংকের লেখা + টেইলের লেখা জোড়া দিলেই পুরো লেখা।
-        // টেইল খুব ছোট হলে (থামার ঠিক আগে কাটা হয়েছে) আর
-        // কোনো কল লাগে না — চাংকের লেখাই বসে। চাংক না থাকলে
-        // বা কোনো চাংক ব্যর্থ হলে আগের মতো পুরো অডিও পাঠানো হয়।
-        val useChunks = voiceChunkTexts.isNotEmpty() && !voiceChunkFailed && voiceChunkSentBytes > 0
-        if (useChunks) {
-            val tailStart = (44 + voiceChunkSentBytes).coerceAtMost(audioBytes.size)
-            val tailPcm = audioBytes.copyOfRange(tailStart, audioBytes.size)
-            if (tailPcm.size < minVoiceTailBytes) {
-                // টেইল প্রায় নেই — চাংকের লেখাই পুরো লেখা।
-                onGeminiAudioResult(GeminiClient.GeminiResult.Ok(voiceChunkTexts.joinToString(" ")), session)
-            } else {
-                val tailWav = GeminiAudioRecorder.pcmToWavBytes(tailPcm)
-                GeminiClient.transcribeAudio(tailWav, key, verbatim, professional) { result ->
-                    if (session != geminiAudioSession) return@transcribeAudio
-                    when (result) {
-                        is GeminiClient.GeminiResult.Ok -> {
-                            val tailText = result.text.trim()
-                            val full = (voiceChunkTexts + listOf(tailText)).filter { it.isNotEmpty() }.joinToString(" ")
-                            onGeminiAudioResult(GeminiClient.GeminiResult.Ok(full), session)
-                        }
-                        is GeminiClient.GeminiResult.Fail -> {
-                            // টেইল ব্যর্থ — পুরো অডিও একবার
-                            // পাঠিয়ে দেখো (আগের আচরণ)।
-                            GeminiClient.transcribeAudio(audioBytes, key, verbatim, professional) { fullResult ->
-                                onGeminiAudioResult(fullResult, session)
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            GeminiClient.transcribeAudio(audioBytes, key, verbatim, professional) { result ->
-                onGeminiAudioResult(result, session)
-            }
-        }
-    }
-
-    /** v2.6.0 — ৪ মিনিটের সীমায় রেকর্ড নিজে থামলে থামার ফ্লো চালাও। */
-    private fun onGeminiAudioMaxDuration() {
-        if (!isVoiceListening || !voiceUseGeminiAudio) return
-        toast("4 minutes up — writing…")
-        stopVoiceTyping()
     }
 
     /** চূড়ান্তভাবে (recognizer) ভয়েস টাইপিং থামানো: restart রদ,
@@ -6709,19 +6458,12 @@ class NexaKeyboardService : InputMethodService() {
         if (!isVoiceListening && micAnimState == 0) return
         // চলতি Gemini উত্তরের লেখা যাতে আর না বসে।
         voiceCommitSession++
-        geminiAudioSession++
         // জমানো কথা মুছে ফেলো — কিছুই বসবে না।
         voiceSegments.clear()
         voicePendingPartial = null
         voiceSegmentSaved = ""
         voiceDetectedLanguage = null
         // রেকর্ডিং/শোনা থামাও — কমিট ছাড়াই।
-        geminiAudioRecorder?.let { rec ->
-            try { rec.stop()?.delete() } catch (e: Exception) { }
-        }
-        geminiAudioRecorder = null
-        voiceUseGeminiAudio = false
-        resetVoiceChunks()
         speechRecognizer?.destroy()
         speechRecognizer = null
         voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
@@ -6746,10 +6488,10 @@ class NexaKeyboardService : InputMethodService() {
      *  লাল + পালস, লেখার সময় ধূসর + পালস — রং দিয়েই
      *  বোঝা যাবে কোন পর্যায়ে আছে। থামলে বন্ধ হয়ে বাটন
      *  আগের মতো
-     *  স্থির থাকে। দুই ভয়েস পথেই (recognizer + Gemini-অডিও)
-     *  একই অ্যানিমেশন। v2.7.23 (৩) — v2.7.21-এ তোলা
-     *  পালস ফিরছে; দোলা v2.7.37 (9)-এ তোলা হলো; ডট
-     *  অ্যানিমেশন ফিরছে না। */
+     *  স্থির থাকে। recognizer পথেই একই অ্যানিমেশন
+     *  (v2.7.49 (4) — Gemini-অডিও পথ তোলা হলো)। v2.7.23
+     *  (৩) — v2.7.21-এ তোলা পালস ফিরছে; দোলা v2.7.37
+     *  (9)-এ তোলা হলো; ডট অ্যানিমেশন ফিরছে না। */
     private fun startMicAnimationListening() {
         if (micAnimState == 1 && micAnimator != null) return
         micAnimState = 1
@@ -6901,8 +6643,9 @@ class NexaKeyboardService : InputMethodService() {
      * v2.6.0 — ভয়েস টাইপিং শুরু (ডিসপ্যাচার)।
      * v2.7.43 (1) — SpeechRecognizer প্রাইমারি: recognizer
      * থাকলে সেটাই শুনবে (শোনা = recognizer, গোছানো = শুধু
-     * Gemini, Refine/Professional-এ); recognizer না থাকলে
-     * Gemini-অডিও ফলব্যাক (কী লাগবে, রেকর্ড শুরু হতে হবে)।
+     * Gemini, Refine/Professional-এ)। v2.7.49 (4) —
+     * Gemini-অডিও ফলব্যাক সম্পূর্ণ তোলা হলো — recognizer
+     * না থাকলে ভয়েস টাইপিং চলবে না।
      */
     private fun startVoiceTyping() {
         // v2.4 — BUG FIX: RECORD_AUDIO was declared in the manifest
@@ -6934,39 +6677,21 @@ class NexaKeyboardService : InputMethodService() {
         // যায় না — শোনাটাই ঠিক হতে হবে। recognizer থাকলে
         // সেটাই শুনবে (Gemini তিন মোডেই গোছাবে — Original-এ
         // শুধু যতিচিহ্ন/বানান ঠিক করে, v2.7.44 (3)); recognizer
-        // না থাকলে Gemini-অডিও ফলব্যাক।
+        // না থাকলে ভয়েস টাইপিং চলবে না (v2.7.49 (4))।
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             startRecognizerVoiceTyping()
             return
         }
-        // recognizer নেই — Gemini-অডিও ফলব্যাক (কী লাগবে)।
-        val key = SettingsStore.geminiKey(this)
-        if (key.isBlank()) {
-            toast("Voice typing is not available on this phone — set a Gemini key in Settings, or use a phone with Google voice typing")
-            return
-        }
-        val recorder = GeminiAudioRecorder(cacheDir) { onGeminiAudioMaxDuration() }
-        // v2.7.41 (5) — চাংক-কাটের কলব্যাক (রেকর্ড-থ্রেড থেকে
-        // আসে — onVoiceChunkCut মেইন থ্রেডে পোস্ট করে)।
-        recorder.onChunkCut = { cutBytes -> onVoiceChunkCut(cutBytes) }
-        if (!recorder.start()) {
-            toast("Couldn't start audio recording — voice typing is not available on this phone")
-            return
-        }
-        geminiAudioRecorder = recorder
-        resetVoiceChunks()
-        geminiAudioSession++
-        voiceUseGeminiAudio = true
-        isVoiceListening = true
-        voiceDetectedLanguage = null
-        startMicAnimationListening()
-        updateMicIcon()
+        // v2.7.49 (4) — Gemini-অডিও ফলব্যাক সম্পূর্ণ তোলা
+        // হলো — SpeechRecognizer না থাকলে ভয়েস টাইপিং এই
+        // ফোনে চলবে না।
+        toast("Voice typing is not available on this phone — use a phone with Google voice typing")
     }
 
     /** v2.6.0 — SpeechRecognizer-ভিত্তিক ভয়েস টাইপিং।
      *  v2.7.43 (1) — এখন এটাই প্রাইমারি শোনার ইঞ্জিন
      *  (recognizer থাকলে startVoiceTyping এটাই ডাকে);
-     *  Gemini-অডিও ব্যর্থ হলেও এখানে ফেরা হয়। */
+     *  v2.7.49 (4) — এটাই একমাত্র শোনার পথ। */
     private fun startRecognizerVoiceTyping() {
         // v2.7.44 (2) — নতুন সেশন: আগের graceful stop-এর
         // ফ্ল্যাগ/timeout থাকলে মুছে ফেলো (দ্রুত আবার মাইক
@@ -8426,7 +8151,9 @@ class NexaKeyboardService : InputMethodService() {
         button.setImageResource(
             when {
                 isVoiceListening || micAnimState != 0 -> R.drawable.ic_close
-                toolbarPanelOpen || modePanelOpen -> R.drawable.ic_close
+                // v2.7.49 (1) — Clipboard/Dictionary মোডেও ✕
+                // (একটাই ✕, বামে — মেনু বাটন)।
+                toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY -> R.drawable.ic_close
                 else -> R.drawable.ic_menu_hamburger
             }
         )
@@ -8488,71 +8215,6 @@ class NexaKeyboardService : InputMethodService() {
         }
         voiceNoInputRunnable = r
         voiceDotsHandler.postDelayed(r, 2000)
-    }
-
-    /** v2.7.8 (৮) — WAV-এর PCM স্যাম্পলের RMS: নীরব
-     *  রেকর্ডিং চেনা। নীরব অডিও Gemini-কে পাঠালে সে মনগড়া
-     *  লেখা বানায় — তাই আগেই ধরা। RMS < 200 (16-bit full
-     *  scale 32768-এর ~0.6%) মানে ঘরের নীরবতা/মাইকের নিজের
-     *  নয়েজ — কথা নয় (সাধারণ কথা অনেক জোরে, RMS হাজারের
-     *  ঘরে)। 44 বাইটের WAV হেডার বাদ দিয়ে হিসাব।
-     *  v2.7.22 (2) — fromByte/toByte: রেঞ্জ-ভিত্তিক RMS
-     *  (wavSpeechLike ট্রিম করা অংশ আর 100ms উইন্ডো মাপে)। */
-    private fun wavRms(audioBytes: ByteArray, fromByte: Int = 44, toByte: Int = audioBytes.size): Double {
-        if (toByte <= fromByte || audioBytes.size <= 44) return 0.0
-        var sum = 0.0
-        var n = 0
-        var i = fromByte
-        while (i + 1 < toByte) {
-            val sample = ((audioBytes[i].toInt() and 0xFF) or (audioBytes[i + 1].toInt() shl 8)).toShort().toInt()
-            sum += sample.toDouble() * sample.toDouble()
-            n++
-            i += 2
-        }
-        if (n == 0) return 0.0
-        return kotlin.math.sqrt(sum / n)
-    }
-
-    /** v2.7.22 (2) — রেকর্ডিংয়ে আসল কথা আছে কিনা — শুধু
-     *  জোর (RMS) নয়, তিনটে শর্ত একসাথে:
-     *  (ক) দৈর্ঘ্য ≥ 800ms — এর চেয়ে ছোট মানে মাইকে দ্বিতীয়
-     *  ক্লিক (ক্যানসেল করতে গিয়ে থামা); এত ছোট ক্লিপে
-     *  ট্যাপের শব্দই RMS-এ জেতে, Gemini মনগড়া লেখা বানায়
-     *  (মুরাদ ১৭:৫৪ — <1s-এ দ্বিতীয় ক্লিকেও "লেখা হচ্ছে" এসে
-     *  লেখা বসে যেত)।
-     *  (খ) শুরু 150ms আর শেষ 100ms বাদ দিয়ে RMS ≥ 200 —
-     *  মাইক চাপা/ছাড়ার ট্যাপের শব্দ বাদ (v2.7.8-এর গেট)।
-     *  (গ) 100ms উইন্ডোতে কথা-ধাঁচের ওঠানামা: সবচেয়ে জোর
-     *  উইন্ডো RMS ≥ 600 আর max/mean ≥ 1.5 — দোকানের একটানা
-     *  শব্দে (ফ্যান/কোলাহল) সব উইন্ডো প্রায় সমান, RMS 200
-     *  ছাড়ালেও কথার peak থাকে না (মুরাদ ১৭:৫২/১৭:৫৬ —
-     *  মাঝে মাঝে নীরবেও লেখা বসে যেত)।
-     *  16 kHz mono 16-bit → 32000 bytes/sec (32 bytes/ms)।
-     *  শর্ত না মিললে Gemini-কে ডাকা হয় না — "কোন ভয়েস
-     *  ইনপুট পাওয়া যায়নি" দেখায় (আগের আচরণ অক্ষত)। */
-    private fun wavSpeechLike(audioBytes: ByteArray): Boolean {
-        val pcmBytes = audioBytes.size - 44
-        if (pcmBytes < 800 * 32) return false
-        val trimStart = 44 + 150 * 32
-        val trimEnd = audioBytes.size - 100 * 32
-        if (trimEnd <= trimStart) return false
-        if (wavRms(audioBytes, trimStart, trimEnd) < 200.0) return false
-        var maxWin = 0.0
-        var sumWin = 0.0
-        var winCount = 0
-        var w = trimStart
-        while (w + 3200 <= trimEnd) {
-            val r = wavRms(audioBytes, w, w + 3200)
-            if (r > maxWin) maxWin = r
-            sumWin += r
-            winCount++
-            w += 3200
-        }
-        if (winCount == 0) return false
-        val meanWin = sumWin / winCount
-        if (maxWin < 600.0) return false
-        if (meanWin <= 0.0 || maxWin / meanWin < 1.5) return false
-        return true
     }
 
     // v2.7.3 — setVoiceStatus ডিলিট: স্ট্যাটাস লেখা আর সাজেশন
