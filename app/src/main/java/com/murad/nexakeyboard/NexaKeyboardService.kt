@@ -539,10 +539,31 @@ class NexaKeyboardService : InputMethodService() {
     // নয় — stopListening() ডেকে চলতি সেগমেন্টের onResults-এর
     // জন্য অপেক্ষা করা হয়; voiceStopping সত্যি থাকলে
     // onResults/onError থামা শেষ করে (finishRecognizerStop),
-    // নতুন সেগমেন্ট শুরু হয় না। ২ সেকেন্ডে কিছু না এলে
+    // নতুন সেগমেন্ট শুরু হয় না। ৪ সেকেন্ডে কিছু না এলে
     // timeout-ই থামা শেষ করে।
     private var voiceStopping = false
     private var voiceStopTimeoutRunnable: Runnable? = null
+    // v2.7.54 (P1) — সেগমেন্ট-স্টার্ট ওয়াচডগ + recognizer
+    // পুনর্ব্যবহার: একটাই recognizer পুরো সেশনে (বারবার
+    // destroy/create নয়); সেগমেন্ট শুরু না হলে (~১৫০০ms-এ
+    // onReadyForSpeech/partial/result/error কিছু না এলে)
+    // ওয়াচডগ ধরে আবার চেষ্টা করে। voiceForceRecreate সত্যি
+    // হলে পরের সেগমেন্ট নতুন recognizer দিয়ে শুরু হয়
+    // (ERROR_CLIENT / ERROR_RECOGNIZER_BUSY-র ফলব্যাক)।
+    private var voiceForceRecreate = false
+    private var voiceSegmentSeq = 0
+    private var voiceSegmentAlive = false
+    private var voiceSegmentWatchdogRunnable: Runnable? = null
+    private var voiceClientErrorStreak = 0
+    private var voiceSegmentPartialLogged = false
+    // v2.7.54 (P3) — graceful stop-এর draining: থামার পর
+    // দেরিতে আসা onResults (~৮০০ms-এর ভেতরে) জমিয়ে নেওয়া
+    // যাবে — voiceDrainRecognizer = সদ্য থামানো recognizer,
+    // voiceDrainUntilMs = সেই সময়সীমা; voiceDeferredCommitRunnable
+    // = দেরি করে (১০০০ms) commitVoiceBuffer ডাকা।
+    private var voiceDrainRecognizer: SpeechRecognizer? = null
+    private var voiceDrainUntilMs = 0L
+    private var voiceDeferredCommitRunnable: Runnable? = null
     // v2.7.10 (7) — "History cleared / Undo" বার ৫ সেকেন্ডে নিজে
     // নিজে যাওয়ার টাইমার (আগে dismiss ছিল না বলে বার থেকে যেত)।
     private val clipboardUndoHandler = Handler(Looper.getMainLooper())
@@ -4988,69 +5009,85 @@ class NexaKeyboardService : InputMethodService() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         })
-        // "Clipboard" লেখা আর Clear-এর মাঝে ফাঁক।
+        // v2.7.54 (ITEM B) — মাঝখানে ফাঁকা (flexible spacer):
+        // "Clipboard" বামে থাকে, ডিলিট/এডিট/টগল ডানদিকে যায়।
         header.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
         })
         // v2.7.7 (১১) — প্যানেলেই 'Clear clipboard history':
         // এক চাপে আনপিন করা হিস্ট্রি মুছে যাবে (পিন করা
         // আইটেম থাকবে); Undo বারে ফেরানো যাবে।
-        // v2.7.53 — Clear/Edit/Done আইকন (মুরাদ, ২১:৩৮):
-        // টেক্সট বাটনের বদলে আইকন — Clear=ট্র্যাশ ক্যান,
-        // Edit=পেনসিল, Done=টিক চিহ্ন; মাঝের জায়গায় সেন্টার
-        // করা গ্রুপ; প্রতিটা আইকন ২৪dp, ট্যাপ-এরিয়া ৪০dp,
-        // ripple আছে, আউটলাইন নেই। v2.7.53-CLIP-HEADER-ICONS
-        val midRow = LinearLayout(this).apply {
+        // v2.7.54 (ITEM B) — Clear/Edit/Done আইকন ১৬dp
+        // (মুরাদ, ২২:৪৬): টগলের সমান — ডিলিট/এডিট/টগল
+        // তিনটাই এক সাইজে, পাশাপাশি; ট্যাপ-এরিয়া ৪০dp,
+        // ripple আছে, আউটলাইন নেই। v2.7.54-CLIP-HEADER-ICONS
+        // v2.7.54 (ITEM B) — ডানদিকের গ্রুপ: ডিলিট + এডিট/Done +
+        // টগল — তিনটাই এক সাইজে (~১৬dp) পাশাপাশি, মাঝে ৮dp ফাঁকা।
+        val rightGroup = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
-        header.addView(midRow)
-        midRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_delete_trash)
-            setColorFilter(textColor())
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "Clear"
+        header.addView(rightGroup)
+        rightGroup.addView(FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             background = toolbarRippleBg()
+            isClickable = true
+            addView(ImageView(this@NexaKeyboardService).apply {
+                setImageResource(R.drawable.ic_delete_trash)
+                setColorFilter(textColor())
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = "Clear"
+                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+            })
             setOnClickListener { clearClipboardHistoryFromPanel() }
         })
-        midRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_edit_pencil)
-            setColorFilter(textColor())
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "Edit"
+        rightGroup.addView(FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
             background = toolbarRippleBg()
+            isClickable = true
             visibility = if (clipboardEditMode) View.GONE else View.VISIBLE
+            addView(ImageView(this@NexaKeyboardService).apply {
+                setImageResource(R.drawable.ic_edit_pencil)
+                setColorFilter(textColor())
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = "Edit"
+                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+            })
             setOnClickListener {
                 clipboardEditMode = !clipboardEditMode
                 refreshKeyboard()
             }
         })
-        midRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_done_check)
-            setColorFilter(textColor())
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "Done"
+        rightGroup.addView(FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
             background = toolbarRippleBg()
+            isClickable = true
             visibility = if (clipboardEditMode) View.VISIBLE else View.GONE
+            addView(ImageView(this@NexaKeyboardService).apply {
+                setImageResource(R.drawable.ic_done_check)
+                setColorFilter(textColor())
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = "Done"
+                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+            })
             setOnClickListener {
                 clipboardEditMode = !clipboardEditMode
                 refreshKeyboard()
             }
-        })
-        // বাটন আর সুইচের মাঝে ফাঁক।
-        header.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), 0)
         })
         // v2.7.50 (4) — পিল-টগল সুইচ (ডানে): গোল বাটনের
         // ভেতরে পিল ট্র্যাক + বল — মুরাদের স্ক্রিনশটের মতো।
         // বল ডানে = অন, বামে = অফ। মনোক্রোম (textColor)।
+        // v2.7.54 (ITEM B) — টগল এখন rightGroup-এ (ডিলিট/
+        // এডিটের পাশে, ৮dp ফাঁকা রেখে) — পিল ৩০×১৬dp,
+        // উচ্চতা আইকনের সমান ১৬dp।
         val switchOn = SettingsStore.isClipboardEnabled(this)
-        header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        rightGroup.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) }
             // v2.7.52 (6) — গোল বাটন-ব্যাকগ্রাউন্ড তোলা (মুরাদ,
             // ২১:০০): পিলের আউটলাইন আর বল ঠিক থাকবে, নিচে
             // ট্রান্সপারেন্ট (কিবোর্ডের ব্যাকগ্রাউন্ড) দেখা যাবে।
@@ -6681,6 +6718,98 @@ class NexaKeyboardService : InputMethodService() {
         stopRecognizerVoiceTyping()
     }
 
+    /** v2.7.54 (P5) — ভয়েস ডায়াগনস্টিক লগ (লোকাল ফাইল, UI নয়):
+     *  প্রতি সেগমেন্টে শুরু/ready/partial/final/error, ভাষা-সুইচ,
+     *  Gemini in/out শব্দ-সংখ্যা — ফোনে যাচাইয়ের জন্য। ফাইল বড়
+     *  হলে (২০০KB+) নতুন করে শুরু হয়। */
+    private fun voiceDiag(msg: String) {
+        try {
+            val f = java.io.File(filesDir, "voice-diag.log")
+            if (f.exists() && f.length() > 200_000) f.delete()
+            val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
+            f.appendText("$ts $msg\n")
+        } catch (e: Exception) {
+        }
+    }
+
+    /** v2.7.54 (P4) — শব্দ-সংখ্যা (স্পেসে ভাগ করে, খালি বাদ)। */
+    private fun countWords(text: String): Int =
+        text.trim().split("\\s+".toRegex()).count { it.isNotEmpty() }
+
+    /** v2.7.54 (P4) — refined লেখায় কাঁচা লেখার চেয়ে ১৫%-এর বেশি
+     *  শব্দ কমে গেলে সত্যি (তখন refined বাদ দিয়ে কাঁচা লেখাই বসবে)। */
+    private fun voiceRefinedTooShort(raw: String, refined: String): Boolean {
+        val rawWords = countWords(raw)
+        if (rawWords == 0) return false
+        return countWords(refined) * 100 < rawWords * 85
+    }
+
+    /** v2.7.54 (P2-7) — চূড়ান্ত ফলাফল (onResults) জমাও, কিন্তু সেরাটা
+     *  রেখে: final-এ harvested partial-এর চেয়ে কম শব্দ থাকলে harvested-
+     *  টাই রাখো (final-এর rescoring-এ শব্দ হারাতে পারে — ২২:৩৭-এর
+     *  "অ্যাপ" মিসিং); নইলে final দিয়ে বদলাও। */
+    private fun applyVoiceFinalResult(raw: String) {
+        if (voiceSegmentSaved.isNotEmpty() && voiceSegments.isNotEmpty()) {
+            val harvested = voiceSegments[voiceSegments.lastIndex]
+            if (countWords(raw) < countWords(harvested)) {
+                // final খারাপ — harvested-টাই সেরা, রেখে দাও।
+                voiceDiag("FINAL-KEEP harvested=${countWords(harvested)} final=${countWords(raw)}")
+            } else {
+                voiceSegments[voiceSegments.lastIndex] = raw
+            }
+        } else {
+            voiceSegments.add(raw)
+        }
+        voiceSegmentSaved = ""
+        voicePendingPartial = null
+    }
+
+    /** v2.7.54 (P1-2) — সেগমেন্ট-স্টার্ট ওয়াচডগ: startListening()-এর
+     *  পর ~১৫০০ms-এ onReadyForSpeech/partial/result/error কিছু না
+     *  এলে সেগমেন্ট ব্যর্থ ধরে নাও — recognizer ধ্বংস করে আবার
+     *  চেষ্টা (retry ladder, সর্বোচ্চ ৫ বার)। */
+    private fun armVoiceSegmentWatchdog() {
+        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
+        voiceSegmentSeq++
+        voiceSegmentAlive = false
+        voiceSegmentPartialLogged = false
+        val seq = voiceSegmentSeq
+        val w = Runnable {
+            voiceSegmentWatchdogRunnable = null
+            if (seq != voiceSegmentSeq) return@Runnable
+            if (!isVoiceListening || voiceStopping) return@Runnable
+            if (voiceSegmentAlive) return@Runnable
+            voiceDiag("SEG $seq WATCHDOG timeout — no ready/partial/result/error in 1500ms")
+            voiceSegmentStartFailed()
+        }
+        voiceSegmentWatchdogRunnable = w
+        voiceRestartHandler.postDelayed(w, 1500)
+    }
+
+    /** v2.7.54 (P1-2) — সেগমেন্ট শুরু ব্যর্থ (ওয়াচডগ): recognizer
+     *  ধ্বংস করে নতুন দিয়ে আবার চেষ্টা; ৫ বারেও না হলে থামা। */
+    private fun voiceSegmentStartFailed() {
+        if (!isVoiceListening || voiceStopping) return
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        voiceForceRecreate = true
+        voiceRestartAttempts++
+        if (voiceRestartAttempts >= 5) {
+            stopVoiceTyping()
+            toast("Couldn't start voice typing")
+        } else {
+            scheduleVoiceRestart(400L * voiceRestartAttempts)
+        }
+    }
+
+    /** v2.7.54 (P1-2) — সেগমেন্ট জীবিত (ready/partial/result/error
+     *  এসেছে): ওয়াচডগ আর লাগবে না। */
+    private fun markVoiceSegmentAlive() {
+        voiceSegmentAlive = true
+        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
+        voiceSegmentWatchdogRunnable = null
+    }
+
     /** চূড়ান্তভাবে (recognizer) ভয়েস টাইপিং থামানো: restart রদ,
      *  recognizer destroy, মিউট খোলা, স্ট্যাটাস ও মাইক আইকন স্বাভাবিক।
      *  v2.7.44 (2) — graceful stop: সাথে সাথে destroy নয় —
@@ -6689,7 +6818,7 @@ class NexaKeyboardService : InputMethodService() {
      *  ২-৩ শব্দ বাদ যেত — destroy চলতি সেগমেন্টটাই মেরে
      *  ফেলত)। থামার সময় isVoiceListening সত্যি থাকে, যাতে
      *  listener-এর isCurrent() গার্ড onResults/onError মানে;
-     *  ওরাই finishRecognizerStop() ডেকে থামা শেষ করে। ২
+     *  ওরাই finishRecognizerStop() ডেকে থামা শেষ করে। ৪
      *  সেকেন্ডে কিছু না এলে timeout-ই থামা শেষ করে। */
     private fun stopRecognizerVoiceTyping() {
         // ডাবল-ট্যাপ গার্ড: থামা চলতেই থাকলে আবার থামা নয়।
@@ -6710,11 +6839,11 @@ class NexaKeyboardService : InputMethodService() {
             finishRecognizerStop()
             return
         }
-        // চলতি সেগমেন্টের onResults/onError না এলে ২ সেকেন্ড
+        // চলতি সেগমেন্টের onResults/onError না এলে ৪ সেকেন্ড
         // পরেও থামা শেষ হবেই (আটকে থাকবে না)।
         val timeout = Runnable { if (voiceStopping) finishRecognizerStop() }
         voiceStopTimeoutRunnable = timeout
-        voiceRestartHandler.postDelayed(timeout, 2000)
+        voiceRestartHandler.postDelayed(timeout, 4000)
     }
 
     /** v2.7.44 (2) — graceful stop-এর শেষ ধাপ (onResults /
@@ -6726,11 +6855,19 @@ class NexaKeyboardService : InputMethodService() {
         voiceStopping = false
         voiceStopTimeoutRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
         voiceStopTimeoutRunnable = null
+        // v2.7.54 (P1-2) — ওয়াচডগ বাতিল (সেশন শেষ)।
+        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
+        voiceSegmentWatchdogRunnable = null
         isVoiceListening = false
         voiceDetectedLanguage = null
         voiceRestartAttempts = 0
         voiceUnknownErrorStreak = 0
         voiceErrorStreak = 0
+        voiceClientErrorStreak = 0
+        // v2.7.54 (P3-8) — draining: থামার পর ~৮০০ms-এর ভেতরে
+        // দেরিতে আসা onResults জমিয়ে নেওয়া যাবে।
+        voiceDrainRecognizer = speechRecognizer
+        voiceDrainUntilMs = SystemClock.uptimeMillis() + 800
         speechRecognizer?.destroy()
         speechRecognizer = null
         setVoiceBeepsMuted(false)
@@ -6738,7 +6875,17 @@ class NexaKeyboardService : InputMethodService() {
         // v2.5.11 — থামার সময় জমানো লেখা ঠিক করে বসাও (থাকলে)।
         // commitVoiceBuffer নিজেই মাইক অ্যানিমেশন বদলায় (লেখার
         // অ্যানিমেশন) বা বন্ধ করে, তাই এখানে কিছু ডাকা হয় না।
-        commitVoiceBuffer()
+        // v2.7.54 (P3-8) — কমিট ১০০০ms দেরিতে (draining-এর
+        // সুযোগ দিয়ে): দেরিতে আসা final থাকলে সেটাও বসবে।
+        // নতুন সেশন শুরু হলে (startRecognizerVoiceTyping) এই
+        // দেরি-কমিট আগেই চালিয়ে দেওয়া হয়।
+        voiceDeferredCommitRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
+        val commitRun = Runnable {
+            voiceDeferredCommitRunnable = null
+            commitVoiceBuffer()
+        }
+        voiceDeferredCommitRunnable = commitRun
+        voiceRestartHandler.postDelayed(commitRun, 1000)
     }
 
     // v2.7.13 (৩) — micButtonBg()/menuButtonBg() তোলা:
@@ -6767,6 +6914,14 @@ class NexaKeyboardService : InputMethodService() {
         voiceStopping = false
         voiceStopTimeoutRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
         voiceStopTimeoutRunnable = null
+        // v2.7.54 (P1-2/P3-8) — ওয়াচডগ, দেরি-কমিট, draining বাতিল।
+        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
+        voiceSegmentWatchdogRunnable = null
+        voiceDeferredCommitRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
+        voiceDeferredCommitRunnable = null
+        voiceDrainRecognizer = null
+        voiceDrainUntilMs = 0
+        voiceForceRecreate = false
         // v2.7.8 (৮) — ক্যান্সেল করলে "কোন ভয়েস ইনপুট
         // পাওয়া যায়নি" লেখাটাও সাথে সাথে সরে যাবে।
         clearVoiceNoInput()
@@ -6788,6 +6943,7 @@ class NexaKeyboardService : InputMethodService() {
         voiceRestartAttempts = 0
         voiceErrorStreak = 0
         voiceUnknownErrorStreak = 0
+        voiceClientErrorStreak = 0
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -7016,6 +7172,19 @@ class NexaKeyboardService : InputMethodService() {
         voiceStopping = false
         voiceStopTimeoutRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
         voiceStopTimeoutRunnable = null
+        // v2.7.54 (P3-8) — আগের সেশনের দেরি-কমিট থাকলে নতুন
+        // সেশন শুরুর আগেই চালিয়ে দাও (পুরনো লেখা হারাবে না,
+        // নতুন সেগমেন্টের সাথে গুলিয়ে যাবে না)।
+        voiceDeferredCommitRunnable?.let {
+            voiceRestartHandler.removeCallbacks(it)
+            voiceDeferredCommitRunnable = null
+            commitVoiceBuffer()
+        }
+        // v2.7.54 (P1) — নতুন সেশন: ফোর্স-ফ্ল্যাগ/স্ট্রিক/drain রিসেট।
+        voiceForceRecreate = false
+        voiceClientErrorStreak = 0
+        voiceDrainRecognizer = null
+        voiceDrainUntilMs = 0
         // v2.7.8 (৮) — ফলব্যাক সেশন শুরু হলেও আগের "কোন
         // ভয়েস ইনপুট পাওয়া যায়নি" লেখা সরিয়ে ফেলো।
         clearVoiceNoInput()
@@ -7094,24 +7263,61 @@ class NexaKeyboardService : InputMethodService() {
         // v2.5.13 — নতুন সেগমেন্ট নতুন এন্ট্রি দিয়ে শুরু করবে,
         // তাই পুরনো সেগমেন্টের জমানো-অবস্থা রিসেট করো।
         voiceSegmentSaved = ""
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        return try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-            speechRecognizer = recognizer
-            // v2.5.19 — Java হেলপার দিয়ে মোড়ানো: onLanguageDetection
-            // callback ধরতে (kotlinc এই default মেথড override করতে পারে না)।
-            recognizer.setRecognitionListener(
-                VoiceListener(makeVoiceListener(recognizer)) { tag, confidence ->
-                    onVoiceLanguageDetected(recognizer, tag, confidence)
-                }
-            )
-            recognizer.startListening(intent)
-            true
-        } catch (e: Exception) {
+        // v2.7.54 (P1-1) — একটাই recognizer পুরো সেশনে: আগেরটা
+        // থাকলে সেটাই আবার startListening করবে (destroy/create
+        // নয় — প্রতিবার bind-এর খরচ আর ঠান্ডা-শুরুর ঝুঁকি
+        // বাদ); শুধু recognizer না থাকলে বা voiceForceRecreate
+        // সত্যি হলে (ERROR_CLIENT/BUSY-র ফলব্যাক) নতুন বানাও।
+        val reused = speechRecognizer != null && !voiceForceRecreate
+        if (!reused) {
             speechRecognizer?.destroy()
             speechRecognizer = null
-            false
+            voiceForceRecreate = false
+            try {
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                speechRecognizer = recognizer
+                // v2.5.19 — Java হেলপার দিয়ে মোড়ানো: onLanguageDetection
+                // callback ধরতে (kotlinc এই default মেথড override করতে পারে না)।
+                recognizer.setRecognitionListener(
+                    VoiceListener(makeVoiceListener(recognizer)) { tag, confidence ->
+                        onVoiceLanguageDetected(recognizer, tag, confidence)
+                    }
+                )
+            } catch (e: Exception) {
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+                return false
+            }
+        }
+        val recognizer = speechRecognizer ?: return false
+        return try {
+            recognizer.startListening(intent)
+            armVoiceSegmentWatchdog()
+            voiceDiag("SEG ${voiceSegmentSeq} START lang=$voiceListeningLanguage reused=$reused")
+            true
+        } catch (e: Exception) {
+            // v2.7.54 (P1-1) — reused ইনস্ট্যান্সে startListening
+            // ফেল করলে একবার নতুন বানিয়ে আবার চেষ্টা করো।
+            voiceDiag("SEG startListening sync fail: ${e.message}")
+            try {
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+                val fresh = SpeechRecognizer.createSpeechRecognizer(this)
+                speechRecognizer = fresh
+                fresh.setRecognitionListener(
+                    VoiceListener(makeVoiceListener(fresh)) { tag, confidence ->
+                        onVoiceLanguageDetected(fresh, tag, confidence)
+                    }
+                )
+                fresh.startListening(intent)
+                armVoiceSegmentWatchdog()
+                voiceDiag("SEG ${voiceSegmentSeq} START lang=$voiceListeningLanguage reused=false (after sync fail)")
+                true
+            } catch (e2: Exception) {
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+                false
+            }
         }
     }
 
@@ -7120,7 +7326,10 @@ class NexaKeyboardService : InputMethodService() {
      *  `beginVoiceSegment()` ব্যর্থ হলে দেরি বাড়িয়ে (৪০০ms, ৮০০ms,
      *  ১২০০ms...) সর্বোচ্চ ৫ বার চেষ্টা; ৫ বারেও শুরু না হলে তবেই
      *  থামবে আর টোস্ট দেখাবে। সফল শুরুতে কাউন্টার রিসেট হয়। */
-    private fun scheduleVoiceRestart(delayMs: Long = 400) {
+    // v2.7.54 (P2-5) — ডিফল্ট দেরি ৪০০ms থেকে ১০০ms: সেগমেন্টের
+    // মাঝের বধির ফাঁক ছোট হলো (recognizer পুনর্ব্যবহারে
+    // destroy/create-ও নেই)। ব্যর্থতায় backoff আগের মতোই।
+    private fun scheduleVoiceRestart(delayMs: Long = 100) {
         // v2.7.44 (2) — থামা চললে নতুন সেগমেন্ট শুরু নয়।
         if (voiceStopping) return
         voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
@@ -7162,6 +7371,9 @@ class NexaKeyboardService : InputMethodService() {
      *  আসে — সেটা হলে চেনা ভাষাটাই নেওয়া হয়)। */
     private fun onVoiceLanguageDetected(owner: SpeechRecognizer, tag: String, confidence: Int) {
         if (!isVoiceListening || speechRecognizer !== owner) return
+        // v2.7.54 — থামা চললে ভাষা-সুইচে নতুন সেগমেন্ট নয়
+        // (নইলে থামার মাঝেই আবার শোনা শুরু হয়ে যেত)।
+        if (voiceStopping) return
         if (confidence != SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_UNKNOWN &&
             confidence < SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_CONFIDENT
         ) return
@@ -7180,6 +7392,7 @@ class NexaKeyboardService : InputMethodService() {
         flushVoicePartial()
         voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
         voiceRestartRunnable = null
+        voiceDiag("LANG switch to $detected conf=$confidence")
         voiceIntent = buildVoiceIntent(Locale.forLanguageTag(detected))
         if (!beginVoiceSegment()) scheduleVoiceRestart()
     }
@@ -7212,6 +7425,14 @@ class NexaKeyboardService : InputMethodService() {
                     voiceErrorStreak = 0
                     voiceRestartAttempts = 0
                     voiceUnknownErrorStreak = 0
+                    voiceClientErrorStreak = 0
+                    // v2.7.54 (P1-2) — সেগমেন্ট জীবিত (ওয়াচডগ বাতিল)।
+                    markVoiceSegmentAlive()
+                    // v2.7.54 (P5) — সেগমেন্টের প্রথম partial-এর সময়।
+                    if (!voiceSegmentPartialLogged) {
+                        voiceSegmentPartialLogged = true
+                        voiceDiag("SEG ${voiceSegmentSeq} first-partial words=${countWords(partial)}")
+                    }
                     // v2.5.13 — partial শুধু রাখলে চলবে না, আসার
                     // সাথে সাথেই জমাতে হবে (harvestVoicePartial):
                     // মুরাদের ফোনে partial cumulative নয়, প্রতিটা
@@ -7235,12 +7456,18 @@ class NexaKeyboardService : InputMethodService() {
             override fun onError(error: Int) {
                 // পুরনো recognizer-এর callback — নতুন সেশনকে ছোঁবে না।
                 if (!isCurrent()) return
+                // v2.7.54 (P1-2) — error মানেই সেগমেন্ট জীবিত ছিল
+                // (সার্ভিস সাড়া দিয়েছে) — ওয়াচডগ বাতিল।
+                markVoiceSegmentAlive()
+                voiceDiag("SEG ${voiceSegmentSeq} ERROR code=$error")
                 // v2.5.12 — সেগমেন্ট error-এ শেষ হলেও (নীরবতা/
                 // নেটওয়ার্ক/NO_MATCH) এর শেষ partial হারাবে না:
                 // restart বা থামা — যেটাই হোক, তার আগে flush করো।
-                // ERROR_CLIENT বাদ — ওটা আমাদের নিজের destroy-এর
-                // সিগন্যাল, সেগমেন্ট শেষ হয়নি।
-                if (error != SpeechRecognizer.ERROR_CLIENT) flushVoicePartial()
+                // v2.7.54 — isCurrent() গার্ড ইতিমধ্যে পুরনো
+                // listener ছেঁকে ফেলেছে, তাই এখানকার ERROR_CLIENT
+                // বর্তমান recognizer-এর আসল ব্যর্থতা — partial
+                // জমিয়ে নাও।
+                flushVoicePartial()
                 // v2.7.44 (2) — থামা চললে error-এ restart নয় —
                 // থামা শেষ করো (চলতি সেগমেন্টের flush উপরে হয়েই গেছে)।
                 if (voiceStopping) { finishRecognizerStop(); return }
@@ -7252,7 +7479,18 @@ class NexaKeyboardService : InputMethodService() {
                     // আগেই isVoiceListening=false করে, তাই তখনকার
                     // ERROR_CLIENT উপরের isCurrent() গার্ডেই আটকে যায়।
                     SpeechRecognizer.ERROR_CLIENT -> {
-                        // উপেক্ষা — শোনা চলতেই থাকবে।
+                        // v2.7.54 (P1-3) — বর্তমান recognizer-এর
+                        // ERROR_CLIENT আর উপেক্ষা নয় (আগে নীরবে
+                        // মরা সেশন হতো): নতুন recognizer দিয়ে
+                        // আবার শোনা শুরু করো। পরপর ৩ বার হলে থামা।
+                        voiceForceRecreate = true
+                        voiceClientErrorStreak++
+                        if (voiceClientErrorStreak >= 3) {
+                            stopVoiceTyping()
+                            toast("Voice typing failed — try again")
+                        } else {
+                            scheduleVoiceRestart()
+                        }
                     }
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                         // v2.7.9 (৬) — পারমিশন/অডিও ব্যর্থতা নীরব-শেষ নয়।
@@ -7275,6 +7513,9 @@ class NexaKeyboardService : InputMethodService() {
                         // নীরবতা / ব্যস্ত / নেটওয়ার্ক — চুপচাপ আবার শোনা।
                         // নেটওয়ার্ক/সার্ভার error পরপর ৩ বার হলে তবেই থামা।
                         voiceErrorStreak++
+                        // v2.7.54 (P1-1) — recognizer ব্যস্ত থাকলে
+                        // পরের সেগমেন্ট নতুন recognizer দিয়ে শুরু।
+                        if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) voiceForceRecreate = true
                         val isNetworkError = error == SpeechRecognizer.ERROR_NETWORK ||
                             error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                             error == SpeechRecognizer.ERROR_SERVER
@@ -7302,8 +7543,27 @@ class NexaKeyboardService : InputMethodService() {
             }
 
             override fun onResults(results: Bundle?) {
+                // v2.7.54 (P3-8) — draining: থামার পর দেরিতে আসা
+                // final — সদ্য থামানো recognizer-এর হলে (৮০০ms-এর
+                // ভেতরে) জমিয়ে নাও, ফেলে দিও না (দেরি-কমিটে বসবে)।
+                if (!isVoiceListening && owner === voiceDrainRecognizer &&
+                    SystemClock.uptimeMillis() < voiceDrainUntilMs
+                ) {
+                    val rawDrain = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!rawDrain.isNullOrEmpty()) {
+                        voiceGotFinalResult = true
+                        applyVoiceFinalResult(rawDrain)
+                        voiceDiag("DRAIN late final words=${countWords(rawDrain)}")
+                    }
+                    return
+                }
                 // পুরনো recognizer-এর ফলাফল — নতুন সেশনের নয়।
                 if (!isCurrent()) return
+                // v2.7.54 (P1-2) — সেগমেন্ট জীবিত (ওয়াচডগ বাতিল)।
+                markVoiceSegmentAlive()
                 val raw = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -7326,24 +7586,19 @@ class NexaKeyboardService : InputMethodService() {
                 voiceErrorStreak = 0
                 voiceRestartAttempts = 0
                 voiceUnknownErrorStreak = 0
-                // v2.5.13 — এই সেগমেন্টের partial ইতিমধ্যে harvest
-                // হয়ে জমা থাকলে (voiceSegmentSaved খালি নয়) শেষ
-                // এন্ট্রিটা চূড়ান্ত ফলাফল দিয়ে বদলে দাও — নতুন
-                // এন্ট্রি যোগ করলে একই কথা দুবার জমা হতো। harvest
-                // না হয়ে থাকলে আগের মতোই নতুন এন্ট্রি যোগ করো।
-                if (voiceSegmentSaved.isNotEmpty() && voiceSegments.isNotEmpty()) {
-                    voiceSegments[voiceSegments.lastIndex] = raw
-                } else {
-                    voiceSegments.add(raw)
-                }
-                voiceSegmentSaved = ""
-                voicePendingPartial = null
+                voiceClientErrorStreak = 0
+                voiceDiag("SEG ${voiceSegmentSeq} RESULT words=${countWords(raw)}")
+                // v2.7.54 (P2-7) — চূড়ান্ত ফলাফল জমাও, কিন্তু
+                // সেরাটা রেখে (applyVoiceFinalResult): final-এ
+                // harvested partial-এর চেয়ে কম শব্দ থাকলে
+                // harvested-টাই থাকে।
+                applyVoiceFinalResult(raw)
                 // v2.7.44 (2) — থামা চললে এই সেগমেন্টই শেষ:
                 // restart নয়, থামা শেষ করো (সেগমেন্ট উপরে জমা হয়েই গেছে)।
                 if (voiceStopping) { finishRecognizerStop(); return }
-                // v2.5.8 — পরের সেগমেন্ট সাথে সাথে নয়, ৪০০ms দেরিতে:
-                // destroy আর create-এর মাঝে একটু ফাঁক থাকলে কিছু
-                // ফোনে ERROR_RECOGNIZER_BUSY কমে।
+                // v2.5.8 — পরের সেগমেন্ট সাথে সাথে নয়, ১০০ms দেরিতে
+                // (v2.7.54 (P2-5): ৪০০ms থেকে কমানো — ফাঁকে বলা
+                // শব্দ হারানোর ঝুঁকি কমে)।
                 if (isVoiceListening) scheduleVoiceRestart()
             }
         }
@@ -7372,8 +7627,16 @@ class NexaKeyboardService : InputMethodService() {
             voiceSegmentSaved = p
             return
         }
+        // v2.7.54 (P2-6) — লম্বা পার্শিয়াল কখনো ছোট দিয়ে
+        // বদলানো যাবে না: নতুন partial ছোট হলে recognizer
+        // একটা শব্দে আত্মবিশ্বাস হারিয়েছে — শব্দটা বলা হয়েছে,
+        // জমানো লম্বা লেখাটাই রাখো।
+        if (p.length < voiceSegmentSaved.length) {
+            voicePendingPartial = voiceSegmentSaved
+            return
+        }
         val lcp = commonPrefixLength(p, voiceSegmentSaved)
-        if (lcp >= 10 || lcp >= voiceSegmentSaved.length / 2) {
+        if (lcp >= 20 || lcp >= voiceSegmentSaved.length * 2 / 3) {
             // একই কথার সংশোধন (revision) — শেষ এন্ট্রি বদলাও।
             voiceSegments[voiceSegments.lastIndex] = p
             voiceSegmentSaved = p
@@ -7430,11 +7693,13 @@ class NexaKeyboardService : InputMethodService() {
             showVoiceNoInput()
             return
         }
-        // v2.7.22 (2) — খুব ছোট সেশন (<800ms) আর কোনো চূড়ান্ত
-        // ফলাফল আসেনি: partial-থেকে জমা লেখা (মাইকের দ্বিতীয়
-        // ক্লিকে ট্যাপের শব্দে আসা ভুল partial) বসবে না —
-        // "কোন ভয়েস ইনপুট পাওয়া যায়নি" দেখাও।
-        if (!voiceGotFinalResult && SystemClock.uptimeMillis() - voiceSessionStartMs < 800) {
+        // v2.7.54 (P3-9) — <800ms সময়-গেট বাদ: সময় নয়,
+        // লেখার পরিমাণই ঠিক করবে — জমানো লেখা খালি বা অতি
+        // ছোট (<২টি non-space অক্ষর) হলে তবেই ফেলে দাও
+        // ("কোন ভয়েস ইনপুট পাওয়া যায়নি" দেখাও); আসল ছোট
+        // লাইন (partial-সহ) বসবেই।
+        val harvestedVoiceText = voiceSegments.joinToString(" ")
+        if (harvestedVoiceText.count { !it.isWhitespace() } < 2) {
             voiceSegments.clear()
             voiceSegmentSaved = ""
             showVoiceNoInput()
@@ -7519,8 +7784,22 @@ class NexaKeyboardService : InputMethodService() {
             refineVoiceChunk(chunks[index].joinToString(" ").trim(), key) { result ->
                 if (commitSession != voiceCommitSession) return@refineVoiceChunk
                 when (result) {
-                    is GeminiClient.GeminiResult.Ok -> refinedParts.add(result.text)
+                    is GeminiClient.GeminiResult.Ok -> {
+                        // v2.7.54 (P4-11) — শব্দ-গণনা গার্ড (ভাগেও):
+                        // refined-এ ১৫%-এর বেশি শব্দ কমলে এই
+                        // ভাগের কাঁচা লেখাই বসবে।
+                        val rawChunkText = chunks[index].joinToString(" ").trim()
+                        if (voiceRefinedTooShort(rawChunkText, result.text)) {
+                            voiceDiag("GUARD chunk $index raw=${countWords(rawChunkText)} refined=${countWords(result.text)} — using raw")
+                            anyRefineFailed = true
+                            refinedParts.add(punctuateVoiceBuffer(chunks[index], isBanglaSpoken(chunks[index].joinToString(" "))))
+                        } else {
+                            voiceDiag("GEMINI chunk $index in=${countWords(rawChunkText)} out=${countWords(result.text)}")
+                            refinedParts.add(result.text)
+                        }
+                    }
                     is GeminiClient.GeminiResult.Fail -> {
+                        voiceDiag("GEMINI chunk $index FAIL (${result.reason})")
                         anyRefineFailed = true
                         refinedParts.add(punctuateVoiceBuffer(chunks[index], isBanglaSpoken(chunks[index].joinToString(" "))))
                     }
@@ -7569,10 +7848,24 @@ class NexaKeyboardService : InputMethodService() {
             val target = currentInputConnection ?: return@refineVoiceChunk
             when (result) {
                 is GeminiClient.GeminiResult.Ok -> {
-                    pushUndoSnapshot()
-                    target.commitText("${result.text} ", 1)
+                    // v2.7.54 (P4-11) — শব্দ-গণনা গার্ড: refined-এ
+                    // কাঁচা লেখার চেয়ে ১৫%-এর বেশি শব্দ কমলে
+                    // refined বাদ দিয়ে কাঁচা লেখাই (লোকাল
+                    // যতিচিহ্নসহ) বসবে — Gemini নীরবে লেখা
+                    // ছাঁটতে পারবে না।
+                    val rawVoiceText = chunkSegments.joinToString(" ").trim()
+                    if (voiceRefinedTooShort(rawVoiceText, result.text)) {
+                        voiceDiag("GUARD single raw=${countWords(rawVoiceText)} refined=${countWords(result.text)} — using raw")
+                        pushUndoSnapshot()
+                        target.commitText("${punctuateVoiceBuffer(chunkSegments, isBangla)} ", 1)
+                    } else {
+                        voiceDiag("GEMINI single in=${countWords(rawVoiceText)} out=${countWords(result.text)}")
+                        pushUndoSnapshot()
+                        target.commitText("${result.text} ", 1)
+                    }
                 }
                 is GeminiClient.GeminiResult.Fail -> {
+                    voiceDiag("GEMINI single FAIL (${result.reason})")
                     pushUndoSnapshot()
                     target.commitText("${punctuateVoiceBuffer(chunkSegments, isBangla)} ", 1)
                     // v2.7.5 — ব্যর্থতা নীরবে নয়: লম্বা টোস্টে
