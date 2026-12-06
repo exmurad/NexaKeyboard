@@ -1345,6 +1345,20 @@ class NexaKeyboardService : InputMethodService() {
             // থাকে; সেন্টারও সবসময় মাঝের পুরোটা (সাজেশনের
             // ফিট-হিসেব অপরিবর্তিত)।
             val stripSideW = stripSideWidthPx()
+            // v2.7.59 (3) — টুলবার প্রতিসাম্য: মেনু আইকনের কেন্দ্র
+            // বাম কিনারা থেকে L দূরে, মাইক আইকনের কেন্দ্র ডান কিনারা
+            // থেকে R দূরে; আইকনের মাপ আলাদা (মেনু ১৮/২০/২৩dp,
+            // মাইক ৩০dp) বলে L != R — টুলের সারিটা (R-L)/2 বামে
+            // সরাতে হয়, নইলে মেনু→প্রথম টুল আর শেষ টুল→মাইক
+            // দূরত্ব সমান হয় না (মুরাদের মাপা: ১৫২ বনাম ১৩৭)।
+            // মেনু বাটন (৪৮-shift)px, মাইক বাটন (৪৮+shift)px —
+            // দুই আইকনের অবস্থান (আয়তক্ষেত্র) একটুও নড়ে না,
+            // মোট চওড়া ৯৬dp-ই থাকে; সেন্টারও একইটুকু বামে সরে
+            // (সাজেশন/ভয়েস লেখায় ≤৩dp — চোখে পড়ে না)।
+            val symmetryShiftPx = Math.round(
+                ToolbarSymmetry.shiftDp(toolbarIconSizeDp().toFloat()) *
+                    resources.displayMetrics.density
+            ).coerceAtLeast(0)
             val menuButton = makeToolbarIconButton(
                 // v2.7.48 (2a) — CLIPBOARD/DICTIONARY মোডেও
                 // প্যানেল খোলা থাকে, তাই মেনু ✕ দেখায়।
@@ -1366,11 +1380,11 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.52-MENU-ICON-SCALE
             val menuIconDp = toolbarIconSizeDp()
             val menuPadV = (32 - menuIconDp) / 2
-            menuButton.setPadding(dp(2), dp(menuPadV), dp(48 - 2 - menuIconDp), dp(32 - menuIconDp - menuPadV))
+            menuButton.setPadding(dp(2), dp(menuPadV), dp(48 - 2 - menuIconDp) - symmetryShiftPx, dp(32 - menuIconDp - menuPadV))
             menuButtonView = menuButton
             toolbar.addView(
                 menuButton,
-                LinearLayout.LayoutParams(stripSideW, dp(32))
+                LinearLayout.LayoutParams(stripSideW - symmetryShiftPx, dp(32))
             )
             for (item in toolbarOrder) {
                 val type = toolbarItemType(item) ?: continue
@@ -1633,7 +1647,7 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.46 (6) — মাইক আইকন ডান কিনারায়: ৩০dp আইকন, ডান
             // প্যাডিং ২dp হলে আইকনের ডান কিনারা W-৬dp — "০"/"P"-এর
             // ডান কিনারার সমান (আয়তক্ষেত্রের ডান বর্ডার)।
-            micButton.setPadding(dp(16), dp(0), dp(2), dp(0))
+            micButton.setPadding(dp(16) + symmetryShiftPx, dp(0), dp(2), dp(0))
             micButton.setOnLongClickListener {
                 cancelVoiceTyping()
                 true
@@ -1658,7 +1672,7 @@ class NexaKeyboardService : InputMethodService() {
             aiBusyKey?.let { startAiBusy(it) }
             toolbar.addView(
                 micButton,
-                LinearLayout.LayoutParams(stripSideW, dp(32))
+                LinearLayout.LayoutParams(stripSideW + symmetryShiftPx, dp(32))
             )
             toolbarView = toolbar
             toolbar.setOnDragListener { _, event -> onToolbarDrag(event) }
@@ -6994,6 +7008,19 @@ class NexaKeyboardService : InputMethodService() {
                 }
                 return@Thread
             }
+            // v2.7.59 (1) — নীরবতা-গেট: অডিওতে আসল কথা না থাকলে
+            // (নীরবতা/ফ্যানের শব্দ) Gemini-তে পাঠাবে না — সরাসরি
+            // "কোনো ভয়েস পাওয়া যায়নি"; কোনো এরর ব্যানার আসবে না।
+            val maxRms = pcmMaxWindowRms(pcm)
+            if (maxRms < VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS) {
+                voiceDiag("FILE silence gate: maxWindowRms=${maxRms.toInt()} -> NO-INPUT")
+                voiceFileHandler.post {
+                    if (commitSessionAtStop != voiceCommitSession) return@post
+                    onFileFinalTranscript("")
+                }
+                return@Thread
+            }
+            voiceDiag("FILE speech gate: maxWindowRms=${maxRms.toInt()} -> transcribe")
             val wavB64 = android.util.Base64.encodeToString(
                 LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
             )

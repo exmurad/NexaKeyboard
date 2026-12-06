@@ -43,6 +43,45 @@ object LiveWav {
 }
 
 // ---------------------------------------------------------------------------
+// v2.7.59 (1) — নীরবতা-গেট (pure, টেস্টযোগ্য): PCM-এ আসল কথা
+// আছে কিনা — 100ms (1600 স্যাম্পল) উইন্ডোতে RMS। পুরো ফাইলের
+// গড় RMS নয় — লম্বা নীরবতার মাঝে ছোট কথা বললেও অন্তত একটা
+// উইন্ডোতে কথা ধরা পড়বে। নীরবতা/ফ্যানের শব্দে সব উইন্ডোর
+// RMS থ্রেশহোল্ডের নিচে থাকে; ফিসফিসও উপরে যায়।
+// ---------------------------------------------------------------------------
+fun pcmMaxWindowRms(pcm: ByteArray): Double {
+    val windowSamples = 1600 // 100ms @ 16kHz
+    val totalSamples = pcm.size / 2
+    if (totalSamples == 0) return 0.0
+    var maxRms = 0.0
+    var start = 0
+    while (start < totalSamples) {
+        val end = minOf(start + windowSamples, totalSamples)
+        var sumSq = 0.0
+        var n = 0
+        var i = start
+        while (i < end) {
+            val lo = pcm[i * 2].toInt() and 0xFF
+            val hi = pcm[i * 2 + 1].toInt()
+            val sample = (hi shl 8) or lo
+            sumSq += sample.toDouble() * sample
+            n++
+            i++
+        }
+        if (n > 0) {
+            val rms = kotlin.math.sqrt(sumSq / n)
+            if (rms > maxRms) maxRms = rms
+        }
+        start = end
+    }
+    return maxRms
+}
+
+fun pcmHasSpeech(pcm: ByteArray): Boolean {
+    return pcmMaxWindowRms(pcm) >= VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS
+}
+
+// ---------------------------------------------------------------------------
 // FileVoiceToggle — মাইক টগলের অবস্থা (pure, টেস্টযোগ্য)।
 // সার্ভিসের আসল টগল (toggleVoiceTyping + voiceFileProcessing)
 // এই নিয়মেই চলে — এখানে নিয়মটা এক জায়গায় লেখা, যাতে
@@ -87,6 +126,10 @@ class VoiceFileRecorder(
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
         const val MIN_RECORD_BYTES = 16000 // 0.5 সেকেন্ডের অডিও
+        // v2.7.59 (1) — নীরবতা-গেট: 100ms উইন্ডোতে RMS এর নিচে
+        // হলে কথা নেই (নীরবতা/ফ্যানের শব্দ)। ফিসফিস/আস্তে বলাও
+        // এই মানের উপরে যায়, তাই 120 রাখা হলো (16-bit স্কেল)।
+        const val SPEECH_MIN_WINDOW_RMS = 120
     }
 
     /** এই সেশনের রেকর্ডিং ফাইল (সেশন শুরুতেই নতুন হয়)। */

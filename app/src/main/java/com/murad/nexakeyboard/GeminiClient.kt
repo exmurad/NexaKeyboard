@@ -243,11 +243,22 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
                     .put(JSONObject().put("inlineData", JSONObject()
                         .put("mimeType", "audio/wav")
                         .put("data", wavBase64)))
+                    // v2.7.59 (2) — ট্রান্সক্রিপশনে শুধু দুই ভাষা:
+                    // বাংলা + ইংরেজি (মুরাদের নির্দেশ, ৭ ডিসেম্বর ০১:৩৯)।
+                    // বাংলা শব্দ বাংলা অক্ষরে (বাংলিশ নয়), ইংরেজি শব্দ
+                    // ইংরেজি অক্ষরে; আরবি/দেবনাগরী কখনো নয়। মোডের
+                    // রিফাইন প্রম্পট বদলানো হয়নি — শুধু এই নির্দেশনা।
                     .put(JSONObject().put("text",
-                        "Transcribe this audio exactly as spoken, word for word, " +
-                        "in the language spoken. Bengali words in Bengali script, " +
-                        "English words in English script. Never translate. " +
-                        "Output only the transcript."))
+                        "Transcribe this audio exactly as spoken, word for word. " +
+                        "Only two languages are allowed: Bengali and English. No other language or word may appear. " +
+                        "Write each word in the script of the language it was spoken in: " +
+                        "Bengali words in Bengali script — never write a Bengali word in Latin letters (never Banglish; never write 'Kemom asen vai?' — write 'কেমন আছেন ভাই?'). " +
+                        "English words in English (Latin) script (for example GitHub, Gboard, NexaKeyboard). " +
+                        "Never use Arabic script. Never use Devanagari script. " +
+                        "Examples: 'আমি GitHub-এ কোড রাখি' stays 'আমি GitHub-এ কোড রাখি'. " +
+                        "'কেমন আছেন ভাই?' stays 'কেমন আছেন ভাই?'. " +
+                        "'আসসালামু আলাইকুম' is written in Bengali script as 'আসসালামু আলাইকুম'. " +
+                        "Never translate. Output only the transcript."))
                 )
             ))
             .put("generationConfig", JSONObject().put("temperature", 0.3))
