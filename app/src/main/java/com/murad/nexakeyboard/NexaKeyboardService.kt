@@ -20,14 +20,10 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
-import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -58,7 +54,6 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.ArrayDeque
-import java.util.Locale
 
 sealed class UiKey {
     data class Char(val def: KeyDef, val weight: Float = 1f) : UiKey()
@@ -300,8 +295,6 @@ class NexaKeyboardService : InputMethodService() {
     // ফলাফল-ফ্ল্যাগ: খুব ছোট সেশন (<800ms) চেনা — মাইকে
     // ডাবল-ক্লিক/ট্যাপ-ক্যানসেলে partial-থেকে জমা ভুল লেখা
     // যাতে না বসে।
-    private var voiceSessionStartMs = 0L
-    private var voiceGotFinalResult = false
     // v2.7.9 (৫) — ডিকশনারি: সেভ করা শর্টকাট → শব্দ।
     // v2.7.42 (1c-ii) — isInAnyDictionary-এর O(1) সেট:
     // শব্দ+শর্টকাট ছোট হাতে — অ্যাসাইন হলেই নতুন করে বানানো হয়।
@@ -481,35 +474,27 @@ class NexaKeyboardService : InputMethodService() {
      *  (micAnimState দেখো, v2.7.35 (6))। */
     private val undoStack = ArrayDeque<String>()
     private val redoStack = ArrayDeque<String>()
-    private var speechRecognizer: SpeechRecognizer? = null
-    // v2.5.7 — একটানা ভয়েস টাইপিং: মাইক টগল, সেগমেন্ট শেষে আবার শোনা।
+    // v2.7.57 — Live ভয়েস: মাইক টগল; শোনা = Gemini Live একটানা
+    // স্ট্রিম (সেগমেন্ট নেই)। isVoiceListening সত্যি থাকলে Live
+    // সেশন চলছে।
     private var isVoiceListening = false
-    private var voiceIntent: Intent? = null
-    // v2.5.19 — চেনা ভাষা (onLanguageDetection থেকে): লেআউটের
-    // ভাষা থেকে আলাদা হলে শোনার ভাষা বদলে নেওয়া হয় —
-    // recognizer-এর switch extra-র উপর ভরসা না করে, callback দিয়েই।
-    private var voiceDetectedLanguage: String? = null
-    private var voiceListeningLanguage: String = "bn-BD"
-    private var voiceErrorStreak = 0
-    // v2.5.9 — restart-এ হার মানবে না: সেগমেন্ট শুরু ব্যর্থ হলে
-    // সর্বোচ্চ ৫ বার চেষ্টা (দেরি বাড়িয়ে), অজানা error কোড
-    // পরপর ৫ বার এলে তবেই থামা। সফল ফলাফল/partial এলে রিসেট।
-    private var voiceRestartAttempts = 0
-    private var voiceUnknownErrorStreak = 0
-    // v2.5.11 — শুনে জমাও, থামলে ঠিক করে বসাও: কথা বলার সময়
-    // ফিল্ডে/সাজেশন বারে কিছু ওঠে না; প্রতিটি সেগমেন্ট
-    // voiceSegments-এ জমা হয়, আর চলমান সেগমেন্টের শেষ partial
-    // voicePendingPartial-এ থাকে। মাইক বন্ধ করলে পুরো জমানো
-    // লেখা একসাথে Gemini-তে ঠিক হয়ে (ভাষা, দাঁড়ি-কমা, "?")
-    // তারপর মেসেজ ঘরে বসে।
+    // v2.7.57 — Live ট্রান্সক্রিপ্টের কমিট বাফার: থামলে Live-এর
+    // কাঁচা লেখা (একটাই এন্ট্রি) এখানে বসে, তারপর commitVoiceBuffer
+    // আগের মতোই মোডের প্রম্পটে refine করে ফিল্ডে বসায়।
     private val voiceSegments = mutableListOf<String>()
-    private var voicePendingPartial: String? = null
-    // v2.5.13 — চলমান সেগমেন্টের যে অংশটুকু ইতিমধ্যে
-    // voiceSegments-এ জমা হয়েছে (harvestVoicePartial দেখো)।
-    // লম্বা একটানা কথায় সেগমেন্ট একটাই থাকে, onResults আসে
-    // না, আর প্রতিটা partial আগেরটাকে মুছে দেয় — তাই partial
-    // আসার সাথে সাথেই জমাতে হয়, নইলে শুধু শেষ লাইন বাঁচে।
-    private var voiceSegmentSaved: String = ""
+    // v2.7.57 — Gemini Live ভয়েস সেশন (GeminiLiveVoice দেখো)।
+    private var liveVoice: GeminiLiveVoice? = null
+    // Live-এর সেরা ট্রান্সক্রিপ্ট (এখন পর্যন্ত) — থামলে এটাই কমিট হয়।
+    private var voiceLiveTranscript: String = ""
+    // v2.7.57 — Live থামার সেফটি-টাইমআউট: ১৫ সেকেন্ডে চূড়ান্ত
+    // লেখা না এলে জমানো সেরা লেখাটাই কমিট হবে (আটকে থাকবে না)।
+    private val voiceLiveHandler = Handler(Looper.getMainLooper())
+    private var voiceLiveStopTimeoutRunnable: Runnable? = null
+    // v2.7.57 — চূড়ান্ত লেখা একবারই কমিট হবে (সেফটি-টাইমআউট /
+    // ফাইল ফলব্যাক — দুই পথে ডাবল কমিট ঠেকাতে)।
+    private var voiceLiveFinalDelivered = false
+    // v2.7.57 — ফাইল ফলব্যাক চলছে কিনা (চললে সেফটি-টাইমআউট থামবে না)।
+    private var voiceLiveFallbackRunning = false
     private var micButtonView: ImageButton? = null
     // v2.7.3 — মাইক বাটনের অ্যানিমেশন (স্ট্যাটাস লেখার বদলে):
     // micAnimState 0 = বন্ধ, 1 = শুনছে (ধীর পালস), 2 = লিখছে
@@ -533,39 +518,11 @@ class NexaKeyboardService : InputMethodService() {
     private var aiBusyAnimator: ObjectAnimator? = null
     private var aiBusyKey: SpecialKey? = null
     private val toolbarButtonViews = mutableMapOf<String, View>()
-    private val voiceRestartHandler = Handler(Looper.getMainLooper())
-    private var voiceRestartRunnable: Runnable? = null
-    // v2.7.44 (2) — graceful stop: মাইক চাপলে সাথে সাথে destroy
-    // নয় — stopListening() ডেকে চলতি সেগমেন্টের onResults-এর
-    // জন্য অপেক্ষা করা হয়; voiceStopping সত্যি থাকলে
-    // onResults/onError থামা শেষ করে (finishRecognizerStop),
-    // নতুন সেগমেন্ট শুরু হয় না। ৪ সেকেন্ডে কিছু না এলে
-    // timeout-ই থামা শেষ করে।
+    // v2.7.57 — graceful stop (Live): মাইক চাপলে activityEnd
+    // পাঠিয়ে চূড়ান্ত ট্রান্সক্রিপ্টের জন্য অপেক্ষা করা হয়;
+    // voiceStopping সত্যি থাকলে onFinal থামা শেষ করে। ১৫
+    // সেকেন্ডে কিছু না এলে সেফটি-টাইমআউটে জমানো লেখাই কমিট হয়।
     private var voiceStopping = false
-    private var voiceStopTimeoutRunnable: Runnable? = null
-    // v2.7.55 — P1-1 রিভার্ট: প্রতি সেগমেন্টে নতুন recognizer
-    // (v2.7.53-এর মতো, destroy+recreate)। v2.7.54-এ একটাই
-    // recognizer পুনর্ব্যবহার করায় সেটা শুরু হয়েছে দেখালেও
-    // আসলে অডিও ধরত না — পুরো ডিক্টেশন হারিয়ে "কোনো ভয়েস
-    // ইনপুট পাওয়া যায়নি" আসত (v2.5.7-এর মন্তব্যেও লেখা ছিল
-    // পুনর্ব্যবহারে ERROR_RECOGNIZER_BUSY/ERROR_CLIENT হয়)।
-    // সেগমেন্ট-স্টার্ট ওয়াচডগ (~১৫০০ms) রাখা হলো — নতুন
-    // recognizer-এর সাথেও কাজ করে (শুরু না হলে ধ্বংস করে
-    // আবার চেষ্টা, সর্বোচ্চ ৫ বার)।
-    // v2.7.55-REVERT-P11
-    private var voiceSegmentSeq = 0
-    private var voiceSegmentAlive = false
-    private var voiceSegmentWatchdogRunnable: Runnable? = null
-    private var voiceClientErrorStreak = 0
-    private var voiceSegmentPartialLogged = false
-    // v2.7.54 (P3) — graceful stop-এর draining: থামার পর
-    // দেরিতে আসা onResults (~৮০০ms-এর ভেতরে) জমিয়ে নেওয়া
-    // যাবে — voiceDrainRecognizer = সদ্য থামানো recognizer,
-    // voiceDrainUntilMs = সেই সময়সীমা; voiceDeferredCommitRunnable
-    // = দেরি করে (১০০০ms) commitVoiceBuffer ডাকা।
-    private var voiceDrainRecognizer: SpeechRecognizer? = null
-    private var voiceDrainUntilMs = 0L
-    private var voiceDeferredCommitRunnable: Runnable? = null
     // v2.7.10 (7) — "History cleared / Undo" বার ৫ সেকেন্ডে নিজে
     // নিজে যাওয়ার টাইমার (আগে dismiss ছিল না বলে বার থেকে যেত)।
     private val clipboardUndoHandler = Handler(Looper.getMainLooper())
@@ -6685,11 +6642,10 @@ class NexaKeyboardService : InputMethodService() {
 
     /**
      * v2.5.7 — একটানা ভয়েস টাইপিং (টগল মাইক): মাইক বাটনে একবার
-     * চাপলে শোনা শুরু, আবার চাপলে তবেই থামে। SpeechRecognizer এক
-     * সেগমেন্টেই থামে (onResults / নীরবতা-timeout), তাই প্রতিটি
-     * সেগমেন্ট শেষে নতুন recognizer দিয়ে আবার শোনা শুরু করা হয় —
-     * ব্যবহারকারী থামানো পর্যন্ত চলতেই থাকে। শোনার পুরো সেশন
-     * জুড়ে বিপ মিউট থাকে; শুধু চূড়ান্তভাবে থামলেই মিউট খোলে।
+     * চাপলে শোনা শুরু, আবার চাপলে তবেই থামে। v2.7.57 — Live
+     * একটানা স্ট্রিম (সেগমেন্ট নেই), তাই ব্যবহারকারী থামানো
+     * পর্যন্ত চলতেই থাকে। শোনার পুরো সেশন জুড়ে বিপ মিউট থাকে;
+     * শুধু চূড়ান্তভাবে থামলেই মিউট খোলে।
      */
     private fun toggleVoiceTyping() {
         // v2.7.7 (৯) — মাইক চাপলে (শোনা শুরু/থামা — দুই
@@ -6714,10 +6670,12 @@ class NexaKeyboardService : InputMethodService() {
         }
     }
 
-    /** v2.7.49 (4) — ভয়েস টাইপিং থামানো: শুধু recognizer
-     *  ফ্লো (Gemini-অডিও ফলব্যাক সম্পূর্ণ তোলা হলো)। */
+    /** v2.7.57 — ভয়েস টাইপিং থামানো: Gemini Live পথ
+     *  (stopLiveVoiceTyping) — activityEnd পাঠিয়ে চূড়ান্ত
+     *  ট্রান্সক্রিপ্টের জন্য অপেক্ষা করা হয়, তারপর আগের মতোই
+     *  commitVoiceBuffer-এ refine হয়ে বসে। */
     private fun stopVoiceTyping() {
-        stopRecognizerVoiceTyping()
+        stopLiveVoiceTyping()
     }
 
     /** v2.7.54 (P5) — ভয়েস ডায়াগনস্টিক লগ (লোকাল ফাইল, UI নয়):
@@ -6746,151 +6704,6 @@ class NexaKeyboardService : InputMethodService() {
         return countWords(refined) * 100 < rawWords * 85
     }
 
-    /** v2.7.54 (P2-7) — চূড়ান্ত ফলাফল (onResults) জমাও, কিন্তু সেরাটা
-     *  রেখে: final-এ harvested partial-এর চেয়ে কম শব্দ থাকলে harvested-
-     *  টাই রাখো (final-এর rescoring-এ শব্দ হারাতে পারে — ২২:৩৭-এর
-     *  "অ্যাপ" মিসিং); নইলে final দিয়ে বদলাও। */
-    private fun applyVoiceFinalResult(raw: String) {
-        if (voiceSegmentSaved.isNotEmpty() && voiceSegments.isNotEmpty()) {
-            val harvested = voiceSegments[voiceSegments.lastIndex]
-            if (countWords(raw) < countWords(harvested)) {
-                // final খারাপ — harvested-টাই সেরা, রেখে দাও।
-                voiceDiag("FINAL-KEEP harvested=${countWords(harvested)} final=${countWords(raw)}")
-            } else {
-                voiceSegments[voiceSegments.lastIndex] = raw
-            }
-        } else {
-            voiceSegments.add(raw)
-        }
-        voiceSegmentSaved = ""
-        voicePendingPartial = null
-    }
-
-    /** v2.7.54 (P1-2) — সেগমেন্ট-স্টার্ট ওয়াচডগ: startListening()-এর
-     *  পর ~১৫০০ms-এ onReadyForSpeech/partial/result/error কিছু না
-     *  এলে সেগমেন্ট ব্যর্থ ধরে নাও — recognizer ধ্বংস করে আবার
-     *  চেষ্টা (retry ladder, সর্বোচ্চ ৫ বার)। */
-    private fun armVoiceSegmentWatchdog() {
-        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceSegmentSeq++
-        voiceSegmentAlive = false
-        voiceSegmentPartialLogged = false
-        val seq = voiceSegmentSeq
-        val w = Runnable {
-            voiceSegmentWatchdogRunnable = null
-            if (seq != voiceSegmentSeq) return@Runnable
-            if (!isVoiceListening || voiceStopping) return@Runnable
-            if (voiceSegmentAlive) return@Runnable
-            voiceDiag("SEG $seq WATCHDOG timeout — no ready/partial/result/error in 1500ms")
-            voiceSegmentStartFailed()
-        }
-        voiceSegmentWatchdogRunnable = w
-        voiceRestartHandler.postDelayed(w, 1500)
-    }
-
-    /** v2.7.54 (P1-2) — সেগমেন্ট শুরু ব্যর্থ (ওয়াচডগ): recognizer
-     *  ধ্বংস করে নতুন দিয়ে আবার চেষ্টা; ৫ বারেও না হলে থামা। */
-    private fun voiceSegmentStartFailed() {
-        if (!isVoiceListening || voiceStopping) return
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        // v2.7.55 — নতুন recognizer-ই বানানো হয় (beginVoiceSegment
-        // সবসময় destroy+recreate করে), তাই ফোর্স-ফ্ল্যাগ নেই।
-        voiceRestartAttempts++
-        if (voiceRestartAttempts >= 5) {
-            stopVoiceTyping()
-            toast("Couldn't start voice typing")
-        } else {
-            scheduleVoiceRestart(400L * voiceRestartAttempts)
-        }
-    }
-
-    /** v2.7.54 (P1-2) — সেগমেন্ট জীবিত (ready/partial/result/error
-     *  এসেছে): ওয়াচডগ আর লাগবে না। */
-    private fun markVoiceSegmentAlive() {
-        voiceSegmentAlive = true
-        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceSegmentWatchdogRunnable = null
-    }
-
-    /** চূড়ান্তভাবে (recognizer) ভয়েস টাইপিং থামানো: restart রদ,
-     *  recognizer destroy, মিউট খোলা, স্ট্যাটাস ও মাইক আইকন স্বাভাবিক।
-     *  v2.7.44 (2) — graceful stop: সাথে সাথে destroy নয় —
-     *  stopListening() ডেকে চলতি সেগমেন্টের onResults/onError-এর
-     *  জন্য অপেক্ষা করা হয় (থামার সাথে সাথে মাইক চাপলে শেষের
-     *  ২-৩ শব্দ বাদ যেত — destroy চলতি সেগমেন্টটাই মেরে
-     *  ফেলত)। থামার সময় isVoiceListening সত্যি থাকে, যাতে
-     *  listener-এর isCurrent() গার্ড onResults/onError মানে;
-     *  ওরাই finishRecognizerStop() ডেকে থামা শেষ করে। ৪
-     *  সেকেন্ডে কিছু না এলে timeout-ই থামা শেষ করে। */
-    private fun stopRecognizerVoiceTyping() {
-        // ডাবল-ট্যাপ গার্ড: থামা চলতেই থাকলে আবার থামা নয়।
-        if (voiceStopping) return
-        voiceStopping = true
-        voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceRestartRunnable = null
-        // চূড়ান্ত হচ্ছে দেখাও (লেখার অ্যানিমেশন)।
-        startMicAnimationWriting()
-        val rec = speechRecognizer
-        if (rec == null) {
-            finishRecognizerStop()
-            return
-        }
-        try {
-            rec.stopListening()
-        } catch (e: Exception) {
-            finishRecognizerStop()
-            return
-        }
-        // চলতি সেগমেন্টের onResults/onError না এলে ৪ সেকেন্ড
-        // পরেও থামা শেষ হবেই (আটকে থাকবে না)।
-        val timeout = Runnable { if (voiceStopping) finishRecognizerStop() }
-        voiceStopTimeoutRunnable = timeout
-        voiceRestartHandler.postDelayed(timeout, 4000)
-    }
-
-    /** v2.7.44 (2) — graceful stop-এর শেষ ধাপ (onResults /
-     *  onError / timeout থেকে ডাকা হয়): থামা শেষ — recognizer
-     *  destroy, মিউট খোলা, স্ট্যাটাস ও মাইক আইকন স্বাভাবিক,
-     *  জমানো লেখা ঠিক করে বসানো। */
-    private fun finishRecognizerStop() {
-        if (!voiceStopping) return
-        voiceStopping = false
-        voiceStopTimeoutRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceStopTimeoutRunnable = null
-        // v2.7.54 (P1-2) — ওয়াচডগ বাতিল (সেশন শেষ)।
-        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceSegmentWatchdogRunnable = null
-        isVoiceListening = false
-        voiceDetectedLanguage = null
-        voiceRestartAttempts = 0
-        voiceUnknownErrorStreak = 0
-        voiceErrorStreak = 0
-        voiceClientErrorStreak = 0
-        // v2.7.54 (P3-8) — draining: থামার পর ~৮০০ms-এর ভেতরে
-        // দেরিতে আসা onResults জমিয়ে নেওয়া যাবে।
-        voiceDrainRecognizer = speechRecognizer
-        voiceDrainUntilMs = SystemClock.uptimeMillis() + 800
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        setVoiceBeepsMuted(false)
-        updateMicIcon()
-        // v2.5.11 — থামার সময় জমানো লেখা ঠিক করে বসাও (থাকলে)।
-        // commitVoiceBuffer নিজেই মাইক অ্যানিমেশন বদলায় (লেখার
-        // অ্যানিমেশন) বা বন্ধ করে, তাই এখানে কিছু ডাকা হয় না।
-        // v2.7.54 (P3-8) — কমিট ১০০০ms দেরিতে (draining-এর
-        // সুযোগ দিয়ে): দেরিতে আসা final থাকলে সেটাও বসবে।
-        // নতুন সেশন শুরু হলে (startRecognizerVoiceTyping) এই
-        // দেরি-কমিট আগেই চালিয়ে দেওয়া হয়।
-        voiceDeferredCommitRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        val commitRun = Runnable {
-            voiceDeferredCommitRunnable = null
-            commitVoiceBuffer()
-        }
-        voiceDeferredCommitRunnable = commitRun
-        voiceRestartHandler.postDelayed(commitRun, 1000)
-    }
-
     // v2.7.13 (৩) — micButtonBg()/menuButtonBg() তোলা:
     // মাইক আর ☰-র গোল ব্যাকগ্রাউন্ড আর নেই (মুরাদ ১৭:৪০) —
     // দুটো বাটনই এখন অন্য টুলবার আইকনের মতো ট্রান্সপারেন্ট।
@@ -6911,20 +6724,12 @@ class NexaKeyboardService : InputMethodService() {
      *  মাইক বাটন চাপা = থামা + লেখা বসা (আগের মতোই) —
      *  ক্যান্সেল = মাইক চেপে ধরা (লং-প্রেস, v2.7.6)। */
     private fun cancelVoiceTyping() {
-        // v2.7.44 (2) — ক্যান্সেল: চলতি graceful stop থাকলে
-        // সেটা বাতিল (timeout আর ফায়ার করবে না) — ক্যান্সেল
-        // মানেই সাথে সাথে destroy, কমিট ছাড়াই (আগের মতোই)।
+        // v2.7.57 — ক্যান্সেল: চলতি Live stop থাকলে সেটা বাতিল
+        // (timeout আর ফায়ার করবে না) — ক্যান্সেল মানেই সাথে সাথে
+        // থামা, কমিট ছাড়াই (আগের মতোই)।
         voiceStopping = false
-        voiceStopTimeoutRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceStopTimeoutRunnable = null
-        // v2.7.54 (P1-2/P3-8) — ওয়াচডগ, দেরি-কমিট, draining বাতিল।
-        voiceSegmentWatchdogRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceSegmentWatchdogRunnable = null
-        voiceDeferredCommitRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceDeferredCommitRunnable = null
-        voiceDrainRecognizer = null
-        voiceDrainUntilMs = 0
-        // v2.7.55-CANCEL-NOFORCE — ফোর্স-ফ্ল্যাগ তোলা (প্রতি সেগমেন্টে নতুন recognizer)।
+        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
+        voiceLiveStopTimeoutRunnable = null
         // v2.7.8 (৮) — ক্যান্সেল করলে "কোন ভয়েস ইনপুট
         // পাওয়া যায়নি" লেখাটাও সাথে সাথে সরে যাবে।
         clearVoiceNoInput()
@@ -6935,18 +6740,10 @@ class NexaKeyboardService : InputMethodService() {
         voiceCommitSession++
         // জমানো কথা মুছে ফেলো — কিছুই বসবে না।
         voiceSegments.clear()
-        voicePendingPartial = null
-        voiceSegmentSaved = ""
-        voiceDetectedLanguage = null
+        voiceLiveTranscript = ""
         // রেকর্ডিং/শোনা থামাও — কমিট ছাড়াই।
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceRestartRunnable = null
-        voiceRestartAttempts = 0
-        voiceErrorStreak = 0
-        voiceUnknownErrorStreak = 0
-        voiceClientErrorStreak = 0
+        liveVoice?.cancel()
+        liveVoice = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -7078,58 +6875,17 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /**
-     * v2.5.19 — শোনার intent বানানো (ভাষা প্যারামিটার দিয়ে):
-     * EXTRA_LANGUAGE = শুরুর ভাষা (লেআউটের ভাষা, বা
-     * onLanguageDetection-এ চেনা ভাষা); detection/switch extras
-     * আগের মতোই থাকে — যে ফোনের recognizer মানে, সেখানে কাজ
-     * করবে; না মানলে callback-ই ভাষা বদলায় (onVoiceLanguageDetected)।
-     */
-    private fun buildVoiceIntent(locale: Locale): Intent =
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
-                arrayListOf("bn-BD", "en-US")
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
-                RecognizerIntent.LANGUAGE_SWITCH_BALANCED
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
-                arrayListOf("bn-BD", "en-US")
-            )
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            // v2.4 — partial results were handled in onPartialResults
-            // but never actually requested, so the live "Listening…"
-            // feedback often never appeared.
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            // v2.5.12 — silence-সহনশীলতা কমানো (10000/5000ms
-            // থেকে 4000/2000ms): স্বাভাবিক বিরতিতেই (২-৪ সেকেন্ড)
-            // সেগমেন্ট শেষ হয়ে onResults দিয়ে জমা হবে — লম্বা
-            // কথায় নিয়মিত জমা হয়, একটানা শোনা restart লুপে
-            // চলতেই থাকে। এগুলো recognizer-কে দেওয়া hint; না
-            // মানলে ক্ষতি নেই।
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000)
-        }
-
-    /**
-     * v2.6.0 — ভয়েস টাইপিং শুরু (ডিসপ্যাচার)।
-     * v2.7.43 (1) — SpeechRecognizer প্রাইমারি: recognizer
-     * থাকলে সেটাই শুনবে (শোনা = recognizer, গোছানো = শুধু
-     * Gemini, Refine/Professional-এ)। v2.7.49 (4) —
-     * Gemini-অডিও ফলব্যাক সম্পূর্ণ তোলা হলো — recognizer
-     * না থাকলে ভয়েস টাইপিং চলবে না।
+     * v2.7.57 — ভয়েস টাইপিং শুরু (ডিসপ্যাচার): Gemini Live — মাইক
+     * থেকে সরাসরি অডিও ধরে Live-এ স্ট্রিম করা হয় (SpeechRecognizer
+     * আর ব্যবহার হয় না)। শোনা = Live, গোছানো = শুধু Gemini
+     * (তিন মোডের প্রম্পট আগের মতোই)।
      */
     private fun startVoiceTyping() {
         // v2.4 — BUG FIX: RECORD_AUDIO was declared in the manifest
-        // but NEVER requested at runtime, so SpeechRecognizer failed
-        // instantly with ERROR_INSUFFICIENT_PERMISSIONS and the mic
-        // "failed on click". A service cannot request a permission
-        // itself, so check first — and if it is missing, tell the
-        // user plainly and open Settings where he can grant it.
+        // but NEVER requested at runtime, so the mic "failed on
+        // click". A service cannot request a permission itself, so
+        // check first — and if it is missing, tell the user plainly
+        // and open Settings where he can grant it.
         if (ContextCompat.checkSelfPermission(
                 this, Manifest.permission.RECORD_AUDIO
             ) != PackageManager.PERMISSION_GRANTED
@@ -7144,529 +6900,201 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.9 (৬) — মাইক চাপা হয়েছে: এই সেশন নীরবে
         // শেষ হলে "কোন ভয়েস ইনপুট পাওয়া যায়নি" দেখানো যাবে।
         voiceNoInputAllowed = true
-        // v2.7.22 (2) — সেশনের শুরু মনে রাখো (recognizer-পথের
-        // খুব-ছোট-সেশন গেটের জন্য)।
-        voiceSessionStartMs = SystemClock.uptimeMillis()
-        // v2.7.43 (1) — SpeechRecognizer এখন প্রাইমারি শোনার
-        // ইঞ্জিন (মুরাদ, ৫ ডিসেম্বর ১৮:৫১): Gemini শোনার
-        // ভুল ("আসতেছি" → "হাসতেছি") প্রম্পট দিয়ে ঠেকানো
-        // যায় না — শোনাটাই ঠিক হতে হবে। recognizer থাকলে
-        // সেটাই শুনবে (Gemini তিন মোডেই গোছাবে — Original-এ
-        // শুধু যতিচিহ্ন/বানান ঠিক করে, v2.7.44 (3)); recognizer
-        // না থাকলে ভয়েস টাইপিং চলবে না (v2.7.49 (4))।
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            startRecognizerVoiceTyping()
-            return
-        }
-        // v2.7.49 (4) — Gemini-অডিও ফলব্যাক সম্পূর্ণ তোলা
-        // হলো — SpeechRecognizer না থাকলে ভয়েস টাইপিং এই
-        // ফোনে চলবে না।
-        toast("Voice typing is not available on this phone — use a phone with Google voice typing")
+        startLiveVoiceTyping()
     }
 
-    /** v2.6.0 — SpeechRecognizer-ভিত্তিক ভয়েস টাইপিং।
-     *  v2.7.43 (1) — এখন এটাই প্রাইমারি শোনার ইঞ্জিন
-     *  (recognizer থাকলে startVoiceTyping এটাই ডাকে);
-     *  v2.7.49 (4) — এটাই একমাত্র শোনার পথ। */
-    private fun startRecognizerVoiceTyping() {
-        // v2.7.44 (2) — নতুন সেশন: আগের graceful stop-এর
-        // ফ্ল্যাগ/timeout থাকলে মুছে ফেলো (দ্রুত আবার মাইক
-        // চাপলে পুরনো timeout নতুন সেশনকে থামাবে না)।
+    /** v2.7.57 — Gemini Live ভয়েস সেশন শুরু: মাইক থেকে সরাসরি
+     *  অডিও ধরে Live-এ স্ট্রিম (একটানা, সেগমেন্ট নেই)। কী না
+     *  থাকলে Live শুনতেই পারবে না (শোনাটাই Gemini) — তাই কী
+     *  ছাড়া ভয়েস চলবে না (আগের recognizer পথে কী ছাড়াও
+     *  লোকাল যতিচিহ্নে বসত — Live-এ সেই পথ নেই, এটা জানা
+     *  থাকুক)। */
+    private fun startLiveVoiceTyping() {
         voiceStopping = false
-        voiceStopTimeoutRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceStopTimeoutRunnable = null
-        // v2.7.54 (P3-8) — আগের সেশনের দেরি-কমিট থাকলে নতুন
-        // সেশন শুরুর আগেই চালিয়ে দাও (পুরনো লেখা হারাবে না,
-        // নতুন সেগমেন্টের সাথে গুলিয়ে যাবে না)।
-        voiceDeferredCommitRunnable?.let {
-            voiceRestartHandler.removeCallbacks(it)
-            voiceDeferredCommitRunnable = null
-            commitVoiceBuffer()
-        }
-        // v2.7.55 — নতুন সেশন: স্ট্রিক/drain রিসেট (ফোর্স-ফ্ল্যাগ
-        // আর নেই — প্রতি সেগমেন্টে নতুন recognizer বানানো হয়)।
-        voiceClientErrorStreak = 0
-        voiceDrainRecognizer = null
-        voiceDrainUntilMs = 0
-        // v2.7.8 (৮) — ফলব্যাক সেশন শুরু হলেও আগের "কোন
-        // ভয়েস ইনপুট পাওয়া যায়নি" লেখা সরিয়ে ফেলো।
+        voiceLiveFinalDelivered = false
+        voiceLiveFallbackRunning = false
+        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
+        voiceLiveStopTimeoutRunnable = null
         clearVoiceNoInput()
-        // v2.7.9 (৬) — মাইক চাপা হয়েছে (ফলব্যাক সেশনও)।
         voiceNoInputAllowed = true
-        // v2.7.22 (2) — নতুন সেশন: শুরুর সময় আর চূড়ান্ত-
-        // ফলাফল ফ্ল্যাগ রিসেট।
-        voiceSessionStartMs = SystemClock.uptimeMillis()
-        voiceGotFinalResult = false
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            toast("Voice typing is not available on this phone")
+        voiceLiveTranscript = ""
+        voiceSegments.clear()
+        // কী (active প্রথম, তারপর বাকি) — Live-এর ফেইলওভারের জন্য।
+        val entries = SettingsStore.apiKeys(this)
+        val keys = (entries.filter { it.active } + entries.filter { !it.active })
+            .map { it.key }.filter { it.isNotBlank() }
+        if (keys.isEmpty()) {
+            toast("Gemini API key needed — set it in NexaKeyboard settings")
             return
         }
-        // v2.5.17 — শোনার ভাষা আর কীবোর্ডের লেআউট থেকে ঠিক
-        // হয় না: recognizer নিজেই বলা ভাষা চিনবে (বাংলা/ইংরেজি)।
-        // Android 13+ (API 33)-এর ভাষা-চেনা extra — Google-এর
-        // recognizer এটা মানে (Gboard-ও এভাবেই করে):
-        //   EXTRA_ENABLE_LANGUAGE_DETECTION = true +
-        //   EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES = ["bn-BD", "en-US"]
-        //   EXTRA_ENABLE_LANGUAGE_SWITCH = LANGUAGE_SWITCH_BALANCED +
-        //   EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES = ["bn-BD", "en-US"]
-        // v2.5.19 — সংশোধন: মুরাদের ফোনে switch extra কাজ করেনি
-        // (recognizer মানেনি), তাই শুধু এগুলোর উপর ভরসা নয় —
-        // onLanguageDetection callback-ই (VoiceListener.java)
-        // চেনা ভাষায় শোনা বদলে দেয়; এগুলো শুধু অতিরিক্ত হিসেবে
-        // থাকে। সাবধান: EXTRA_SUPPORTED_LANGUAGES
-        // এ কাজের extra নয় — ওটা ACTION_GET_LANGUAGE_DETAILS-এর
-        // উত্তরে আসে, শোনার অনুরোধে দিলে recognizer উপেক্ষা করে
-        // (Android ডক দেখে যাচাই করা)।
-        // v2.7.44 (1) — EXTRA_LANGUAGE এখন আর লেআউটের ভাষা
-        // নয় — শেষবার চেনা ভাষা (voiceLastLanguage, প্রথমবার
-        // bn-BD); বলা ভাষা চিনলে callback-ই switch করে
-        // (v2.5.19-এর পথ)। detection না ফায়ার করলেও
-        // শেষবারের ভাষা দিয়ে শুরু হওয়ায় প্রথম সেগমেন্ট
-        // ঠিক ভাষায় শোনা যায়।
-        // v2.7.44 (1) — শোনার ভাষা আর লেআউট থেকে নয়:
-        // শেষবার চেনা ভাষা (persisted — প্রথমবার bn-BD,
-        // শুধু শুরুর জায়গা, ফিক্সড ডিফল্ট নয়) দিয়ে সেশন
-        // শুরু; বলা ভাষা চিনলে onLanguageDetection callback
-        // switch করে + persist করে (onVoiceLanguageDetected)।
-        val tag = SettingsStore.voiceLastLanguage(this)
-        val locale = Locale.forLanguageTag(tag)
-        voiceDetectedLanguage = null
-        voiceListeningLanguage = locale.toLanguageTag()
-        voiceIntent = buildVoiceIntent(locale)
         isVoiceListening = true
-        voiceErrorStreak = 0
-        voiceRestartAttempts = 0
-        voiceUnknownErrorStreak = 0
         setVoiceBeepsMuted(true)
         startMicAnimationListening()
         updateMicIcon()
-        // v2.7.52 (4) — "Speak…" টোস্ট তোলা: স্ট্রিপের
-        // "এখনই বলুন"-ই যথেষ্ট (ডুপ্লিকেট + ইংরেজি ছিল)।
-        // v2.7.52-SPEAK-TOAST-REMOVED
-        if (!beginVoiceSegment()) {
-            // v2.5.9 — প্রথম চেষ্টা ব্যর্থ হলেই থামবে না: সর্বোচ্চ
-            // ৫ বার চেষ্টা হবে (দেরি বাড়িয়ে); ৫ বারেও না হলে
-            // তবেই থামবে আর টোস্ট দেখাবে।
-            scheduleVoiceRestart()
-        }
+        val languageHint = SettingsStore.voiceLastLanguage(this)
+        val live = GeminiLiveVoice(filesDir, { r -> voiceLiveHandler.post(r) }) { msg -> voiceDiag(msg) }
+        liveVoice = live
+        live.start(keys, languageHint, object : GeminiLiveVoice.Listener {
+            override fun onReady() {
+                voiceDiag("LIVE session ready")
+            }
+            override fun onTranscript(best: String) {
+                voiceLiveTranscript = best
+            }
+            override fun onFinal(text: String) {
+                onLiveFinalTranscript(text)
+            }
+            override fun onError(reason: String, canFallbackToFile: Boolean) {
+                onLiveSessionError(reason, canFallbackToFile)
+            }
+            override fun onKeyWorked(key: String) {
+                // Live-এ চলা কী-টাই active হবে (REST-এর মতোই)।
+                GeminiClient.onKeySwitched?.invoke(key)
+            }
+        })
     }
 
-    /**
-     * এক সেগমেন্ট শোনা শুরু: পুরনো recognizer destroy করে নতুন
-     * তৈরি করা হয় (একই recognizer-এ আবার startListening করলে
-     * ERROR_RECOGNIZER_BUSY / ERROR_CLIENT আসতে পারে)। ব্যর্থ হলে
-     * false ফেরত দেয়।
-     */
-    private fun beginVoiceSegment(): Boolean {
-        val intent = voiceIntent ?: return false
-        // v2.5.12 — নতুন সেগমেন্ট শুরুর আগে পুরনো partial
-        // (থাকলে) জমিয়ে নাও — দ্বিতীয় সুরক্ষা, যাতে কোনো পথেই
-        // শোনা কথা হারিয়ে না যায়।
-        flushVoicePartial()
-        // v2.5.13 — নতুন সেগমেন্ট নতুন এন্ট্রি দিয়ে শুরু করবে,
-        // তাই পুরনো সেগমেন্টের জমানো-অবস্থা রিসেট করো।
-        voiceSegmentSaved = ""
-        // v2.7.55 — P1-1 রিভার্ট: প্রতি সেগমেন্টে নতুন recognizer
-        // (destroy+recreate, v2.7.53-এর মতো — যেটা কাজ করত)।
-        // v2.7.55-REVERT-P11-SEG
-        // v2.7.54-এ একটাই recognizer পুনর্ব্যবহার করায় সেটা
-        // startListening-এ সাড়া দিত (onReadyForSpeech আসত,
-        // ওয়াচডগ বাতিল হতো) কিন্তু আসলে অডিও ধরত না — সেশন
-        // "জীবিত" দেখাত অথচ বধির থাকত, কিছুই জমা হতো না, আর
-        // থামার সময় "কোনো ভয়েস ইনপুট পাওয়া যায়নি" আসত।
-        // v2.5.7-এর মন্তব্যেও লেখা ছিল পুনর্ব্যবহারে
-        // ERROR_RECOGNIZER_BUSY/ERROR_CLIENT হয়। তাই আবার
-        // নতুন recognizer — ব্যর্থ হলে scheduleVoiceRestart-এর
-        // retry ladder (সর্বোচ্চ ৫ বার) আবার চেষ্টা করে।
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-            speechRecognizer = recognizer
-            // v2.5.19 — Java হেলপার দিয়ে মোড়ানো: onLanguageDetection
-            // callback ধরতে (kotlinc এই default মেথড override করতে পারে না)।
-            recognizer.setRecognitionListener(
-                VoiceListener(makeVoiceListener(recognizer)) { tag, confidence ->
-                    onVoiceLanguageDetected(recognizer, tag, confidence)
-                }
-            )
-        } catch (e: Exception) {
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            return false
-        }
-        val recognizer = speechRecognizer ?: return false
-        return try {
-            recognizer.startListening(intent)
-            armVoiceSegmentWatchdog()
-            voiceDiag("SEG ${voiceSegmentSeq} START lang=$voiceListeningLanguage")
-            true
-        } catch (e: Exception) {
-            voiceDiag("SEG startListening sync fail: ${e.message}")
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            false
-        }
-    }
-
-    /** পরের সেগমেন্ট শোনা শুরু — শুধু যদি ব্যবহারকারী এখনো শুনতে
-     *  চান (isVoiceListening সত্যি থাকে)। v2.5.9 — হার মানবে না:
-     *  `beginVoiceSegment()` ব্যর্থ হলে দেরি বাড়িয়ে (৪০০ms, ৮০০ms,
-     *  ১২০০ms...) সর্বোচ্চ ৫ বার চেষ্টা; ৫ বারেও শুরু না হলে তবেই
-     *  থামবে আর টোস্ট দেখাবে। সফল শুরুতে কাউন্টার রিসেট হয়। */
-    // v2.7.54 (P2-5) — ডিফল্ট দেরি ৪০০ms থেকে ১০০ms: সেগমেন্টের
-    // মাঝের বধির ফাঁক ছোট হলো। v2.7.55 — প্রতি সেগমেন্টে নতুন
-    // recognizer (destroy+recreate) ফিরলেও ১০০ms দেরিই থাকে;
-    // ব্যর্থতায় backoff আগের মতোই।
-    private fun scheduleVoiceRestart(delayMs: Long = 100) {
-        // v2.7.44 (2) — থামা চললে নতুন সেগমেন্ট শুরু নয়।
+    /** v2.7.57 — Live ভয়েস থামানো (graceful): activityEnd পাঠিয়ে
+     *  চূড়ান্ত ট্রান্সক্রিপ্টের জন্য অপেক্ষা করা হয় (Live মডিউল
+     *  onFinal ডাকে); ১৫ সেকেন্ডে না এলে সেফটি-টাইমআউটে জমানো
+     *  সেরা লেখাটাই কমিট হবে। */
+    private fun stopLiveVoiceTyping() {
         if (voiceStopping) return
-        voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        val r = Runnable {
-            voiceRestartRunnable = null
-            if (!isVoiceListening) return@Runnable
-            if (!beginVoiceSegment()) {
-                voiceRestartAttempts++
-                if (voiceRestartAttempts >= 5) {
-                    stopVoiceTyping()
-                    toast("Couldn't start voice typing")
+        voiceStopping = true
+        startMicAnimationWriting()
+        val live = liveVoice
+        if (live == null) {
+            // Live সেশন শুরুই হয়নি — কিছুই জমেনি।
+            voiceStopping = false
+            isVoiceListening = false
+            setVoiceBeepsMuted(false)
+            updateMicIcon()
+            stopMicAnimation()
+            return
+        }
+        live.stop()
+        // সেফটি-টাইমআউট: onFinal না এলে জমানো লেখাটাই কমিট করো।
+        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
+        val timeout = Runnable {
+            voiceLiveStopTimeoutRunnable = null
+            if (voiceStopping && isVoiceListening && !voiceLiveFallbackRunning && !voiceLiveFinalDelivered) {
+                voiceDiag("LIVE stop timeout — committing best transcript")
+                onLiveFinalTranscript(voiceLiveTranscript)
+            }
+        }
+        voiceLiveStopTimeoutRunnable = timeout
+        voiceLiveHandler.postDelayed(timeout, 15000)
+    }
+
+    /** v2.7.57 — Live-এর চূড়ান্ত লেখা এলো: আগের মতোই
+     *  commitVoiceBuffer-এ মোডের প্রম্পটে refine হয়ে বসবে। */
+    private fun onLiveFinalTranscript(raw: String) {
+        if (voiceLiveFinalDelivered) return
+        voiceLiveFinalDelivered = true
+        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
+        voiceLiveStopTimeoutRunnable = null
+        voiceStopping = false
+        isVoiceListening = false
+        setVoiceBeepsMuted(false)
+        updateMicIcon()
+        liveVoice = null
+        // বলা ভাষা মনে রাখো (পরের সেশনের Live হিন্টের জন্য)।
+        if (raw.isNotBlank()) {
+            SettingsStore.setVoiceLastLanguage(this, if (isBanglaSpoken(raw)) "bn-BD" else "en-US")
+        }
+        voiceSegments.clear()
+        if (raw.isNotBlank()) voiceSegments.add(raw.trim())
+        voiceLiveTranscript = raw
+        commitVoiceBuffer()
+    }
+
+    /** v2.7.57 — Live সেশন ব্যর্থ: জমানো অডিও থাকলে REST-এ ফাইল
+     *  হিসেবে আবার শোনানো হয় (ফাইল ফলব্যাক); না থাকলে ভয়েস
+     *  ব্যর্থতার টোস্ট। */
+    private fun onLiveSessionError(reason: String, canFallbackToFile: Boolean) {
+        if (voiceLiveFinalDelivered) return
+        voiceDiag("LIVE session error: $reason fallback=$canFallbackToFile")
+        if (canFallbackToFile) {
+            runLiveFileFallback()
+        } else {
+            stopLiveWithError(reason)
+        }
+    }
+
+    private fun runLiveFileFallback() {
+        val audioFile = liveVoice?.audioFile
+        liveVoice = null
+        if (audioFile == null) {
+            stopLiveWithError("Voice typing failed — try again")
+            return
+        }
+        voiceLiveFallbackRunning = true
+        // লেখার অ্যানিমেশন চালু রাখো (ফলব্যাকেও "লেখা হচ্ছে")।
+        startMicAnimationWriting()
+        val key = SettingsStore.geminiKey(this)
+        if (key.isBlank()) {
+            voiceLiveFallbackRunning = false
+            stopLiveWithError("Gemini API key needed — set it in NexaKeyboard settings")
+            return
+        }
+        // ফাইল পুরোপুরি লেখা শেষ হওয়া পর্যন্ত অপেক্ষা (ক্যাপচার
+        // থ্রেড বন্ধ হচ্ছে) — ফাইলের সাইজ স্থির হলেই পড়ো।
+        Thread {
+            var stableBytes = -1L
+            var stableCount = 0
+            var waited = 0
+            while (waited < 2000) {
+                val len = try { audioFile.length() } catch (e: Exception) { 0L }
+                if (len == stableBytes && len > 0) {
+                    stableCount++
+                    if (stableCount >= 2) break
                 } else {
-                    scheduleVoiceRestart(400L * (voiceRestartAttempts + 1))
+                    stableBytes = len
+                    stableCount = 0
                 }
-            } else {
-                voiceRestartAttempts = 0
+                try { Thread.sleep(200) } catch (e: InterruptedException) { break }
+                waited += 200
             }
-        }
-        voiceRestartRunnable = r
-        voiceRestartHandler.postDelayed(r, delayMs)
+            val pcm = try { audioFile.readBytes() } catch (e: Exception) { null }
+            if (pcm == null || pcm.size < GeminiLiveVoice.MIN_FALLBACK_BYTES) {
+                voiceLiveHandler.post {
+                    voiceLiveFallbackRunning = false
+                    stopLiveWithError("Voice typing failed — try again")
+                }
+                return@Thread
+            }
+            val wavB64 = android.util.Base64.encodeToString(
+                LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
+            )
+            voiceDiag("LIVE file fallback: ${pcm.size} bytes PCM -> REST")
+            GeminiClient.transcribeAudioWavDetailed(wavB64, key) { result ->
+                voiceLiveFallbackRunning = false
+                when (result) {
+                    is GeminiClient.GeminiResult.Ok -> {
+                        voiceDiag("LIVE file fallback ok words=${countWords(result.text)}")
+                        onLiveFinalTranscript(result.text)
+                    }
+                    is GeminiClient.GeminiResult.Fail -> {
+                        voiceDiag("LIVE file fallback FAIL (${result.reason})")
+                        stopLiveWithError("Voice typing failed — try again")
+                    }
+                }
+            }
+        }.start()
     }
 
-    /**
-     * v2.5.8 — stale-listener guard: প্রতিটি listener তার নিজের
-     * recognizer ইনস্ট্যান্সের সাথে বাঁধা। recognizer destroy করলে
-     * Android তার পুরনো listener-কে onError(ERROR_CLIENT) পাঠায়;
-     * সেই callback নতুন সেশনের হতে পারে না — owner আর বর্তমান
-     * speechRecognizer এক না হলে callback পুরোপুরি উপেক্ষা করা হয়।
-     * v2.5.7-এ এই গার্ড ছিল না বলে পুরনো listener-এর ERROR_CLIENT
-     * নতুন সেশনটাকেও মেরে ফেলছিল (মাইক ৫ সেকেন্ড পর বন্ধ হয়ে যেত)।
-     */
-    /** v2.5.19 — recognizer বলা ভাষা চিনেছে (onLanguageDetection
-     *  callback, Java হেলপার VoiceListener দিয়ে — kotlinc এই
-     *  default মেথড override করতে পারে না)। চেনা ভাষা এখনকার
-     *  শোনার ভাষার থেকে আলাদা হলে (bn-BD/en-US) intent আবার
-     *  বানিয়ে সেই ভাষায় নতুন সেগমেন্ট শুরু করো — switch extra
-     *  না মানলেও পরের কথা সঠিক ভাষায় শোনা যাবে। আত্মবিশ্বাস
-     *  কম হলে ভুল switch ঠেকাও (confidence না জানালে UNKNOWN
-     *  আসে — সেটা হলে চেনা ভাষাটাই নেওয়া হয়)। */
-    private fun onVoiceLanguageDetected(owner: SpeechRecognizer, tag: String, confidence: Int) {
-        if (!isVoiceListening || speechRecognizer !== owner) return
-        // v2.7.54 — থামা চললে ভাষা-সুইচে নতুন সেগমেন্ট নয়
-        // (নইলে থামার মাঝেই আবার শোনা শুরু হয়ে যেত)।
-        if (voiceStopping) return
-        if (confidence != SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_UNKNOWN &&
-            confidence < SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_CONFIDENT
-        ) return
-        val detected = when {
-            tag.startsWith("bn", ignoreCase = true) -> "bn-BD"
-            tag.startsWith("en", ignoreCase = true) -> "en-US"
-            else -> return
-        }
-        if (detected == voiceListeningLanguage) return
-        voiceDetectedLanguage = detected
-        voiceListeningLanguage = detected
-        // v2.7.44 (1) — চেনা ভাষা মনে রাখো: পরের সেশন এই
-        // ভাষাতেই শুরু হবে (লেআউট যাই হোক)।
-        SettingsStore.setVoiceLastLanguage(this, detected)
-        // চলতি সেগমেন্টের partial জমিয়ে নাও, তারপর নতুন ভাষায় শোনা।
-        flushVoicePartial()
-        voiceRestartRunnable?.let { voiceRestartHandler.removeCallbacks(it) }
-        voiceRestartRunnable = null
-        voiceDiag("LANG switch to $detected conf=$confidence")
-        voiceIntent = buildVoiceIntent(Locale.forLanguageTag(detected))
-        if (!beginVoiceSegment()) scheduleVoiceRestart()
-    }
-
-    private fun makeVoiceListener(owner: SpeechRecognizer): RecognitionListener =
-        object : RecognitionListener {
-            /** এই listener কি এখনো বর্তমান সেশনের? না হলে উপেক্ষা। */
-            private fun isCurrent(): Boolean =
-                isVoiceListening && speechRecognizer === owner
-
-            override fun onReadyForSpeech(params: Bundle?) {
-                if (!isCurrent()) return
-                // v2.7.56 (watchdog fix) — recognizer প্রস্তুত হলেই
-                // সেগমেন্ট জীবিত: ওয়াচডগ বাতিল। না হলে ১৫০০ms-এ
-                // প্রথম partial না এলে ওয়াচডগ recognizer মেরে
-                // ফেলত (v2.7.54/v2.7.55-এর বাগ)।
-                // v2.7.56-WATCHDOG-FIX
-                markVoiceSegmentAlive()
-                startMicAnimationListening()
-            }
-            override fun onBeginningOfSpeech() {
-                if (!isCurrent()) return
-                // v2.7.56 (watchdog fix) — বলা শুরু মানেই সেগমেন্ট
-                // জীবিত: ওয়াচডগ বাতিল।
-                markVoiceSegmentAlive()
-                startMicAnimationListening()
-            }
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {
-                if (!isCurrent()) return
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (!partial.isNullOrEmpty()) {
-                    // আংশিক ফলাফল মানেই শোনা চলছে — সব স্ট্রিক রিসেট।
-                    voiceErrorStreak = 0
-                    voiceRestartAttempts = 0
-                    voiceUnknownErrorStreak = 0
-                    voiceClientErrorStreak = 0
-                    // v2.7.54 (P1-2) — সেগমেন্ট জীবিত (ওয়াচডগ বাতিল)।
-                    markVoiceSegmentAlive()
-                    // v2.7.54 (P5) — সেগমেন্টের প্রথম partial-এর সময়।
-                    if (!voiceSegmentPartialLogged) {
-                        voiceSegmentPartialLogged = true
-                        voiceDiag("SEG ${voiceSegmentSeq} first-partial words=${countWords(partial)}")
-                    }
-                    // v2.5.13 — partial শুধু রাখলে চলবে না, আসার
-                    // সাথে সাথেই জমাতে হবে (harvestVoicePartial):
-                    // মুরাদের ফোনে partial cumulative নয়, প্রতিটা
-                    // partial আগেরটাকে মুছে দেয় — লম্বা কথায়
-                    // সেগমেন্ট একটাই থাকে, onResults আসে না, তাই
-                    // জমানো না হলে শুধু শেষ লাইন বাঁচে। ফিল্ডে বা
-                    // সাজেশন বারে কিছু বসবে না — মাইক বাটনের
-                    // অ্যানিমেশনই দেখায় শোনা চলছে।
-                    harvestVoicePartial(partial)
-                    startMicAnimationListening()
-                }
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-
-            // v2.5.19 — onLanguageDetection এখানে নয়, Java
-            // হেলপার VoiceListener-এ ধরা হয় (kotlinc এই Java
-            // default মেথড override করতে পারে না)। চেনা ভাষা
-            // লেআউটের ভাষার থেকে আলাদা হলে শোনার ভাষা বদলে যায়
-            // (onVoiceLanguageDetected দেখো) — v2.5.17-এ switch
-            // extra-র উপর ভরসা করে এটা বাদ দেওয়া ভুল ছিল।
-            override fun onError(error: Int) {
-                // পুরনো recognizer-এর callback — নতুন সেশনকে ছোঁবে না।
-                if (!isCurrent()) return
-                // v2.7.54 (P1-2) — error মানেই সেগমেন্ট জীবিত ছিল
-                // (সার্ভিস সাড়া দিয়েছে) — ওয়াচডগ বাতিল।
-                markVoiceSegmentAlive()
-                voiceDiag("SEG ${voiceSegmentSeq} ERROR code=$error")
-                // v2.5.12 — সেগমেন্ট error-এ শেষ হলেও (নীরবতা/
-                // নেটওয়ার্ক/NO_MATCH) এর শেষ partial হারাবে না:
-                // restart বা থামা — যেটাই হোক, তার আগে flush করো।
-                // v2.7.54 — isCurrent() গার্ড ইতিমধ্যে পুরনো
-                // listener ছেঁকে ফেলেছে, তাই এখানকার ERROR_CLIENT
-                // বর্তমান recognizer-এর আসল ব্যর্থতা — partial
-                // জমিয়ে নাও।
-                flushVoicePartial()
-                // v2.7.44 (2) — থামা চললে error-এ restart নয় —
-                // থামা শেষ করো (চলতি সেগমেন্টের flush উপরে হয়েই গেছে)।
-                if (voiceStopping) { finishRecognizerStop(); return }
-                when (error) {
-                    // v2.5.8 — ERROR_CLIENT আর কখনো থামাবে না: এটা
-                    // আমাদের নিজের destroy-এর কারণে আসে (পুরনো
-                    // recognizer destroy করে নতুন বানানোর সময়)।
-                    // ব্যবহারকারী মাইক চেপে থামালে stopVoiceTyping()
-                    // আগেই isVoiceListening=false করে, তাই তখনকার
-                    // ERROR_CLIENT উপরের isCurrent() গার্ডেই আটকে যায়।
-                    SpeechRecognizer.ERROR_CLIENT -> {
-                        // v2.7.54 (P1-3) — বর্তমান recognizer-এর
-                        // ERROR_CLIENT আর উপেক্ষা নয় (আগে নীরবে
-                        // মরা সেশন হতো): নতুন recognizer দিয়ে
-                        // আবার শোনা শুরু করো (v2.7.55 — প্রতি
-                        // সেগমেন্টে নতুন recognizer বানানো হয়,
-                        // তাই আলাদা ফোর্স-ফ্ল্যাগ লাগে না)।
-                        // পরপর ৩ বার হলে থামা।
-                        voiceClientErrorStreak++
-                        if (voiceClientErrorStreak >= 3) {
-                            stopVoiceTyping()
-                            toast("Voice typing failed — try again")
-                        } else {
-                            scheduleVoiceRestart()
-                        }
-                    }
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                        // v2.7.9 (৬) — পারমিশন/অডিও ব্যর্থতা নীরব-শেষ নয়।
-                        voiceNoInputAllowed = false
-                        stopVoiceTyping()
-                        toast("Allow microphone permission — allow it in Settings")
-                    }
-                    SpeechRecognizer.ERROR_AUDIO -> {
-                        // v2.7.9 (৬) — পারমিশন/অডিও ব্যর্থতা নীরব-শেষ নয়।
-                        voiceNoInputAllowed = false
-                        stopVoiceTyping()
-                        toast("Microphone not found — check the mic")
-                    }
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                    SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                    SpeechRecognizer.ERROR_SERVER -> {
-                        // নীরবতা / ব্যস্ত / নেটওয়ার্ক — চুপচাপ আবার শোনা।
-                        // নেটওয়ার্ক/সার্ভার error পরপর ৩ বার হলে তবেই থামা।
-                        voiceErrorStreak++
-                        // v2.7.55 — recognizer ব্যস্ত থাকলে পরের
-                        // সেগমেন্ট এমনিতেই নতুন recognizer দিয়ে
-                        // শুরু হয় (প্রতি সেগমেন্টে destroy+recreate)।
-                        val isNetworkError = error == SpeechRecognizer.ERROR_NETWORK ||
-                            error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
-                            error == SpeechRecognizer.ERROR_SERVER
-                        if (isNetworkError && voiceErrorStreak >= 3) {
-                            stopVoiceTyping()
-                            toast("Internet needed — voice typing failed")
-                        } else {
-                            scheduleVoiceRestart()
-                        }
-                    }
-                    else -> {
-                        // v2.5.9 — অজানা error কোড: কিছু ফোনের
-                        // recognizer ডকুমেন্টের বাইরের কোড পাঠাতে
-                        // পারে — সাথে সাথে থামবে না, আবার শোনা শুরু
-                        // করবে। পরপর ৫ বার অজানা error হলে তবেই থামা।
-                        voiceUnknownErrorStreak++
-                        if (voiceUnknownErrorStreak >= 5) {
-                            stopVoiceTyping()
-                            toast("Voice typing failed — try again")
-                        } else {
-                            scheduleVoiceRestart()
-                        }
-                    }
-                }
-            }
-
-            override fun onResults(results: Bundle?) {
-                // v2.7.54 (P3-8) — draining: থামার পর দেরিতে আসা
-                // final — সদ্য থামানো recognizer-এর হলে (৮০০ms-এর
-                // ভেতরে) জমিয়ে নাও, ফেলে দিও না (দেরি-কমিটে বসবে)।
-                if (!isVoiceListening && owner === voiceDrainRecognizer &&
-                    SystemClock.uptimeMillis() < voiceDrainUntilMs
-                ) {
-                    val rawDrain = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        ?.trim()
-                    if (!rawDrain.isNullOrEmpty()) {
-                        voiceGotFinalResult = true
-                        applyVoiceFinalResult(rawDrain)
-                        voiceDiag("DRAIN late final words=${countWords(rawDrain)}")
-                    }
-                    return
-                }
-                // পুরনো recognizer-এর ফলাফল — নতুন সেশনের নয়।
-                if (!isCurrent()) return
-                // v2.7.54 (P1-2) — সেগমেন্ট জীবিত (ওয়াচডগ বাতিল)।
-                markVoiceSegmentAlive()
-                val raw = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (raw.isNullOrEmpty()) {
-                    // খালি সেগমেন্ট — টোস্ট নয়, শুনতে থাকলে আবার শোনা।
-                    // v2.5.12 — শেষ partial (থাকলে) restart-এর
-                    // আগেই flush করে জমিয়ে নাও, নয়তো পরের
-                    // সেগমেন্টের partial এসে এটা মুছে দিত।
-                    flushVoicePartial()
-                    // v2.7.44 (2) — থামা চললে restart নয়, থামা শেষ।
-                    if (voiceStopping) { finishRecognizerStop(); return }
-                    if (isVoiceListening) scheduleVoiceRestart()
-                    return
-                }
-                // সফল ফলাফল — সব স্ট্রিক রিসেট।
-                // v2.7.22 (2) — চূড়ান্ত ফলাফল এসেছে (partial-শুধু
-                // সেশন থেকে আলাদা করা)।
-                voiceGotFinalResult = true
-                voiceErrorStreak = 0
-                voiceRestartAttempts = 0
-                voiceUnknownErrorStreak = 0
-                voiceClientErrorStreak = 0
-                voiceDiag("SEG ${voiceSegmentSeq} RESULT words=${countWords(raw)}")
-                // v2.7.54 (P2-7) — চূড়ান্ত ফলাফল জমাও, কিন্তু
-                // সেরাটা রেখে (applyVoiceFinalResult): final-এ
-                // harvested partial-এর চেয়ে কম শব্দ থাকলে
-                // harvested-টাই থাকে।
-                applyVoiceFinalResult(raw)
-                // v2.7.44 (2) — থামা চললে এই সেগমেন্টই শেষ:
-                // restart নয়, থামা শেষ করো (সেগমেন্ট উপরে জমা হয়েই গেছে)।
-                if (voiceStopping) { finishRecognizerStop(); return }
-                // v2.5.8 — পরের সেগমেন্ট সাথে সাথে নয়, ১০০ms দেরিতে
-                // (v2.7.54 (P2-5): ৪০০ms থেকে কমানো — ফাঁকে বলা
-                // শব্দ হারানোর ঝুঁকি কমে)।
-                if (isVoiceListening) scheduleVoiceRestart()
-            }
-        }
-
-    /** v2.5.13 — partial আসার সাথে সাথে জমাও (incremental
-     *  harvesting): দুটো partial-এর longest-common-prefix
-     *  (LCP) দেখে বোঝা যায় নতুন partial-টা আগেরটারই বাড়তি
-     *  অংশ (cumulative), নাকি আগের কথার সংশোধন (revision),
-     *  নাকি একেবারে নতুন টুকরো — সেই অনুযায়ী শেষ এন্ট্রি
-     *  বদলে দাও বা নতুন এন্ট্রি যোগ করো। `voiceSegmentSaved`
-     *  = চলমান সেগমেন্টের যে অংশটুকু ইতিমধ্যে জমা হয়েছে।
-     *  `voicePendingPartial`-ও আপডেট করা হয়, যাতে পুরনো
-     *  flush/commit পথগুলো আগের মতোই কাজ করে। */
-    private fun harvestVoicePartial(p: String) {
-        voicePendingPartial = p
-        if (voiceSegmentSaved.isEmpty()) {
-            // এই সেগমেন্টের প্রথম partial — নতুন এন্ট্রি।
-            voiceSegments.add(p)
-            voiceSegmentSaved = p
-            return
-        }
-        if (p == voiceSegmentSaved) return // একই partial আবার এসেছে
-        if (p.startsWith(voiceSegmentSaved)) {
-            // cumulative বেড়েছে — শেষ এন্ট্রি নতুন লেখা দিয়ে বদলাও।
-            voiceSegments[voiceSegments.lastIndex] = p
-            voiceSegmentSaved = p
-            return
-        }
-        // v2.7.54 (P2-6) — লম্বা পার্শিয়াল কখনো ছোট দিয়ে
-        // বদলানো যাবে না: নতুন partial ছোট হলে recognizer
-        // একটা শব্দে আত্মবিশ্বাস হারিয়েছে — শব্দটা বলা হয়েছে,
-        // জমানো লম্বা লেখাটাই রাখো।
-        if (p.length < voiceSegmentSaved.length) {
-            voicePendingPartial = voiceSegmentSaved
-            return
-        }
-        val lcp = commonPrefixLength(p, voiceSegmentSaved)
-        if (lcp >= 20 || lcp >= voiceSegmentSaved.length * 2 / 3) {
-            // একই কথার সংশোধন (revision) — শেষ এন্ট্রি বদলাও।
-            voiceSegments[voiceSegments.lastIndex] = p
-            voiceSegmentSaved = p
-            return
-        }
-        // নতুন টুকরো, আগেরটার সাথে মিল নেই — আগের এন্ট্রি
-        // রেখে নতুন এন্ট্রি যোগ করো।
-        voiceSegments.add(p)
-        voiceSegmentSaved = p
-    }
-
-    /** দুটো লেখার শুরুতে কতগুলো অক্ষর এক (longest-common-prefix)। */
-    private fun commonPrefixLength(a: String, b: String): Int {
-        val n = minOf(a.length, b.length)
-        var i = 0
-        while (i < n && a[i] == b[i]) i++
-        return i
-    }
-
-    /** v2.5.12 — চলমান সেগমেন্টের শেষ partial-টা জমিয়ে নাও:
-     *  `voicePendingPartial` খালি না থাকলে `voiceSegments`-এ
-     *  যোগ করে `null` করে দেয়। v2.5.13 — harvest ইতিমধ্যে
-     *  এই partial জমিয়ে থাকলে (`pending == voiceSegmentSaved`)
-     *  আর যোগ হবে না, নইলে একই কথা দুবার জমা হতো। */
-    private fun flushVoicePartial() {
-        val pending = voicePendingPartial
-        voicePendingPartial = null
-        if (!pending.isNullOrBlank() && pending != voiceSegmentSaved) {
-            voiceSegments.add(pending)
-        }
+    private fun stopLiveWithError(reason: String) {
+        voiceStopping = false
+        isVoiceListening = false
+        setVoiceBeepsMuted(false)
+        updateMicIcon()
+        liveVoice = null
+        voiceLiveTranscript = ""
+        stopMicAnimation()
+        // Live-এর ভেতরের কারণ (সেশন/কানেকশন) ব্যবহারকারীকে নয় —
+        // শুধু মাইকের সমস্যাটাই সরাসরি বলা হয়।
+        if (reason == "Microphone not found — check the mic") toast(reason)
+        else toast("Voice typing failed — try again")
     }
 
     /** v2.5.11 — থামার সময় জমানো লেখা একসাথে ঠিক করে বসানো:
@@ -7682,10 +7110,6 @@ class NexaKeyboardService : InputMethodService() {
         // below may run either. The async refine paths already
         // check this session.
         val commitSessionAtEntry = voiceCommitSession
-        flushVoicePartial()
-        // v2.5.13 — জমানো লেখা বসানোর পর এই সেশনের জমানো-
-        // অবস্থা রিসেট, যাতে পরের সেশন নতুন এন্ট্রি দিয়ে শুরু করে।
-        voiceSegmentSaved = ""
         if (voiceSegments.isEmpty()) {
             // v2.7.8 (৮) — কিছু শোনা যায়নি: কিছুই বসবে না;
             // টুলবারে সংক্ষিপ্ত সময় "কোন ভয়েস ইনপুট পাওয়া
@@ -7701,7 +7125,6 @@ class NexaKeyboardService : InputMethodService() {
         val harvestedVoiceText = voiceSegments.joinToString(" ")
         if (harvestedVoiceText.count { !it.isWhitespace() } < 2) {
             voiceSegments.clear()
-            voiceSegmentSaved = ""
             showVoiceNoInput()
             return
         }

@@ -194,6 +194,68 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
         generateDetailed(prompt, apiKey, callback)
     }
 
+    /** v2.7.57 — ফাইল ফলব্যাক (Gemini Live ব্যর্থ হলে): জমানো অডিও
+     *  (WAV, base64) REST generateContent-এ পাঠিয়ে শোনানো হয় —
+     *  শুধু ট্রান্সক্রিপশন (মোডের রিফাইন এর পরের ধাপে, আগের
+     *  মতোই commitVoiceBuffer-এ হয়)। 429-এ failover আগের মতোই। */
+    fun transcribeAudioWavDetailed(wavBase64: String, apiKey: String, callback: (GeminiResult) -> Unit) {
+        Thread {
+            val result = postAudioWithFailover(wavBase64, apiKey)
+            mainHandler.post { callback(result) }
+        }.start()
+    }
+
+    private fun postAudioWithFailover(wavBase64: String, apiKey: String): GeminiResult {
+        val first = tryPostAudio(wavBase64, apiKey)
+        if (first !is GeminiResult.Fail || !first.reason.startsWith("Quota exceeded")) return first
+        val provider = keyFailoverProvider ?: return first
+        val keys = try { provider() } catch (e: Exception) { return first }
+        for (key in keys) {
+            if (key == apiKey || key.isBlank()) continue
+            val r = tryPostAudio(wavBase64, key)
+            if (r is GeminiResult.Ok) {
+                onKeySwitched?.invoke(key)
+                return r
+            }
+            if (r !is GeminiResult.Fail || !r.reason.startsWith("Quota exceeded")) return r
+        }
+        return GeminiResult.Fail("Quota exceeded on all keys")
+    }
+
+    private fun tryPostAudio(wavBase64: String, apiKey: String): GeminiResult {
+        return try {
+            postAudio(wavBase64, apiKey)
+        } catch (e: java.net.UnknownHostException) {
+            GeminiResult.Fail("No internet — check connection")
+        } catch (e: java.net.SocketTimeoutException) {
+            GeminiResult.Fail("No internet — connection timed out")
+        } catch (e: java.io.IOException) {
+            GeminiResult.Fail("No internet — ${e.message ?: "network error"}")
+        } catch (e: Exception) {
+            GeminiResult.Fail("Gemini error: ${e.message ?: "unknown error"}")
+        }
+    }
+
+    private fun postAudio(wavBase64: String, apiKey: String): GeminiResult {
+        val body = JSONObject()
+            .put("contents", org.json.JSONArray().put(
+                JSONObject().put("parts", org.json.JSONArray()
+                    .put(JSONObject().put("inlineData", JSONObject()
+                        .put("mimeType", "audio/wav")
+                        .put("data", wavBase64)))
+                    .put(JSONObject().put("text",
+                        "Transcribe this audio exactly as spoken, word for word, " +
+                        "in the language spoken. Bengali words in Bengali script, " +
+                        "English words in English script. Never translate. " +
+                        "Output only the transcript."))
+                )
+            ))
+            .put("generationConfig", JSONObject().put("temperature", 0.3))
+            .toString()
+        // অডিও আপলোড + ট্রান্সক্রিপশনে সময় লাগে — লম্বা read timeout।
+        return postBody(body, apiKey, 30000, 120000)
+    }
+
     fun generate(prompt: String, apiKey: String, callback: (String?) -> Unit, failover: Boolean = true) {
         generateDetailed(prompt, apiKey, { result ->
             callback(if (result is GeminiResult.Ok) result.text else null)

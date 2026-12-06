@@ -1,4 +1,4 @@
-# NexaKeyboard — সংস্করণ v2.7.56
+# NexaKeyboard — সংস্করণ v2.7.57
 
 
 বাংলা + ইংরেজি অ্যান্ড্রয়েড কীবোর্ড, Kotlin-এ লেখা।
@@ -6,6 +6,8 @@
 
 NexaKeyboard v2.7.1 — Bangla + English Android keyboard in Kotlin,
 built for Murad. Flat Gboard layout, direct Bengali keys, no glide typing.
+
+## v2.7.57 — Gemini Live ভয়েস (SpeechRecognizer-এর বদলে): মাইক থেকে সরাসরি অডিও ধরে (AudioRecord, 16kHz PCM) Gemini Live-এ WebSocket স্ট্রিম করা হয় (BidiGenerateContent, হাতে লেখা RFC 6455 ক্লায়েন্ট — OkHttp নেই); Gemini-ই শুনে লাইভ ট্রান্সক্রিপ্ট দেয়। সেগমেন্ট নেই — একটানা স্ট্রিম, তাই লম্বা ডিক্টেশনে সেগমেন্ট-সীমানায় শব্দ হারানোর সুযোগ নেই (v2.7.56-এ লম্বা ডিক্টেশনের ~৯০% হারিয়েছিল)। লাইভ ট্রান্সক্রিপ্ট "সেরাটা রাখা" (লম্বা কখনো ছোট দিয়ে বদলায় না); activityEnd-এর পর শব্দ না এলে মডেলের কাছে সরাসরি ট্রান্সক্রিপশন চাওয়া হয়; temperature 0.3; automaticActivityDetection বন্ধ (ম্যানুয়াল activityStart/End); কী ফেইলওভার Live-এ 401/403/429-এ (REST-এ শুধু 429); Live ব্যর্থ হলে জমানো অডিও WAV হিসেবে REST-এ আবার শোনানো হয় (ফাইল ফলব্যাক)। তিন মোড (Original/Refine/Professional), প্রম্পট, ভয়েস UI (Back=Cancel, লক-ক্যানসেল), voice-diag.log, কী স্টোরেজ — সব অপরিবর্তিত। SpeechRecognizer পথ পুরো তোলা হলো (VoiceListener.java-সহ); Live-এর জন্য Gemini কী লাগবেই (শোনাটাই Gemini)।
 
 ## v2.7.56 — ওয়াচডগ ফিক্স (v2.7.55-ও ভয়েস ঠিক করতে পারেনি বলে আসল কারণ ধরা পড়ল): `onReadyForSpeech` আর `onBeginningOfSpeech` `markVoiceSegmentAlive()` ডাকত না — recognizer প্রস্তুত হলেও ওয়াচডগ বাতিল হতো না, ১৫০০ms-এ প্রথম partial না এলে ওয়াচডগ recognizer ধ্বংস করে আবার চেষ্টা করত, ৫ বারেও না হলে "Couldn't start voice typing" বলে থামত। এখন প্রস্তুত হলেই ওয়াচডগ বাতিল হয়। P1-1 রিভার্ট (প্রতি সেগমেন্টে নতুন recognizer), P2/P3/P4/P5, temperature 0.3, Refine সম্পূর্ণতা, ক্লিপবোর্ড হেডার — সব অপরিবর্তিত।
 ## v2.7.55 — ২টা কাজ: (ক) ভয়েস রিগ্রেশন ফিক্স — v2.7.54-এর P1-1 (একটাই recognizer পুনর্ব্যবহার) রিভার্ট: প্রতি সেগমেন্টে নতুন recognizer (v2.7.53-এর মতো, destroy+recreate) — পুনর্ব্যবহৃত recognizer শুরু হয়েছে দেখালেও আসলে শুনত না বলে লম্বা ডিক্টেশনেও "কোনো ভয়েস ইনপুট পাওয়া যায়নি" আসত; সেগমেন্ট-স্টার্ট ওয়াচডগ (~১৫০০ms) + ERROR_CLIENT রিস্টার্ট রাখা হলো; P2/P3/P4/P5 অপরিবর্তিত (harvest LCP ≥২০, সেরা হাইপোথিসিস, স্টপ-টাইমআউট ৪০০০ms + draining, কনটেন্ট গেট, Refine প্রম্পট + শব্দ-গণনা গার্ড, voice-diag.log)। (খ) Smart Voice Writer-এর গভীর বিশ্লেষণ থেকে নীতি: Gemini temperature 0.3 (নির্ধারিত আউটপুট, মনগড়া কমে) + Refine প্রম্পটে সম্পূর্ণতার নিয়ম (সব শব্দ লিখতে হবে, সারাংশ নয়, কোনো বাক্য বাদ নয়)। Clipboard হেডার (ডিলিট/এডিট/টগল ~১৬dp) অপরিবর্তিত
