@@ -1,0 +1,247 @@
+package com.murad.nexakeyboard
+
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * v2.7.58 — ফাইল-ভিত্তিক ভয়েস রেকর্ডার (Gemini Live-এর বদলে)।
+ *
+ * মাইক থেকে সরাসরি অডিও ধরে PCM ফাইলে লেখে (AudioRecord, 16kHz
+ * mono) — কোনো স্ট্রিমিং নেই, কোনো লাইভ ট্রান্সক্রিপ্ট নেই।
+ * মাইক বন্ধ হলে সার্ভিস এই ফাইলটাই Gemini REST-এ পাঠিয়ে
+ * (GeminiClient.transcribeAudioWavDetailed) লেখা নেয়। বলার
+ * সময় লেখা দেখার দরকার নেই (মুরাদ, ৭ ডিসেম্বর ০১:১০)।
+ *
+ * ক্যাপচার লুপ v2.7.57-এর GeminiLiveVoice.captureLoop থেকে
+ * নেওয়া (একই স্যাম্পল রেট/বাফার/সোর্স) — WebSocket/Live
+ * অংশ বাদ দেওয়া হয়েছে। LiveWav-ও ওই ফাইল থেকেই আনা।
+ */
+
+// ---------------------------------------------------------------------------
+// LiveWav — PCM -> WAV (44 বাইট হেডার + কাঁচা PCM)।
+// ---------------------------------------------------------------------------
+object LiveWav {
+    fun pcmToWav(pcm: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(44 + pcm.size)
+        fun writeStr(s: String) = out.write(s.toByteArray(Charsets.US_ASCII))
+        fun writeInt(v: Int) {
+            out.write(v and 0xFF); out.write(v shr 8 and 0xFF)
+            out.write(v shr 16 and 0xFF); out.write(v shr 24 and 0xFF)
+        }
+        fun writeShort(v: Int) { out.write(v and 0xFF); out.write(v shr 8 and 0xFF) }
+        writeStr("RIFF"); writeInt(36 + pcm.size); writeStr("WAVE")
+        writeStr("fmt "); writeInt(16); writeShort(1); writeShort(1)
+        writeInt(16000); writeInt(32000); writeShort(2); writeShort(16)
+        writeStr("data"); writeInt(pcm.size)
+        out.write(pcm)
+        return out.toByteArray()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// FileVoiceToggle — মাইক টগলের অবস্থা (pure, টেস্টযোগ্য)।
+// সার্ভিসের আসল টগল (toggleVoiceTyping + voiceFileProcessing)
+// এই নিয়মেই চলে — এখানে নিয়মটা এক জায়গায় লেখা, যাতে
+// টেস্টে যাচাই করা যায়: ২য় চাপ = প্রসেসিং (ক্যানসেল নয়),
+// প্রসেসিং চলছে — চাপ উপেক্ষা; ক্যানসেল/শেষ হলে IDLE।
+// ---------------------------------------------------------------------------
+enum class FileVoiceUiState { IDLE, RECORDING, PROCESSING }
+
+class FileVoiceToggle {
+    var state: FileVoiceUiState = FileVoiceUiState.IDLE
+        private set
+
+    /** মাইক চাপের ফল — কোন অবস্থায় যেতে হবে। */
+    fun onMicPress(): FileVoiceUiState {
+        state = when (state) {
+            FileVoiceUiState.IDLE -> FileVoiceUiState.RECORDING
+            FileVoiceUiState.RECORDING -> FileVoiceUiState.PROCESSING
+            FileVoiceUiState.PROCESSING -> FileVoiceUiState.PROCESSING
+        }
+        return state
+    }
+
+    /** ক্যানসেল (Back / ☰→✕ / লক) — সব অবস্থা থেকে IDLE। */
+    fun onCancel() {
+        state = FileVoiceUiState.IDLE
+    }
+
+    /** কমিট / নো-ইনপুট / ব্যর্থতা — শেষে IDLE। */
+    fun onDone() {
+        state = FileVoiceUiState.IDLE
+    }
+}
+
+// ---------------------------------------------------------------------------
+// VoiceFileRecorder — AudioRecord থেকে PCM ফাইলে রেকর্ড।
+// ---------------------------------------------------------------------------
+class VoiceFileRecorder(
+    private val filesDir: File,
+    private val diag: (String) -> Unit
+) {
+    companion object {
+        const val SAMPLE_RATE = 16000
+        const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
+        const val MIN_RECORD_BYTES = 16000 // 0.5 সেকেন্ডের অডিও
+    }
+
+    /** এই সেশনের রেকর্ডিং ফাইল (সেশন শুরুতেই নতুন হয়)। */
+    val audioFile: File get() = File(filesDir, "voice-record.pcm")
+
+    @Volatile private var running = false
+    @Volatile private var stopping = false
+    @Volatile private var captureFailed = false
+    private var captureThread: Thread? = null
+    // @Volatile — ক্যাপচার থ্রেড সেট করে, start() পড়ে (তৈরি
+    // হয়েছে কিনা দেখতে); ভিজিবিলিটি না থাকলে start() ১
+    // সেকেন্ড অযথা অপেক্ষা করত।
+    @Volatile private var recorder: AudioRecord? = null
+    private var pcmOut: FileOutputStream? = null
+    private var pcmBytes = 0L
+
+    /** রেকর্ড শুরু — মাইক না পেলে false (সার্ভিস তখন
+     *  "Microphone not found" দেখাবে)। */
+    fun start(): Boolean {
+        if (running) return true
+        running = true
+        stopping = false
+        captureFailed = false
+        pcmBytes = 0
+        try { audioFile.delete() } catch (e: Exception) { }
+        pcmOut = try { FileOutputStream(audioFile) } catch (e: Exception) { null }
+        captureThread = Thread({ captureLoop() }, "file-voice-capture").also { it.start() }
+        // ক্যাপচার থ্রেড AudioRecord বানাতে না পারলে
+        // captureFailed সত্যি হয় — একটু অপেক্ষা করে দেখো।
+        var waited = 0
+        while (waited < 1000 && !captureFailed && recorder == null) {
+            try { Thread.sleep(50) } catch (e: InterruptedException) { break }
+            waited += 50
+        }
+        if (captureFailed) {
+            running = false
+            return false
+        }
+        diag("FILE record start")
+        return true
+    }
+
+    /** রেকর্ড থামাও — ক্যাপচার থ্রেড শেষ হওয়া পর্যন্ত অপেক্ষা
+     *  (সর্বোচ্চ ~৩ সেকেন্ড), ফাইল বন্ধ করে মোট বাইট ফেরত দাও। */
+    fun stop(): Long {
+        if (!running) return pcmBytes
+        stopping = true
+        try { captureThread?.join(3000) } catch (e: Exception) { }
+        captureThread = null
+        try { pcmOut?.flush(); pcmOut?.close() } catch (e: Exception) { }
+        pcmOut = null
+        try { recorder?.stop(); recorder?.release() } catch (e: Exception) { }
+        recorder = null
+        running = false
+        return pcmBytes
+    }
+
+    /** ক্যান্সেল: সাথে সাথে সব থামাও, ফাইল মুছে ফেলো। */
+    fun cancel() {
+        stopping = true
+        running = false
+        try { captureThread?.interrupt() } catch (e: Exception) { }
+        try { captureThread?.join(500) } catch (e: Exception) { }
+        captureThread = null
+        try { pcmOut?.close() } catch (e: Exception) { }
+        pcmOut = null
+        try { recorder?.stop(); recorder?.release() } catch (e: Exception) { }
+        recorder = null
+        try { audioFile.delete() } catch (e: Exception) { }
+        diag("FILE record cancel")
+    }
+
+    /** ফাইলে যথেষ্ট অডিও আছে কিনা (খালি/অতি ছোট রেকর্ডিং
+     *  "কোনো ভয়েস পাওয়া যায়নি" হবে)। */
+    fun hasEnough(): Boolean {
+        return try {
+            audioFile.exists() && audioFile.length() >= MIN_RECORD_BYTES
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** ফাইলের PCM বাইট পড়ো (WAV বানানোর জন্য)। */
+    fun readPcm(): ByteArray? {
+        return try { audioFile.readBytes() } catch (e: Exception) { null }
+    }
+
+    // ------------------------------------------------------------------
+    // ক্যাপচার থ্রেড — AudioRecord থেকে PCM পড়ে ফাইলে লেখা।
+    // (v2.7.57 GeminiLiveVoice.captureLoop-এর মতোই, কিউ ছাড়া —
+    // Live-এ পাঠানোর কিছু নেই, ফাইলই সব।)
+    // ------------------------------------------------------------------
+    private fun captureLoop() {
+        val minBuf = try {
+            AudioRecord.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+        } catch (e: Exception) {
+            -1
+        }
+        if (minBuf <= 0) {
+            diag("FILE capture: bad min buffer $minBuf")
+            captureFailed = true
+            return
+        }
+        val bufSize = maxOf(minBuf, CHUNK_BYTES * 8)
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize
+            )
+        } catch (e: Exception) {
+            diag("FILE capture create fail: ${e.message}")
+            captureFailed = true
+            return
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            diag("FILE capture not initialized")
+            try { rec.release() } catch (e: Exception) { }
+            captureFailed = true
+            return
+        }
+        recorder = rec
+        try {
+            rec.startRecording()
+        } catch (e: Exception) {
+            diag("FILE capture start fail: ${e.message}")
+            try { rec.release() } catch (ignored: Exception) { }
+            recorder = null
+            captureFailed = true
+            return
+        }
+        val chunk = ByteArray(CHUNK_BYTES)
+        try {
+            while (running && !stopping) {
+                val n = try { rec.read(chunk, 0, CHUNK_BYTES) } catch (e: Exception) { -1 }
+                if (n < 0) {
+                    diag("FILE capture read error $n")
+                    captureFailed = true
+                    break
+                }
+                if (n == 0) continue
+                val bytes = chunk.copyOf(n)
+                try {
+                    pcmOut?.write(bytes)
+                    pcmOut?.flush()
+                    pcmBytes += n
+                } catch (e: Exception) {
+                }
+            }
+        } catch (e: Exception) {
+            diag("FILE capture loop fail: ${e.message}")
+            captureFailed = true
+        } finally {
+            try { pcmOut?.flush() } catch (e: Exception) { }
+        }
+    }
+}

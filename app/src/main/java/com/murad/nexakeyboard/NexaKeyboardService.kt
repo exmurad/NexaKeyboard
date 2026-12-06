@@ -474,27 +474,30 @@ class NexaKeyboardService : InputMethodService() {
      *  (micAnimState দেখো, v2.7.35 (6))। */
     private val undoStack = ArrayDeque<String>()
     private val redoStack = ArrayDeque<String>()
-    // v2.7.57 — Live ভয়েস: মাইক টগল; শোনা = Gemini Live একটানা
-    // স্ট্রিম (সেগমেন্ট নেই)। isVoiceListening সত্যি থাকলে Live
-    // সেশন চলছে।
+    // v2.7.58 — ফাইল-ভিত্তিক ভয়েস: মাইক টগল; শোনা = পুরো
+    // ভয়েস ফাইলে রেকর্ড করে Gemini REST-এ পাঠানো (Live
+    // স্ট্রিম নেই)। isVoiceListening সত্যি থাকলে রেকর্ড
+    // চলছে বা প্রসেসিং চলছে।
     private var isVoiceListening = false
-    // v2.7.57 — Live ট্রান্সক্রিপ্টের কমিট বাফার: থামলে Live-এর
-    // কাঁচা লেখা (একটাই এন্ট্রি) এখানে বসে, তারপর commitVoiceBuffer
-    // আগের মতোই মোডের প্রম্পটে refine করে ফিল্ডে বসায়।
+    // v2.7.58 — ফাইল ট্রান্সক্রিপশনের কমিট বাফার: ফাইলের
+    // কাঁচা লেখা (একটাই এন্ট্রি) এখানে বসে, তারপর
+    // commitVoiceBuffer আগের মতোই মোডের প্রম্পটে refine
+    // করে ফিল্ডে বসায়।
     private val voiceSegments = mutableListOf<String>()
-    // v2.7.57 — Gemini Live ভয়েস সেশন (GeminiLiveVoice দেখো)।
-    private var liveVoice: GeminiLiveVoice? = null
-    // Live-এর সেরা ট্রান্সক্রিপ্ট (এখন পর্যন্ত) — থামলে এটাই কমিট হয়।
-    private var voiceLiveTranscript: String = ""
-    // v2.7.57 — Live থামার সেফটি-টাইমআউট: ১৫ সেকেন্ডে চূড়ান্ত
-    // লেখা না এলে জমানো সেরা লেখাটাই কমিট হবে (আটকে থাকবে না)।
-    private val voiceLiveHandler = Handler(Looper.getMainLooper())
-    private var voiceLiveStopTimeoutRunnable: Runnable? = null
-    // v2.7.57 — চূড়ান্ত লেখা একবারই কমিট হবে (সেফটি-টাইমআউট /
-    // ফাইল ফলব্যাক — দুই পথে ডাবল কমিট ঠেকাতে)।
-    private var voiceLiveFinalDelivered = false
-    // v2.7.57 — ফাইল ফলব্যাক চলছে কিনা (চললে সেফটি-টাইমআউট থামবে না)।
-    private var voiceLiveFallbackRunning = false
+    // v2.7.58 — ফাইল-ভিত্তিক ভয়েস রেকর্ডার
+    // (VoiceFileRecorder দেখো)।
+    private var voiceFileRecorder: VoiceFileRecorder? = null
+    // v2.7.58 — ফাইল প্রসেসিং চলছে (২য় মাইক চাপের পর থেকে
+    // কমিট/নো-ইনপুট পর্যন্ত): এই সময় স্ট্রিপ VOICE-এ
+    // থাকে ("লেখা হচ্ছে"), মাইক চাপ উপেক্ষা হয়, ☰→✕
+    // ক্যানসেল করে। v2.7.57-এর টগল বাগ (২য় চাপে
+    // টুলবার ফেরা) এই ফ্ল্যাগেই ঠেকে — প্রসেসিং অবস্থা
+    // এখন সার্ভিসের নিজের, Live-এর async কলব্যাকের
+    // উপর নির্ভর করে না।
+    private var voiceFileProcessing = false
+    // v2.7.58 — main-থ্রেড হ্যান্ডলার (রেকর্ড-স্টপের পরের
+    // UI আপডেট পোস্ট করতে)।
+    private val voiceFileHandler = Handler(Looper.getMainLooper())
     private var micButtonView: ImageButton? = null
     // v2.7.3 — মাইক বাটনের অ্যানিমেশন (স্ট্যাটাস লেখার বদলে):
     // micAnimState 0 = বন্ধ, 1 = শুনছে (ধীর পালস), 2 = লিখছে
@@ -518,10 +521,11 @@ class NexaKeyboardService : InputMethodService() {
     private var aiBusyAnimator: ObjectAnimator? = null
     private var aiBusyKey: SpecialKey? = null
     private val toolbarButtonViews = mutableMapOf<String, View>()
-    // v2.7.57 — graceful stop (Live): মাইক চাপলে activityEnd
-    // পাঠিয়ে চূড়ান্ত ট্রান্সক্রিপ্টের জন্য অপেক্ষা করা হয়;
-    // voiceStopping সত্যি থাকলে onFinal থামা শেষ করে। ১৫
-    // সেকেন্ডে কিছু না এলে সেফটি-টাইমআউটে জমানো লেখাই কমিট হয়।
+    // v2.7.58 — ফাইল ভয়েস: ২য় মাইক চাপে voiceStopping সত্যি
+    // হয় (রেকর্ড থামছে + প্রসেসিং চলছে); ট্রান্সক্রিপশন
+    // এলে বা ব্যর্থ হলে মিথ্যা হয়। ২য় চাপের পর আবার মাইক
+    // চাপলে (প্রসেসিং চলছে) কিছু হয় না — এই গার্ডই
+    // সেটা ঠেকায়।
     private var voiceStopping = false
     // v2.7.10 (7) — "History cleared / Undo" বার ৫ সেকেন্ডে নিজে
     // নিজে যাওয়ার টাইমার (আগে dismiss ছিল না বলে বার থেকে যেত)।
@@ -1346,7 +1350,7 @@ class NexaKeyboardService : InputMethodService() {
                 // প্যানেল খোলা থাকে, তাই মেনু ✕ দেখায়।
                 if (toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) R.drawable.ic_close else R.drawable.ic_menu_hamburger, 4
             ) {
-                if (isVoiceListening || micAnimState != 0) cancelVoiceTyping()
+                if (isVoiceListening || micAnimState != 0 || voiceFileProcessing) cancelVoiceTyping()
                 else if (modePanelOpen) closeModePanel()
                 // v2.7.48 (2a) — ✕ চাপলে Clipboard/Dictionary
                 // প্যানেল বন্ধ হয়ে অক্ষরের কীবোর্ডে ফেরে।
@@ -6642,15 +6646,20 @@ class NexaKeyboardService : InputMethodService() {
 
     /**
      * v2.5.7 — একটানা ভয়েস টাইপিং (টগল মাইক): মাইক বাটনে একবার
-     * চাপলে শোনা শুরু, আবার চাপলে তবেই থামে। v2.7.57 — Live
-     * একটানা স্ট্রিম (সেগমেন্ট নেই), তাই ব্যবহারকারী থামানো
-     * পর্যন্ত চলতেই থাকে। শোনার পুরো সেশন জুড়ে বিপ মিউট থাকে;
+     * চাপলে রেকর্ড শুরু, আবার চাপলে রেকর্ড থামে + ফাইল
+     * প্রসেসিং ("লেখা হচ্ছে") শুরু। v2.7.58 — ফাইল-ভিত্তিক:
+     * ২য় চাপ অবশ্যই প্রসেসিং-এ যাবে, ক্যানসেল/টুলবারে নয়
+     * (v2.7.57-এর টগল বাগ); প্রসেসিং চলাকালীন মাইক চাপ
+     * উপেক্ষা হয়। শোনার পুরো সেশন জুড়ে বিপ মিউট থাকে;
      * শুধু চূড়ান্তভাবে থামলেই মিউট খোলে।
      */
     private fun toggleVoiceTyping() {
         // v2.7.7 (৯) — মাইক চাপলে (শোনা শুরু/থামা — দুই
         // চাপেই) ছোট একটা ভাইব্রেশন।
         vibrateMic()
+        // v2.7.58 — প্রসেসিং চলছে (২য় চাপের পর): আর চাপলে
+        // কিছু নয় — ২য় চাপই প্রসেসিং শুরু করেছে।
+        if (voiceFileProcessing) return
         if (isVoiceListening) stopVoiceTyping() else startVoiceTyping()
     }
 
@@ -6670,12 +6679,12 @@ class NexaKeyboardService : InputMethodService() {
         }
     }
 
-    /** v2.7.57 — ভয়েস টাইপিং থামানো: Gemini Live পথ
-     *  (stopLiveVoiceTyping) — activityEnd পাঠিয়ে চূড়ান্ত
-     *  ট্রান্সক্রিপ্টের জন্য অপেক্ষা করা হয়, তারপর আগের মতোই
+    /** v2.7.58 — ভয়েস টাইপিং থামানো: ফাইল-ভিত্তিক পথ
+     *  (stopFileVoiceTyping) — রেকর্ড থামিয়ে পুরো ফাইল
+     *  Gemini-কে পাঠানো হয়, তারপর আগের মতোই
      *  commitVoiceBuffer-এ refine হয়ে বসে। */
     private fun stopVoiceTyping() {
-        stopLiveVoiceTyping()
+        stopFileVoiceTyping()
     }
 
     /** v2.7.54 (P5) — ভয়েস ডায়াগনস্টিক লগ (লোকাল ফাইল, UI নয়):
@@ -6724,12 +6733,11 @@ class NexaKeyboardService : InputMethodService() {
      *  মাইক বাটন চাপা = থামা + লেখা বসা (আগের মতোই) —
      *  ক্যান্সেল = মাইক চেপে ধরা (লং-প্রেস, v2.7.6)। */
     private fun cancelVoiceTyping() {
-        // v2.7.57 — ক্যান্সেল: চলতি Live stop থাকলে সেটা বাতিল
-        // (timeout আর ফায়ার করবে না) — ক্যান্সেল মানেই সাথে সাথে
-        // থামা, কমিট ছাড়াই (আগের মতোই)।
+        // v2.7.58 — ক্যান্সেল: চলতি রেকর্ড/প্রসেসিং থাকলে
+        // সেটা বাতিল — ক্যান্সেল মানেই সাথে সাথে থামা,
+        // কমিট ছাড়াই (আগের মতোই)।
         voiceStopping = false
-        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
-        voiceLiveStopTimeoutRunnable = null
+        voiceFileProcessing = false
         // v2.7.8 (৮) — ক্যান্সেল করলে "কোন ভয়েস ইনপুট
         // পাওয়া যায়নি" লেখাটাও সাথে সাথে সরে যাবে।
         clearVoiceNoInput()
@@ -6740,10 +6748,9 @@ class NexaKeyboardService : InputMethodService() {
         voiceCommitSession++
         // জমানো কথা মুছে ফেলো — কিছুই বসবে না।
         voiceSegments.clear()
-        voiceLiveTranscript = ""
         // রেকর্ডিং/শোনা থামাও — কমিট ছাড়াই।
-        liveVoice?.cancel()
-        liveVoice = null
+        voiceFileRecorder?.cancel()
+        voiceFileRecorder = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -6875,9 +6882,10 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /**
-     * v2.7.57 — ভয়েস টাইপিং শুরু (ডিসপ্যাচার): Gemini Live — মাইক
-     * থেকে সরাসরি অডিও ধরে Live-এ স্ট্রিম করা হয় (SpeechRecognizer
-     * আর ব্যবহার হয় না)। শোনা = Live, গোছানো = শুধু Gemini
+     * v2.7.58 — ভয়েস টাইপিং শুরু (ডিসপ্যাচার): ফাইল-ভিত্তিক —
+     * মাইক থেকে সরাসরি অডিও ফাইলে রেকর্ড করা হয় (Live
+     * স্ট্রিম নেই, SpeechRecognizer নেই)। শোনা = ফাইল
+     * ট্রান্সক্রিপশন (Gemini REST), গোছানো = শুধু Gemini
      * (তিন মোডের প্রম্পট আগের মতোই)।
      */
     private fun startVoiceTyping() {
@@ -6900,26 +6908,23 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.9 (৬) — মাইক চাপা হয়েছে: এই সেশন নীরবে
         // শেষ হলে "কোন ভয়েস ইনপুট পাওয়া যায়নি" দেখানো যাবে।
         voiceNoInputAllowed = true
-        startLiveVoiceTyping()
+        startFileVoiceTyping()
     }
 
-    /** v2.7.57 — Gemini Live ভয়েস সেশন শুরু: মাইক থেকে সরাসরি
-     *  অডিও ধরে Live-এ স্ট্রিম (একটানা, সেগমেন্ট নেই)। কী না
-     *  থাকলে Live শুনতেই পারবে না (শোনাটাই Gemini) — তাই কী
-     *  ছাড়া ভয়েস চলবে না (আগের recognizer পথে কী ছাড়াও
-     *  লোকাল যতিচিহ্নে বসত — Live-এ সেই পথ নেই, এটা জানা
-     *  থাকুক)। */
-    private fun startLiveVoiceTyping() {
+    /** v2.7.58 — ফাইল-ভিত্তিক ভয়েস রেকর্ড শুরু: মাইক থেকে
+     *  সরাসরি অডিও ফাইলে জমে (VoiceFileRecorder); কোনো
+     *  Live স্ট্রিমিং নয়, কোনো লাইভ ট্রান্সক্রিপ্ট নয় —
+     *  বলার সময় লেখা দেখার দরকার নেই (মুরাদ, ৭ ডিসেম্বর
+     *  ০১:১০)। কী না থাকলে রেকর্ড শুরুই হবে না (শোনাটাই
+     *  Gemini — v2.7.57-এর আচরণ বদল বহাল)। */
+    private fun startFileVoiceTyping() {
         voiceStopping = false
-        voiceLiveFinalDelivered = false
-        voiceLiveFallbackRunning = false
-        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
-        voiceLiveStopTimeoutRunnable = null
+        voiceFileProcessing = false
         clearVoiceNoInput()
         voiceNoInputAllowed = true
-        voiceLiveTranscript = ""
         voiceSegments.clear()
-        // কী (active প্রথম, তারপর বাকি) — Live-এর ফেইলওভারের জন্য।
+        // কী (active প্রথম, তারপর বাকি) — ফাইল
+        // ট্রান্সক্রিপশনের failover-এর জন্য (429-এ)।
         val entries = SettingsStore.apiKeys(this)
         val keys = (entries.filter { it.active } + entries.filter { !it.active })
             .map { it.key }.filter { it.isNotBlank() }
@@ -6927,173 +6932,128 @@ class NexaKeyboardService : InputMethodService() {
             toast("Gemini API key needed — set it in NexaKeyboard settings")
             return
         }
+        val recorder = VoiceFileRecorder(filesDir) { msg -> voiceDiag(msg) }
+        if (!recorder.start()) {
+            toast("Microphone not found — check the mic")
+            return
+        }
+        voiceFileRecorder = recorder
         isVoiceListening = true
         setVoiceBeepsMuted(true)
         startMicAnimationListening()
         updateMicIcon()
-        val languageHint = SettingsStore.voiceLastLanguage(this)
-        val live = GeminiLiveVoice(filesDir, { r -> voiceLiveHandler.post(r) }) { msg -> voiceDiag(msg) }
-        liveVoice = live
-        live.start(keys, languageHint, object : GeminiLiveVoice.Listener {
-            override fun onReady() {
-                voiceDiag("LIVE session ready")
-            }
-            override fun onTranscript(best: String) {
-                voiceLiveTranscript = best
-            }
-            override fun onFinal(text: String) {
-                onLiveFinalTranscript(text)
-            }
-            override fun onError(reason: String, canFallbackToFile: Boolean) {
-                onLiveSessionError(reason, canFallbackToFile)
-            }
-            override fun onKeyWorked(key: String) {
-                // Live-এ চলা কী-টাই active হবে (REST-এর মতোই)।
-                GeminiClient.onKeySwitched?.invoke(key)
-            }
-        })
+        voiceDiag("FILE voice record start")
     }
 
-    /** v2.7.57 — Live ভয়েস থামানো (graceful): activityEnd পাঠিয়ে
-     *  চূড়ান্ত ট্রান্সক্রিপ্টের জন্য অপেক্ষা করা হয় (Live মডিউল
-     *  onFinal ডাকে); ১৫ সেকেন্ডে না এলে সেফটি-টাইমআউটে জমানো
-     *  সেরা লেখাটাই কমিট হবে। */
-    private fun stopLiveVoiceTyping() {
+    /** v2.7.58 — ফাইল ভয়েস থামানো (২য় মাইক চাপ): রেকর্ড
+     *  থামিয়ে পুরো ফাইল Gemini-কে পাঠানো হয়। **প্রথমেই**
+     *  প্রসেসিং অবস্থা দেখানো হয় ("লেখা হচ্ছে") — তারপর
+     *  async কাজ, তাই স্ট্রিপ কখনো টুলবারে ফিরতে পারে না
+     *  (v2.7.57-এর টগল বাগের মূল কারণ ছিল Live-এর async
+     *  এরর-পথ স্ট্রিপ রিসেট করে দেওয়া)। */
+    private fun stopFileVoiceTyping() {
         if (voiceStopping) return
         voiceStopping = true
+        voiceFileProcessing = true
+        // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ "লেখা হচ্ছে"।
         startMicAnimationWriting()
-        val live = liveVoice
-        if (live == null) {
-            // Live সেশন শুরুই হয়নি — কিছুই জমেনি।
+        updateStripState()
+        val recorder = voiceFileRecorder
+        voiceFileRecorder = null
+        if (recorder == null) {
+            // রেকর্ড শুরুই হয়নি — কিছুই জমেনি।
             voiceStopping = false
+            voiceFileProcessing = false
             isVoiceListening = false
             setVoiceBeepsMuted(false)
             updateMicIcon()
             stopMicAnimation()
             return
         }
-        live.stop()
-        // সেফটি-টাইমআউট: onFinal না এলে জমানো লেখাটাই কমিট করো।
-        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
-        val timeout = Runnable {
-            voiceLiveStopTimeoutRunnable = null
-            if (voiceStopping && isVoiceListening && !voiceLiveFallbackRunning && !voiceLiveFinalDelivered) {
-                voiceDiag("LIVE stop timeout — committing best transcript")
-                onLiveFinalTranscript(voiceLiveTranscript)
-            }
-        }
-        voiceLiveStopTimeoutRunnable = timeout
-        voiceLiveHandler.postDelayed(timeout, 15000)
-    }
-
-    /** v2.7.57 — Live-এর চূড়ান্ত লেখা এলো: আগের মতোই
-     *  commitVoiceBuffer-এ মোডের প্রম্পটে refine হয়ে বসবে। */
-    private fun onLiveFinalTranscript(raw: String) {
-        if (voiceLiveFinalDelivered) return
-        voiceLiveFinalDelivered = true
-        voiceLiveStopTimeoutRunnable?.let { voiceLiveHandler.removeCallbacks(it) }
-        voiceLiveStopTimeoutRunnable = null
-        voiceStopping = false
-        isVoiceListening = false
-        setVoiceBeepsMuted(false)
-        updateMicIcon()
-        liveVoice = null
-        // বলা ভাষা মনে রাখো (পরের সেশনের Live হিন্টের জন্য)।
-        if (raw.isNotBlank()) {
-            SettingsStore.setVoiceLastLanguage(this, if (isBanglaSpoken(raw)) "bn-BD" else "en-US")
-        }
-        voiceSegments.clear()
-        if (raw.isNotBlank()) voiceSegments.add(raw.trim())
-        voiceLiveTranscript = raw
-        commitVoiceBuffer()
-    }
-
-    /** v2.7.57 — Live সেশন ব্যর্থ: জমানো অডিও থাকলে REST-এ ফাইল
-     *  হিসেবে আবার শোনানো হয় (ফাইল ফলব্যাক); না থাকলে ভয়েস
-     *  ব্যর্থতার টোস্ট। */
-    private fun onLiveSessionError(reason: String, canFallbackToFile: Boolean) {
-        if (voiceLiveFinalDelivered) return
-        voiceDiag("LIVE session error: $reason fallback=$canFallbackToFile")
-        if (canFallbackToFile) {
-            runLiveFileFallback()
-        } else {
-            stopLiveWithError(reason)
-        }
-    }
-
-    private fun runLiveFileFallback() {
-        val audioFile = liveVoice?.audioFile
-        liveVoice = null
-        if (audioFile == null) {
-            stopLiveWithError("Voice typing failed — try again")
-            return
-        }
-        voiceLiveFallbackRunning = true
-        // লেখার অ্যানিমেশন চালু রাখো (ফলব্যাকেও "লেখা হচ্ছে")।
-        startMicAnimationWriting()
-        val key = SettingsStore.geminiKey(this)
-        if (key.isBlank()) {
-            voiceLiveFallbackRunning = false
-            stopLiveWithError("Gemini API key needed — set it in NexaKeyboard settings")
-            return
-        }
-        // ফাইল পুরোপুরি লেখা শেষ হওয়া পর্যন্ত অপেক্ষা (ক্যাপচার
-        // থ্রেড বন্ধ হচ্ছে) — ফাইলের সাইজ স্থির হলেই পড়ো।
+        // ক্যাপচার থামানো + ফাইল পড়া ব্যাকগ্রাউন্ডে (join
+        // ব্লক করতে পারে); Gemini কল নিজেই main-থ্রেডে
+        // কলব্যাক দেয় (GeminiClient দেখো)। ক্যানসেল হলে
+        // (Back/লক/অ্যাপ বদল) commitSession বাড়ে — তখন
+        // এই উত্তরের লেখা আর বসবে না।
+        val commitSessionAtStop = voiceCommitSession
         Thread {
-            var stableBytes = -1L
-            var stableCount = 0
-            var waited = 0
-            while (waited < 2000) {
-                val len = try { audioFile.length() } catch (e: Exception) { 0L }
-                if (len == stableBytes && len > 0) {
-                    stableCount++
-                    if (stableCount >= 2) break
-                } else {
-                    stableBytes = len
-                    stableCount = 0
+            val bytes = recorder.stop()
+            voiceDiag("FILE record stop bytes=$bytes")
+            if (bytes < VoiceFileRecorder.MIN_RECORD_BYTES) {
+                voiceFileHandler.post {
+                    if (commitSessionAtStop != voiceCommitSession) return@post
+                    onFileFinalTranscript("")
                 }
-                try { Thread.sleep(200) } catch (e: InterruptedException) { break }
-                waited += 200
+                return@Thread
             }
-            val pcm = try { audioFile.readBytes() } catch (e: Exception) { null }
-            if (pcm == null || pcm.size < GeminiLiveVoice.MIN_FALLBACK_BYTES) {
-                voiceLiveHandler.post {
-                    voiceLiveFallbackRunning = false
-                    stopLiveWithError("Voice typing failed — try again")
+            val pcm = recorder.readPcm()
+            if (pcm == null || pcm.size < VoiceFileRecorder.MIN_RECORD_BYTES) {
+                voiceFileHandler.post {
+                    if (commitSessionAtStop != voiceCommitSession) return@post
+                    onFileFinalTranscript("")
                 }
                 return@Thread
             }
             val wavB64 = android.util.Base64.encodeToString(
                 LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
             )
-            voiceDiag("LIVE file fallback: ${pcm.size} bytes PCM -> REST")
+            voiceDiag("FILE transcribe: ${pcm.size} bytes PCM -> REST")
+            val key = SettingsStore.geminiKey(this)
+            if (key.isBlank()) {
+                voiceFileHandler.post {
+                    if (commitSessionAtStop != voiceCommitSession) return@post
+                    stopFileWithError("Gemini API key needed — set it in NexaKeyboard settings")
+                }
+                return@Thread
+            }
             GeminiClient.transcribeAudioWavDetailed(wavB64, key) { result ->
-                voiceLiveFallbackRunning = false
+                if (commitSessionAtStop != voiceCommitSession) return@transcribeAudioWavDetailed
                 when (result) {
                     is GeminiClient.GeminiResult.Ok -> {
-                        voiceDiag("LIVE file fallback ok words=${countWords(result.text)}")
-                        onLiveFinalTranscript(result.text)
+                        voiceDiag("FILE transcribe ok words=${countWords(result.text)}")
+                        onFileFinalTranscript(result.text)
                     }
                     is GeminiClient.GeminiResult.Fail -> {
-                        voiceDiag("LIVE file fallback FAIL (${result.reason})")
-                        stopLiveWithError("Voice typing failed — try again")
+                        voiceDiag("FILE transcribe FAIL (${result.reason})")
+                        stopFileWithError("Voice typing failed — try again")
                     }
                 }
             }
         }.start()
     }
 
-    private fun stopLiveWithError(reason: String) {
+    /** v2.7.58 — ফাইলের ট্রান্সক্রিপশন এলো (খালি হলেও):
+     *  আগের মতোই commitVoiceBuffer-এ মোডের প্রম্পটে
+     *  refine হয়ে বসবে; খালি হলে "কোনো ভয়েস পাওয়া
+     *  যায়নি" দেখাবে। */
+    private fun onFileFinalTranscript(raw: String) {
         voiceStopping = false
+        voiceFileProcessing = false
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
-        liveVoice = null
-        voiceLiveTranscript = ""
+        // বলা ভাষা মনে রাখো (পরের সেশনের জন্য)।
+        if (raw.isNotBlank()) {
+            SettingsStore.setVoiceLastLanguage(this, if (isBanglaSpoken(raw)) "bn-BD" else "en-US")
+        }
+        voiceSegments.clear()
+        if (raw.isNotBlank()) voiceSegments.add(raw.trim())
+        commitVoiceBuffer()
+    }
+
+    /** v2.7.58 — ফাইল ভয়েস ব্যর্থ: ট্রান্সক্রিপশন হয়নি —
+     *  কিছু বসবে না, ব্যর্থতার টোস্ট। */
+    private fun stopFileWithError(reason: String) {
+        voiceStopping = false
+        voiceFileProcessing = false
+        isVoiceListening = false
+        setVoiceBeepsMuted(false)
+        updateMicIcon()
         stopMicAnimation()
-        // Live-এর ভেতরের কারণ (সেশন/কানেকশন) ব্যবহারকারীকে নয় —
-        // শুধু মাইকের সমস্যাটাই সরাসরি বলা হয়।
-        if (reason == "Microphone not found — check the mic") toast(reason)
+        // মাইক/কী-র সমস্যাটা সরাসরি বলা হয়; বাকি সব
+        // (নেটওয়ার্ক/সার্ভার) একই ব্যর্থতার টোস্ট।
+        if (reason == "Microphone not found — check the mic" ||
+            reason.startsWith("Gemini API key needed")) toast(reason)
         else toast("Voice typing failed — try again")
     }
 
@@ -8098,7 +8058,7 @@ class NexaKeyboardService : InputMethodService() {
 
     private fun currentStripState(): StripState {
         if (toolbarPanelOpen || modePanelOpen) return StripState.MENUS
-        if (isVoiceListening || micAnimState != 0) return StripState.VOICE
+        if (isVoiceListening || micAnimState != 0 || voiceFileProcessing) return StripState.VOICE
         // v2.7.8 (৮) — "কোন ভয়েস ইনপুট পাওয়া যায়নি" লেখা
         // দেখানোর সময়ও স্ট্রিপ VOICE অবস্থায় থাকে (স্ট্যাটাস
         // ভিউটা দেখায়), তারপর মেনু ফিরে আসে।
@@ -8185,7 +8145,7 @@ class NexaKeyboardService : InputMethodService() {
         val button = menuButtonView ?: return
         button.setImageResource(
             when {
-                isVoiceListening || micAnimState != 0 -> R.drawable.ic_close
+                isVoiceListening || micAnimState != 0 || voiceFileProcessing -> R.drawable.ic_close
                 // v2.7.49 (1) — Clipboard/Dictionary মোডেও ✕
                 // (একটাই ✕, বামে — মেনু বাটন)।
                 toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY -> R.drawable.ic_close
