@@ -7020,7 +7020,7 @@ class NexaKeyboardService : InputMethodService() {
                 }
                 return@Thread
             }
-            voiceDiag("FILE speech gate: sustained speech -> transcribe")
+            voiceDiag("FILE speech gate: speechRun=${pcmSpeechRun(pcm)} maxRms=${pcmMaxWindowRms(pcm).toInt()} baseline=${pcmBaselineRms(pcm).toInt()} threshold=${pcmSpeechThreshold(pcm).toInt()} -> transcribe")
             val wavB64 = android.util.Base64.encodeToString(
                 LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
             )
@@ -7276,6 +7276,19 @@ class NexaKeyboardService : InputMethodService() {
                 }
                 is GeminiClient.GeminiResult.Fail -> {
                     voiceDiag("GEMINI single FAIL (${result.reason})")
+                    // v2.7.61 (4) — খালি-উত্তর সুরক্ষা: refine খালি
+                    // উত্তর দিলে কাঁচা লেখাটা নীরব অডিওর
+                    // হ্যালুসিনেশন হতে পারে ("তুমি কি কিছু বলতে
+                    // চাও"-ধরনের মনগড়া লেখা) — তাই কাঁচা লেখা
+                    // না বসিয়ে "কোনো ভয়েস পাওয়া যায়নি" দেখাও।
+                    // নেটওয়ার্ক/কোটা-জাতীয় ব্যর্থতায় আগের মতোই
+                    // কাঁচা লেখা বসে (আসল কথা হারানো যাবে না)।
+                    if (result.reason.contains("empty reply") ||
+                        result.reason.contains("empty response")) {
+                        showVoiceNoInput()
+                        updateSuggestions()
+                        return@refineVoiceChunk
+                    }
                     pushUndoSnapshot()
                     target.commitText("${punctuateVoiceBuffer(chunkSegments, isBangla)} ", 1)
                     // v2.7.5 — ব্যর্থতা নীরবে নয়: লম্বা টোস্টে

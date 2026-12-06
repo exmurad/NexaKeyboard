@@ -52,22 +52,38 @@ object LiveWav {
 // তাই গেট পার হয় না। নীরবতা/ফ্যানের শব্দে সব উইন্ডোর RMS
 // থ্রেশহোল্ডের নিচে থাকে; ফিসফিসও উপরে যায়।
 // ---------------------------------------------------------------------------
-/** প্রত্যেক 100ms উইন্ডোর RMS একবার করে action-এ দেওয়া হয়। */
+/** প্রত্যেক 100ms উইন্ডোর শূন্য-গড় RMS একবার করে action-এ দেওয়া হয়।
+ *  v2.7.61 (1) — DC বাদ: প্রথমে উইন্ডোর গড় (DC অফসেট) বের করে
+ *  তারপর গড় থেকে বিচ্যুতির RMS মাপা হয়। মাইকের স্থির অফসেট
+ *  (১২০-র উপরে হলেও) আর RMS-এ ধরা পড়ে না — শুধু আসল
+ *  ওঠানামা (কথা/নয়েজ) মাপা হয়। বিশুদ্ধ DC উইন্ডোর RMS ০। */
 private fun forEachWindowRms(pcm: ByteArray, action: (Double) -> Unit) {
     val windowSamples = 1600 // 100ms @ 16kHz
     val totalSamples = pcm.size / 2
     var start = 0
     while (start < totalSamples) {
         val end = minOf(start + windowSamples, totalSamples)
-        var sumSq = 0.0
+        // Pass 1: গড় (DC)। Pass 2: গড় থেকে বিচ্যুতির বর্গের গড়।
+        var sum = 0.0
         var n = 0
         var i = start
         while (i < end) {
             val lo = pcm[i * 2].toInt() and 0xFF
             val hi = pcm[i * 2 + 1].toInt()
             val sample = (hi shl 8) or lo
-            sumSq += sample.toDouble() * sample
+            sum += sample
             n++
+            i++
+        }
+        val mean = if (n > 0) sum / n else 0.0
+        var sumSq = 0.0
+        i = start
+        while (i < end) {
+            val lo = pcm[i * 2].toInt() and 0xFF
+            val hi = pcm[i * 2 + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val d = sample - mean
+            sumSq += d * d
             i++
         }
         action(if (n > 0) kotlin.math.sqrt(sumSq / n) else 0.0)
@@ -81,13 +97,41 @@ fun pcmMaxWindowRms(pcm: ByteArray): Double {
     return maxRms
 }
 
+/** ফাইলের বেসলাইন — সবচেয়ে শান্ত 100ms উইন্ডোর শূন্য-গড় RMS।
+ *  নীরব রেকর্ডিংয়ে এটাই ফোনের নয়েজ ফ্লোর (AGC-তে ওঠা বা
+ *  রুমের শব্দ); কথাসহ ফাইলে এটা বিরতির নীরবতা (~০)। */
+fun pcmBaselineRms(pcm: ByteArray): Double {
+    var baseline = Double.MAX_VALUE
+    var any = false
+    forEachWindowRms(pcm) { rms ->
+        any = true
+        if (rms < baseline) baseline = rms
+    }
+    return if (any) baseline else 0.0
+}
+
+/** অভিযোজিত থ্রেশহোল্ড (v2.7.61 (2)) — বেসলাইন ১৫০-র নিচে হলে
+ *  স্থির ১২০: শান্ত ঘরে ফিসফিসও (RMS ~২১২) পাস করে, আর
+ *  v2.7.60-এর RMS ১২৩-এর টেস্টও ভাঙে না। বেসলাইন ১৫০+
+ *  হলে (AGC-তে ওঠা নয়েজ ফ্লোর — পুরো ফাইলটাই জোরালো)
+ *  থ্রেশহোল্ড ২০০: নয়েজ আর গেট পার হয় না, আসল কথা
+ *  (ফিসফিস ~২১২, কথা ~১৪০০) পাস করে। */
+fun pcmSpeechThreshold(pcm: ByteArray): Double {
+    val baseline = pcmBaselineRms(pcm)
+    return if (baseline < VoiceFileRecorder.SPEECH_NOISE_FLOOR_RMS)
+        VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS.toDouble()
+    else
+        VoiceFileRecorder.SPEECH_RAISED_THRESHOLD
+}
+
 /** সবচেয়ে লম্বা টানা "কথা" রান — পরপর কয়টা 100ms উইন্ডো
- *  থ্রেশহোল্ডের উপরে আছে। ৫০ms-এর বাজ/টোকা সর্বোচ্চ ২। */
+ *  অভিযোজিত থ্রেশহোল্ডের উপরে আছে। ৫০ms-এর বাজ/টোকা সর্বোচ্চ ২। */
 fun pcmSpeechRun(pcm: ByteArray): Int {
+    val threshold = pcmSpeechThreshold(pcm)
     var best = 0
     var run = 0
     forEachWindowRms(pcm) { rms ->
-        if (rms >= VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS) {
+        if (rms >= threshold) {
             run++
             if (run > best) best = run
         } else {
@@ -155,6 +199,12 @@ class VoiceFileRecorder(
         // বলে ৩ রাখা হলো — ৫০ms-এর বাজ/টোকা/পপ সর্বোচ্চ ২টা
         // উইন্ডো ছুঁতে পারে, তাই গেট পার হয় না।
         const val SPEECH_MIN_CONSEC_WINDOWS = 3
+        // v2.7.61 (2) — অভিযোজিত থ্রেশহোল্ডের সীমা: বেসলাইন
+        // (সবচেয়ে শান্ত উইন্ডো) এই মানের উপরে গেলে ফাইলের
+        // নয়েজ ফ্লোর AGC-তে উঠে গেছে ধরা হয় — তখন থ্রেশহোল্ড
+        // SPEECH_RAISED_THRESHOLD-এ যায়। ১৫০-র নিচে স্থির ১২০।
+        const val SPEECH_NOISE_FLOOR_RMS = 150.0
+        const val SPEECH_RAISED_THRESHOLD = 200.0
     }
 
     /** এই সেশনের রেকর্ডিং ফাইল (সেশন শুরুতেই নতুন হয়)। */
