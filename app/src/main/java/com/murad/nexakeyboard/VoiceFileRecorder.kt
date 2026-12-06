@@ -43,17 +43,19 @@ object LiveWav {
 }
 
 // ---------------------------------------------------------------------------
-// v2.7.59 (1) — নীরবতা-গেট (pure, টেস্টযোগ্য): PCM-এ আসল কথা
-// আছে কিনা — 100ms (1600 স্যাম্পল) উইন্ডোতে RMS। পুরো ফাইলের
-// গড় RMS নয় — লম্বা নীরবতার মাঝে ছোট কথা বললেও অন্তত একটা
-// উইন্ডোতে কথা ধরা পড়বে। নীরবতা/ফ্যানের শব্দে সব উইন্ডোর
-// RMS থ্রেশহোল্ডের নিচে থাকে; ফিসফিসও উপরে যায়।
+// v2.7.60 (1) — নীরবতা-গেট (pure, টেস্টযোগ্য): PCM-এ আসল কথা
+// আছে কিনা — স্থায়ী কথা চাই (MAX-উইন্ডো নয়)। পরপর ৩টা 100ms
+// (1600 স্যাম্পল) উইন্ডো থ্রেশহোল্ডের উপরে থাকতে হবে — একটা
+// ওয়ার্ড ≈ ২০০–৩০০ms, তাই মিনিমাম একটা ওয়ার্ডই এই শর্ত
+// পূরণ করে। ৫০ms-এর ভাইব্রেশন বাজ, আঙুলের টোকা, মাইক চালুর
+// পপ — এগুলো সর্বোচ্চ ২টা উইন্ডো জোরালো করে (সীমানা ছুঁলেও),
+// তাই গেট পার হয় না। নীরবতা/ফ্যানের শব্দে সব উইন্ডোর RMS
+// থ্রেশহোল্ডের নিচে থাকে; ফিসফিসও উপরে যায়।
 // ---------------------------------------------------------------------------
-fun pcmMaxWindowRms(pcm: ByteArray): Double {
+/** প্রত্যেক 100ms উইন্ডোর RMS একবার করে action-এ দেওয়া হয়। */
+private fun forEachWindowRms(pcm: ByteArray, action: (Double) -> Unit) {
     val windowSamples = 1600 // 100ms @ 16kHz
     val totalSamples = pcm.size / 2
-    if (totalSamples == 0) return 0.0
-    var maxRms = 0.0
     var start = 0
     while (start < totalSamples) {
         val end = minOf(start + windowSamples, totalSamples)
@@ -68,17 +70,35 @@ fun pcmMaxWindowRms(pcm: ByteArray): Double {
             n++
             i++
         }
-        if (n > 0) {
-            val rms = kotlin.math.sqrt(sumSq / n)
-            if (rms > maxRms) maxRms = rms
-        }
+        action(if (n > 0) kotlin.math.sqrt(sumSq / n) else 0.0)
         start = end
     }
+}
+
+fun pcmMaxWindowRms(pcm: ByteArray): Double {
+    var maxRms = 0.0
+    forEachWindowRms(pcm) { rms -> if (rms > maxRms) maxRms = rms }
     return maxRms
 }
 
+/** সবচেয়ে লম্বা টানা "কথা" রান — পরপর কয়টা 100ms উইন্ডো
+ *  থ্রেশহোল্ডের উপরে আছে। ৫০ms-এর বাজ/টোকা সর্বোচ্চ ২। */
+fun pcmSpeechRun(pcm: ByteArray): Int {
+    var best = 0
+    var run = 0
+    forEachWindowRms(pcm) { rms ->
+        if (rms >= VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS) {
+            run++
+            if (run > best) best = run
+        } else {
+            run = 0
+        }
+    }
+    return best
+}
+
 fun pcmHasSpeech(pcm: ByteArray): Boolean {
-    return pcmMaxWindowRms(pcm) >= VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS
+    return pcmSpeechRun(pcm) >= VoiceFileRecorder.SPEECH_MIN_CONSEC_WINDOWS
 }
 
 // ---------------------------------------------------------------------------
@@ -125,11 +145,16 @@ class VoiceFileRecorder(
     companion object {
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
-        const val MIN_RECORD_BYTES = 16000 // 0.5 সেকেন্ডের অডিও
+        const val MIN_RECORD_BYTES = 32000 // 1.0 সেকেন্ডের অডিও (v2.7.60: মুরাদের নিয়ম — ১ সেকেন্ডের কম কোনো ভয়েস হয় না)
         // v2.7.59 (1) — নীরবতা-গেট: 100ms উইন্ডোতে RMS এর নিচে
         // হলে কথা নেই (নীরবতা/ফ্যানের শব্দ)। ফিসফিস/আস্তে বলাও
         // এই মানের উপরে যায়, তাই 120 রাখা হলো (16-bit স্কেল)।
         const val SPEECH_MIN_WINDOW_RMS = 120
+        // v2.7.60 (1) — স্থায়ী কথা: পরপর কয়টা 100ms উইন্ডো
+        // থ্রেশহোল্ডের উপরে থাকতে হবে। একটা ওয়ার্ড ≈ ২০০–৩০০ms
+        // বলে ৩ রাখা হলো — ৫০ms-এর বাজ/টোকা/পপ সর্বোচ্চ ২টা
+        // উইন্ডো ছুঁতে পারে, তাই গেট পার হয় না।
+        const val SPEECH_MIN_CONSEC_WINDOWS = 3
     }
 
     /** এই সেশনের রেকর্ডিং ফাইল (সেশন শুরুতেই নতুন হয়)। */
@@ -206,7 +231,7 @@ class VoiceFileRecorder(
      *  "কোনো ভয়েস পাওয়া যায়নি" হবে)। */
     fun hasEnough(): Boolean {
         return try {
-            audioFile.exists() && audioFile.length() >= MIN_RECORD_BYTES
+            audioFile.exists() && audioFile.length() > MIN_RECORD_BYTES
         } catch (e: Exception) {
             false
         }

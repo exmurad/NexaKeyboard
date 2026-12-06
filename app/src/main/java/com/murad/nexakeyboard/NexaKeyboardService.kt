@@ -6993,7 +6993,7 @@ class NexaKeyboardService : InputMethodService() {
         Thread {
             val bytes = recorder.stop()
             voiceDiag("FILE record stop bytes=$bytes")
-            if (bytes < VoiceFileRecorder.MIN_RECORD_BYTES) {
+            if (bytes <= VoiceFileRecorder.MIN_RECORD_BYTES) {
                 voiceFileHandler.post {
                     if (commitSessionAtStop != voiceCommitSession) return@post
                     onFileFinalTranscript("")
@@ -7001,26 +7001,26 @@ class NexaKeyboardService : InputMethodService() {
                 return@Thread
             }
             val pcm = recorder.readPcm()
-            if (pcm == null || pcm.size < VoiceFileRecorder.MIN_RECORD_BYTES) {
+            if (pcm == null || pcm.size <= VoiceFileRecorder.MIN_RECORD_BYTES) {
                 voiceFileHandler.post {
                     if (commitSessionAtStop != voiceCommitSession) return@post
                     onFileFinalTranscript("")
                 }
                 return@Thread
             }
-            // v2.7.59 (1) — নীরবতা-গেট: অডিওতে আসল কথা না থাকলে
-            // (নীরবতা/ফ্যানের শব্দ) Gemini-তে পাঠাবে না — সরাসরি
-            // "কোনো ভয়েস পাওয়া যায়নি"; কোনো এরর ব্যানার আসবে না।
-            val maxRms = pcmMaxWindowRms(pcm)
-            if (maxRms < VoiceFileRecorder.SPEECH_MIN_WINDOW_RMS) {
-                voiceDiag("FILE silence gate: maxWindowRms=${maxRms.toInt()} -> NO-INPUT")
+            // v2.7.60 (1) — নীরবতা-গেট: স্থায়ী কথা চাই (MAX-উইন্ডো
+            // নয়) — মিনিমাম একটা ওয়ার্ড (পরপর ৩টা ১০০ms উইন্ডো)।
+            // ৫০ms ভাইব্রেশন বাজ/টোকা/পপ একটাই উইন্ডো জোরালো করে,
+            // তাই গেট পার হয় না — সরাসরি "কোনো ভয়েস পাওয়া যায়নি"।
+            if (!pcmHasSpeech(pcm)) {
+                voiceDiag("FILE silence gate: speechRun=${pcmSpeechRun(pcm)} -> NO-INPUT")
                 voiceFileHandler.post {
                     if (commitSessionAtStop != voiceCommitSession) return@post
                     onFileFinalTranscript("")
                 }
                 return@Thread
             }
-            voiceDiag("FILE speech gate: maxWindowRms=${maxRms.toInt()} -> transcribe")
+            voiceDiag("FILE speech gate: sustained speech -> transcribe")
             val wavB64 = android.util.Base64.encodeToString(
                 LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
             )
