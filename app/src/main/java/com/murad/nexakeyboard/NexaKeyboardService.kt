@@ -352,6 +352,11 @@ class NexaKeyboardService : InputMethodService() {
     private var dictTab = 0 // 0 = Dictionary (manual), 1 = Learned Dictionary
     // v2.7.50 (7) — ইমোজি ক্যাটাগরি: বর্তমানে বাছা ক্যাটাগরির সূচক।
     private var emojiCategory = 0
+    // v2.7.52 (2) — আগের ট্যাবে ফিরলে (overscroll-এ নিচে সোয়াইপ)
+    // সেই ট্যাব তার নিচ (শেষ) থেকে খুলবে — একটানা স্ক্রলের
+    // অনুভূতি। addEmojiRows-এ consume হয় (post-scroll)।
+    // v2.7.52-EMOJI-OPEN-BOTTOM
+    private var emojiOpenAtBottom = false
     private enum class SuggestionSlotKind { NORMAL, LEARNED, DICT }
     private data class SuggestionSlot(val display: String, val value: String, val kind: SuggestionSlotKind)
     private var suggestionSlots: List<SuggestionSlot> = emptyList()
@@ -1371,7 +1376,13 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.46 (6) — মেনু আইকন বাম কিনারায়: বাটন ৪৮dp, আইকন
             // ২৪dp; বাম প্যাডিং ২dp হলে আইকনের বাম কিনারা ৪+২=৬dp —
             // "১"/"Q"-এর বাম কিনারার সমান (আয়তক্ষেত্রের বাম বর্ডার)।
-            menuButton.setPadding(dp(2), dp(4), dp(22), dp(4))
+            // v2.7.52 (1) — মেনু আইকন toolbarIconSizeDp() আকারে:
+            // বাম কিনারা ৬dp-ই থাকে (আয়তক্ষেত্রের বাম বর্ডার),
+            // ডান/উপর/নিচ প্যাডিং আইকনের মাপে বদলায়।
+            // v2.7.52-MENU-ICON-SCALE
+            val menuIconDp = toolbarIconSizeDp()
+            val menuPadV = (32 - menuIconDp) / 2
+            menuButton.setPadding(dp(2), dp(menuPadV), dp(48 - 2 - menuIconDp), dp(32 - menuIconDp - menuPadV))
             menuButtonView = menuButton
             toolbar.addView(
                 menuButton,
@@ -1382,7 +1393,11 @@ class NexaKeyboardService : InputMethodService() {
                 val iconRes = toolbarItemIconRes(item)
                 val label = toolbarItemGlyph(item)
                 val view = if (iconRes != null) {
-                    makeToolbarIconButton(iconRes) { onSpecialKey(type) }
+                    // v2.7.52 (1) — টুলবার টুল আইকন
+                    // toolbarIconSizeDp() আকারে রেন্ডার হবে
+                    // (৩২dp বাটনে প্যাডিং কমিয়ে)।
+                    // v2.7.52-TOOLBAR-TOOL-ICON
+                    makeToolbarIconButton(iconRes, (32 - toolbarIconSizeDp()) / 2) { onSpecialKey(type) }
                 } else {
                     makeToolbarButton(label ?: "") { onSpecialKey(type) }
                 }
@@ -1767,8 +1782,9 @@ class NexaKeyboardService : InputMethodService() {
     // দেখলেই চাপা যায় বোঝাতে দৃশ্যমান বাটন-আকৃতি — keyShape
     // মানা গোলাকার বর্ডার + হালকা ধূসর ভরাট; চাপলে ripple।
     private fun headerButtonBg(): android.graphics.drawable.RippleDrawable {
-        val fill = if (darkTheme) Color.argb(0x33, 0x9A, 0xA0, 0xA6)
-            else Color.argb(0x2E, 0x5F, 0x63, 0x68)
+        // v2.7.52 (6) — ফিল ট্রান্সপারেন্ট (মুরাদ, ২১:০০): হালকা
+        // ধূসর ফিল তোলা — শুধু আউটলাইন/বর্ডার + ripple থাকবে।
+        // v2.7.52-HEADER-BTN-TRANSPARENT
         val ripple = if (darkTheme) Color.argb(0x66, 0x9A, 0xA0, 0xA6)
             else Color.argb(0x55, 0x5F, 0x63, 0x68)
         val stroke = Color.argb(
@@ -1777,7 +1793,7 @@ class NexaKeyboardService : InputMethodService() {
         val content = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = if (keyShape == "square") 0f else dp(10).toFloat()
-            setColor(fill)
+            setColor(Color.TRANSPARENT) // v2.7.52 (6) — v2.7.52-HEADER-BTN-FILL
             setStroke(dp(1), stroke)
         }
         val mask = GradientDrawable().apply {
@@ -2926,21 +2942,18 @@ class NexaKeyboardService : InputMethodService() {
                     // v2.7.46 (1)(3) — নিচের সারির গ্লোব/ইমোজি ২৪dp → ২৮dp
                     // (Enter-এর সমান, অক্ষরের ভার মেলে); ব্যাকস্পেস
                     // ৩২dp (Shift তীরের সমান — ⌫ লেখা নয়, ভেক্টর)।
+                    // v2.7.52 (1) — সব আইকন কি-সাইজের সাথে
+                    // বাড়ে-কমে (iconScaleDp): গ্লোব/ইমোজি বেস
+                    // ২০dp (short/৪৪dp-তে, ?123-এর ২০sp-এর সাথে
+                    // মিলিয়ে — মুরাদ, ১৬:৩৯); Shift/Delete ৩২dp,
+                    // Enter ২৮dp, বাকি ২৪dp। v2.7.52-ICON-SCALE-BLOCK
                     val iconSizeDp = when (k.type) {
-                        SpecialKey.SHIFT -> 32
-                        SpecialKey.DELETE -> 32
-                        SpecialKey.ENTER -> 28
-                        // v2.7.51 (1) — গ্লোব/ইমোজি ১৮dp → ২৪dp:
-                        // ১৮dp ফোনে ছোট লাগে (মুরাদ, ১৫:৪৫); ২৮dp
-                        // বড় লেগেছিল (১৫:০৫)। ২৪dp মাঝামাঝি —
-                        // নিচের সারির রেন্ডারে ?123 (২০sp)-এর সাথে
-                        // সমান দেখায়, সারিটা সুষম। বাংলা+ইংরেজি
-                        // দুটোতেই (shared addBottomRow) — ২৪dp-ই
-                        // v2.7.46-এর আগের সাইজ (?123 তখন ১৭sp
-                        // বলে সারিটা ছোট লাগত; এখন ?123 ২০sp)।
-                        SpecialKey.LANG -> 24
-                        SpecialKey.EMOJI -> 24
-                        else -> 24
+                        SpecialKey.SHIFT -> iconScaleDp(32)
+                        SpecialKey.DELETE -> iconScaleDp(32)
+                        SpecialKey.ENTER -> iconScaleDp(28)
+                        SpecialKey.LANG -> iconScaleDp(20)
+                        SpecialKey.EMOJI -> iconScaleDp(20)
+                        else -> iconScaleDp(24)
                     }
                     // v2.5.16 — LANG কি হোল্ড করলে ইনপুট মেথড
                     // পিকার খোলে (অন্য কীবোর্ড বেছে নেওয়া যায়)।
@@ -3078,6 +3091,20 @@ class NexaKeyboardService : InputMethodService() {
         else -> null
     }
 
+    // v2.7.52 (1) — সব কি-র আইকন কি-সাইজের সাথে বাড়ে-কমে (মুরাদ,
+    // ২০:৪২): কি-সাইজ (keyHeightDp ৪৪/৫০/৫৬) বাড়লে আইকনও
+    // অনুপাতে বাড়ে — নইলে বড় কি-তে আইকন বেমানান ছোট লাগে।
+    // বেস short/৪৪dp-তে। v2.7.52-ICON-SCALE-HELPERS
+    private fun iconScaleDp(baseDp: Int): Int =
+        Math.round(baseDp * keyHeightDp / 44f)
+
+    // v2.7.52 (1) — টুলবার আইকন: কি-সাইজের সাথে বাড়ে, তবে
+    // ২৮dp-এ ক্যাপ (৩২dp স্ট্রিপে জায়গা রাখতে — স্ট্রিপ ৩২dp-ই
+    // থাকবে, বাড়বে না)। short-এ ২৪dp, medium-এ ২৭dp, tall-এ ২৮dp।
+    // v2.7.52-TOOLBAR-ICON-SCALE
+    private fun toolbarIconSizeDp(): Int =
+        minOf(28, Math.round(24f * keyHeightDp / 44f))
+
     /** টুলবার আইটেমের আইকন ভিউ (vector বা monochrome গ্লিফ)। */
     private fun toolbarItemIconView(item: String): View {
         val iconRes = toolbarItemIconRes(item)
@@ -3086,7 +3113,10 @@ class NexaKeyboardService : InputMethodService() {
                 setImageResource(iconRes)
                 setColorFilter(textColor())
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                // v2.7.52 (1) — প্যানেল কার্ডের আইকনও কি-সাইজের
+                // সাথে বাড়ে-কমে (টুলবারের মতোই, ২৮dp ক্যাপ)।
+                // v2.7.52-PANEL-CARD-ICON
+                layoutParams = LinearLayout.LayoutParams(dp(toolbarIconSizeDp()), dp(toolbarIconSizeDp()))
             }
         } else {
             TextView(this).apply {
@@ -3110,7 +3140,11 @@ class NexaKeyboardService : InputMethodService() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor())
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            // v2.7.52 (3) — উপরের প্যাডিং ৪dp → ০dp: হেডার-লেখা
+            // Dictionary-র মতো ২dp থেকে শুরু হবে (৪dp প্যাডিং +
+            // ৬dp sectionHeader-প্যাডিংয়ে ১০dp হয়ে যেত)।
+            // v2.7.52-PANEL-TOP-PAD
+            setPadding(dp(4), dp(0), dp(4), dp(4))
         }
         val visible = toolbarOrder
         // v2.7.12 (৪) — লুকানো আইটেমের ক্রমও সেভ করা
@@ -3168,7 +3202,11 @@ class NexaKeyboardService : InputMethodService() {
         textSize = 14f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor())
-        setPadding(dp(8), dp(6), dp(8), dp(2))
+        // v2.7.52 (3) — প্যাডিং Dictionary-র মতো (উপর ২dp/নিচ
+        // ৬dp): আগে উল্টো ছিল (উপর ৬dp/নিচ ২dp) বলে লেখা ~৪dp
+        // নিচে বসত; প্যানেল বদলালে হেডিং লাফাত।
+        // v2.7.52-HEADER-PADDING
+        setPadding(dp(8), dp(2), dp(8), dp(6))
     }
 
     /** ৫ কলামের কার্ড-গ্রিড (সারি করে LinearLayout দিয়ে)।
@@ -3310,7 +3348,10 @@ class NexaKeyboardService : InputMethodService() {
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor())
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            // v2.7.52 (3) — উপরের প্যাডিং ৪dp → ০dp: হেডার-লেখা
+            // Dictionary-র মতো ২dp থেকে শুরু হবে (৪dp প্যাডিংয়ে
+            // ৬dp হয়ে যেত)। v2.7.52-MODE-TOP-PAD
+            setPadding(dp(4), dp(0), dp(4), dp(4))
         }
         list.addView(TextView(this).apply {
             text = "AI Writing Mode"
@@ -3593,7 +3634,7 @@ class NexaKeyboardService : InputMethodService() {
                 // আইটেম) বাধা পাবে না।
                 // v2.7.40 (2) — সর্বোচ্চ এখন ৬টা।
                 if (itemKey !in toolbarOrder && toolbarOrder.size >= SettingsStore.MAX_VISIBLE_TOOLBAR_ITEMS) {
-                    toast("Max 7 tools allowed")
+                    toast("সর্বোচ্চ ৭টা টুল রাখা যাবে") // v2.7.52 (5) — v2.7.52-MAX7-BN
                     return true
                 }
                 val newOrder = toolbarOrder.toMutableList()
@@ -4209,8 +4250,11 @@ class NexaKeyboardService : InputMethodService() {
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textColor())
-            setPadding(dp(8), 0, dp(8), 0)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            // v2.7.52 (3) — হেডার-লেখা Dictionary-র মতো ২dp
+            // থেকে শুরু হবে: আগে ২৮dp হেডারে মাঝখানে বসে ~৪.৫dp
+            // নিচে থাকত। v2.7.52-EMOJI-HEADER-ALIGN
+            setPadding(dp(8), dp(2), dp(8), 0)
+            gravity = Gravity.START or Gravity.TOP
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, emojiHeaderH
             )
@@ -4238,6 +4282,67 @@ class NexaKeyboardService : InputMethodService() {
             addView(grid)
         }
         root.addView(gridScroll)
+        // v2.7.52 (2) — ট্যাবের শেষে/শুরুতে overscroll-এ ট্যাব বদল
+        // (মুরাদ, ২০:৩৮): নিচে আর যাওয়া যায় না + উপরে সোয়াইপ →
+        // পরের ট্যাব; উপরে আর যাওয়া যায় না + নিচে সোয়াইপ →
+        // আগের ট্যাব। শুধু overscroll-এই — সাধারণ স্ক্রল/ট্যাপে
+        // নয় (commitOnDown=false অক্ষত)। শুধু সীমায় পৌঁছে
+        // আরও ২৪dp টানলে বদলায় (মাঝপথে নয়)। false ফেরত —
+        // ScrollView নিজে টাচ সামলায় (স্ক্রল/ট্যাপ আগের মতো)।
+        // v2.7.52-EMOJI-SWIPE
+        var emojiSwipeLastY = 0f
+        var emojiSwipeOverPx = 0f
+        var emojiSwipeSwitched = false
+        val emojiSwipeThresholdPx = dp(24)
+        gridScroll.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    emojiSwipeLastY = event.y
+                    emojiSwipeOverPx = 0f
+                    emojiSwipeSwitched = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!emojiSwipeSwitched) {
+                        val sv = v as ScrollView
+                        val stepDy = event.y - emojiSwipeLastY
+                        emojiSwipeLastY = event.y
+                        if (stepDy < 0 && !sv.canScrollVertically(1)) {
+                            emojiSwipeOverPx += -stepDy
+                            if (emojiSwipeOverPx >= emojiSwipeThresholdPx) {
+                                if (emojiCategory < EmojiList.categories.size - 1) {
+                                    emojiSwipeSwitched = true
+                                    emojiCategory++
+                                    emojiOpenAtBottom = false
+                                    refreshKeyboard()
+                                }
+                            }
+                        } else if (stepDy > 0 && !sv.canScrollVertically(-1)) {
+                            emojiSwipeOverPx += stepDy
+                            if (emojiSwipeOverPx >= emojiSwipeThresholdPx) {
+                                if (emojiCategory > 0) {
+                                    emojiSwipeSwitched = true
+                                    emojiCategory--
+                                    emojiOpenAtBottom = true
+                                    refreshKeyboard()
+                                }
+                            }
+                        } else {
+                            emojiSwipeOverPx = 0f
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    emojiSwipeSwitched = false
+                    emojiSwipeOverPx = 0f
+                }
+            }
+            false
+        }
+        // v2.7.52 (2) — আগের ট্যাবে ফিরলে তার নিচ (শেষ) থেকে খোলা।
+        if (emojiOpenAtBottom) {
+            emojiOpenAtBottom = false
+            gridScroll.post { gridScroll.fullScroll(View.FOCUS_DOWN) }
+        }
         // ক্যাটাগরি ট্যাব-সারি: বাছা ট্যাবে ধূসর (active) ব্যাকগ্রাউন্ড।
         val tabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4838,7 +4943,11 @@ class NexaKeyboardService : InputMethodService() {
         // টগল, বল ডানে = অন)। আগের চিকন লাইন+বল সুইচ বাদ।
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            // v2.7.52 (3) — gravity TOP: ৪০dp টগলে সারি লম্বা
+            // বলে লেখা মাঝখানে বসে ~১৪dp নিচে নেমে যেত; এখন
+            // লেখা Dictionary-র মতো ২dp থেকে শুরু হবে।
+            // v2.7.52-CLIP-HEADER-GRAVITY
+            gravity = Gravity.TOP
             setPadding(dp(8), dp(2), dp(8), dp(6))
         }
         // v2.7.32 (4) — ব্যাক বাটন (←) তোলা হলো।
@@ -4859,42 +4968,40 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.7 (১১) — প্যানেলেই 'Clear clipboard history':
         // এক চাপে আনপিন করা হিস্ট্রি মুছে যাবে (পিন করা
         // আইটেম থাকবে); Undo বারে ফেরানো যাবে।
-        header.addView(TextView(this).apply {
+        // v2.7.52 (6) — Clear/Edit/Done টেক্সটের মাপে (compact):
+        // মাঝের জায়গায় সেন্টার করা গ্রুপ; প্রতিটা বাটন
+        // WRAP_CONTENT, লেখা আর আউটলাইনের মাঝে অল্প ফাঁকা
+        // (প্যাডিং ৬/৮dp) — আউটলাইন লেখার গায়ে লাগানো নয়
+        // (মুরাদ, ২১:০২)। v2.7.52-CLIP-HEADER-BTNS
+        val midRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        header.addView(midRow)
+        midRow.addView(TextView(this).apply {
             text = "Clear"
             textSize = 14f
             setTextColor(textColor())
-            // v2.7.37 (3c) — সমান সেল (weight 1): Clear/
-            // Edit/Done-এর সেন্টার-থেকে-সেন্টার দূরত্ব ঠিক
-            // সমান থাকে; লেখা সেলের মাঝখানে।
-            // v2.7.50 (4) — বাটন আকারে: দৃশ্যমান বাটন-
-            // ব্যাকগ্রাউন্ড (গোলাকার বর্ডার + হালকা ধূসর) —
-            // শুধু লেখা নয়, দেখলেই চাপা যায় বোঝা যায়।
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
             setPadding(dp(6), dp(8), dp(6), dp(8))
             background = headerButtonBg()
             setOnClickListener { clearClipboardHistoryFromPanel() }
         })
-        // v2.7.37 (3c) — দুটো সমান স্পেসার তোলা হলো:
-        // Clear/Edit/Done এখন নিজেরাই সমান ওজনের সেল।
-        // v2.7.34 (7) — Edit এখন "Edit" লেখা (Sample 3, মুরাদের
-        // বাছাই, 4 Dec 04:05) — আইকন নয়। আগের ক্লিপবোর্ড+পেনসিল
-        // ImageView অদৃশ্য ছিল (২৮×২৮dp ভিউ + ১৪dp প্যাডিং =
-        // আইকনের জায়গা ০dp) — এই বদলে বাগটাও গেল। "Done" (এডিট
-        // মোডে) একই জায়গায় আসে।
-        header.addView(TextView(this).apply {
+        midRow.addView(TextView(this).apply {
             text = "Edit"
             textSize = 14f
             setTextColor(textColor())
-            // v2.7.37 (3c) — সমান সেল (weight 1)।
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
             setPadding(dp(6), dp(8), dp(6), dp(8))
-            // v2.7.50 (4) — বাটন আকারে (Clear-এর মতো)।
             background = headerButtonBg()
             visibility = if (clipboardEditMode) View.GONE else View.VISIBLE
             setOnClickListener {
@@ -4902,18 +5009,15 @@ class NexaKeyboardService : InputMethodService() {
                 refreshKeyboard()
             }
         })
-        header.addView(TextView(this).apply {
+        midRow.addView(TextView(this).apply {
             text = "Done"
             textSize = 14f
             setTextColor(textColor())
-            // v2.7.37 (3c) — সমান সেল (weight 1); এডিট মোডে
-            // Edit-এর জায়গাতেই আসে, তাই সেলের হিসাব একই।
-            // v2.7.50 (4) — বাটন আকারে (Clear/Edit-এর মতো);
-            // ১৮sp → ১৪sp — তিন বাটন একই সাইজ।
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
             setPadding(dp(6), dp(8), dp(6), dp(8))
             background = headerButtonBg()
             visibility = if (clipboardEditMode) View.VISIBLE else View.GONE
@@ -4932,14 +5036,11 @@ class NexaKeyboardService : InputMethodService() {
         val switchOn = SettingsStore.isClipboardEnabled(this)
         header.addView(FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-            // গোল বাটন-ব্যাকগ্রাউন্ড (স্ক্রিনশটের গাঢ় বৃত্ত)।
-            addView(View(this@NexaKeyboardService).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (darkTheme) Color.rgb(0x3C, 0x40, 0x43) else Color.rgb(0xDA, 0xDC, 0xE0))
-                }
-                layoutParams = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER)
-            })
+            // v2.7.52 (6) — গোল বাটন-ব্যাকগ্রাউন্ড তোলা (মুরাদ,
+            // ২১:০০): পিলের আউটলাইন আর বল ঠিক থাকবে, নিচে
+            // ট্রান্সপারেন্ট (কিবোর্ডের ব্যাকগ্রাউন্ড) দেখা যাবে।
+            // টাচ-এরিয়া ৪০dp-ই থাকে (FrameLayout ৪৮×৪৮)।
+            // v2.7.52-TOGGLE-BG-REMOVED
             // পিল ট্র্যাক + বল (৩০×১৬dp পিল, ১২dp বল)।
             addView(FrameLayout(this@NexaKeyboardService).apply {
                 layoutParams = FrameLayout.LayoutParams(dp(30), dp(16), Gravity.CENTER)
@@ -6952,7 +7053,9 @@ class NexaKeyboardService : InputMethodService() {
         setVoiceBeepsMuted(true)
         startMicAnimationListening()
         updateMicIcon()
-        toast("Speak…")
+        // v2.7.52 (4) — "Speak…" টোস্ট তোলা: স্ট্রিপের
+        // "এখনই বলুন"-ই যথেষ্ট (ডুপ্লিকেট + ইংরেজি ছিল)।
+        // v2.7.52-SPEAK-TOAST-REMOVED
         if (!beginVoiceSegment()) {
             // v2.5.9 — প্রথম চেষ্টা ব্যর্থ হলেই থামবে না: সর্বোচ্চ
             // ৫ বার চেষ্টা হবে (দেরি বাড়িয়ে); ৫ বারেও না হলে
