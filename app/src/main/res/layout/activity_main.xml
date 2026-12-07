@@ -262,8 +262,7 @@
                     <ScrollView
                         android:id="@+id/scroll_wordbank_dictionary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:scrollbars="none">
+                        android:layout_height="wrap_content">
 
                         <LinearLayout
                             android:id="@+id/layout_wordbank_dictionary"
@@ -286,8 +285,8 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="12dp"
-                        android:paddingBottom="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -328,8 +327,7 @@
                     <ScrollView
                         android:id="@+id/scroll_wordbank_learned"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:scrollbars="none">
+                        android:layout_height="wrap_content">
 
                         <LinearLayout
                             android:id="@+id/layout_wordbank_learned"
@@ -358,8 +356,8 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="12dp"
-                        android:paddingBottom="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -415,8 +413,8 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="12dp"
-                        android:paddingBottom="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -457,7 +455,7 @@
                 <!-- ================= HELP ================= -->
         <!-- v2.8.5 — rebuilt like the VPN's Help and Support (Murad,
              7 Dec 2026): Quick Guides card, Contact Support card
-             (Message Us + WhatsApp link, no number shown), Legal,
+             (Chat on WhatsApp button, no number shown), Legal,
              App details. Guide rows open their own sub-page
              (help_sub), mirroring the Settings sub-pages. -->
         <FrameLayout
@@ -510,8 +508,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -553,8 +551,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -596,8 +594,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -666,25 +664,11 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:background="@drawable/bg_teal_pill"
-                            android:text="Message Us"
+                            android:text="Chat on WhatsApp"
                             android:textColor="#FFFFFF"
                             android:textSize="16sp"
                             android:textStyle="bold" />
 
-                        <!-- WhatsApp link — tap to chat; the number
-                             itself is never shown (Murad, 7 Dec). -->
-                        <TextView
-                            android:id="@+id/text_help_whatsapp_link"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center"
-                            android:text="Chat on WhatsApp"
-                            android:textColor="#14BD9C"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
                     </LinearLayout>
 
                     <!-- Legal -->
@@ -712,8 +696,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -996,8 +980,8 @@ Check your internet connection — voice typing needs it."
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="12dp"
-                        android:paddingBottom="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -1040,6 +1024,76 @@ Check your internet connection — voice typing needs it."
                             android:tint="#FFFFFF" />
                     </LinearLayout>
 
+                    <!-- AI -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:text="AI"
+                        android:textColor="#A3B4C2"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_dark_panel"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/row_api_key"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Gemini API key"
+                                android:src="@drawable/ic_key"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Gemini API key"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_api_key"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="No key added"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+                    </LinearLayout>
+
                     <!-- Keyboard -->
                     <TextView
                         android:layout_width="match_parent"
@@ -1065,8 +1119,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1122,8 +1176,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1179,8 +1233,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1237,8 +1291,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1295,8 +1349,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1353,8 +1407,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1416,8 +1470,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1486,8 +1540,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1544,8 +1598,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1602,8 +1656,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1660,8 +1714,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1730,8 +1784,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1762,76 +1816,6 @@ Check your internet connection — voice typing needs it."
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Bangla off · English on"
-                                    android:textColor="#97A8B4"
-                                    android:textSize="14sp" />
-                            </LinearLayout>
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="Open"
-                                android:src="@drawable/ic_chevron_right"
-                                android:tint="#FFFFFF" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <!-- AI -->
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
-                        android:text="AI"
-                        android:textColor="#A3B4C2"
-                        android:textSize="14sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_dark_panel"
-                        android:orientation="vertical">
-
-                        <LinearLayout
-                            android:id="@+id/row_api_key"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:background="?attr/selectableItemBackground"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
-                            android:paddingStart="16dp"
-                            android:paddingEnd="16dp">
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="Gemini API key"
-                                android:src="@drawable/ic_key"
-                                android:tint="#FFFFFF" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Gemini API key"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="16sp" />
-
-                                <TextView
-                                    android:id="@+id/text_sub_api_key"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:text="No key added"
                                     android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>

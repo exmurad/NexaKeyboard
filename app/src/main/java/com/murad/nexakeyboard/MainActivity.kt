@@ -6,7 +6,6 @@ import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -386,7 +385,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             entries.forEachIndexed { i, e ->
                 if (i > 0) dictContainer.addView(wordBankDivider())
-                dictContainer.addView(wordBankShortcutRow(e.shortcut, e.word) {
+                dictContainer.addView(wordBankShortcutRow(e.shortcut, e.word, { showAddWordDialog(e) }) {
                     confirmDeleteShortcut(e)
                 })
             }
@@ -484,12 +483,22 @@ class MainActivity : AppCompatActivity() {
     // v2.8.4 — Add-word window: opens on top from the + next to
     // "Dictionary with Shortcuts". Save puts the entry straight into
     // the Dictionary list (same add logic as the old inline form).
-    private fun showAddWordDialog() {
+    // v2.8.7 — Edit: existing != null হলে ফরমে আগের
+    // shortcut + word ভরা থাকে; ডুপ্লিকেট শর্টকাটে সেভ নয়
+    // (Murad, 7 Dec) — "অলরেডি আগে এই কোডে সেভ করা আছে।"
+    // অটো-বদল নয় — ব্যবহারকারী নিজে কোড বদলাবে।
+    private fun showAddWordDialog(existing: SettingsStore.DictionaryEntry? = null) {
         val dialog = Dialog(this)
         dialog.setContentView(R.layout.dialog_add_word)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.findViewById<TextView>(R.id.text_wb_dialog_title).text =
+            if (existing != null) "Edit shortcut" else "Add word"
         val shortcutInput = dialog.findViewById<EditText>(R.id.input_wb_shortcut)
         val wordInput = dialog.findViewById<EditText>(R.id.input_wb_word)
+        if (existing != null) {
+            shortcutInput.setText(existing.shortcut)
+            wordInput.setText(existing.word)
+        }
         dialog.findViewById<Button>(R.id.btn_wb_add).setOnClickListener {
             val s = shortcutInput.text.toString().trim()
             val w = wordInput.text.toString().trim()
@@ -497,8 +506,21 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Enter both a shortcut and a word", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val updated = SettingsStore.dictionaryEntries(this)
-                .filter { it.shortcut != s } + SettingsStore.DictionaryEntry(s, w)
+            val entries = SettingsStore.dictionaryEntries(this)
+            val clash = entries.any {
+                it.shortcut.equals(s, ignoreCase = true) &&
+                    !(existing != null && it.shortcut == existing.shortcut && it.word == existing.word)
+            }
+            if (clash) {
+                Toast.makeText(this, "অলরেডি আগে এই কোডে সেভ করা আছে।", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val updated = if (existing != null) {
+                entries.filter { !(it.shortcut == existing.shortcut && it.word == existing.word) } +
+                    SettingsStore.DictionaryEntry(s, w)
+            } else {
+                entries.filter { it.shortcut != s } + SettingsStore.DictionaryEntry(s, w)
+            }
             SettingsStore.saveDictionaryEntries(this, updated)
             refreshWordBank()
             dialog.dismiss()
@@ -553,8 +575,9 @@ class MainActivity : AppCompatActivity() {
         }
 
     // One shortcut: dot + shortcut (15sp) over its full text
-    // (14sp, muted) + boxed ✕ on the right. Two lines, 61dp.
-    private fun wordBankShortcutRow(shortcut: String, word: String, onDelete: () -> Unit): LinearLayout =
+    // (14sp, muted) + pencil (Edit) + boxed ✕ on the right
+    // (v2.8.7 — Edit before Delete, Murad 7 Dec). Two lines, 61dp.
+    private fun wordBankShortcutRow(shortcut: String, word: String, onEdit: () -> Unit, onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -577,6 +600,7 @@ class MainActivity : AppCompatActivity() {
                     setPadding(0, wbDp(2), 0, 0)
                 })
             })
+            addView(wordBankEditBox(onEdit))
             addView(wordBankDeleteBox(onDelete))
         }
 
@@ -599,6 +623,21 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(wbDp(20), wbDp(20))
             })
             setOnClickListener { onDelete() }
+        }
+
+    // v2.8.7 — Edit (পেনসিল): Delete বক্সের আগে বসে (Murad,
+    // 7 Dec) — একই 48dp ট্যাপ জোন, 20dp পেনসিল আইকন।
+    private fun wordBankEditBox(onEdit: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(wbDp(48), wbDp(48))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_edit_pencil)
+                setColorFilter(Color.parseColor("#A3B4C2"))
+                layoutParams = LinearLayout.LayoutParams(wbDp(20), wbDp(20))
+            })
+            setOnClickListener { onEdit() }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -696,17 +735,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Help — v2.8.5 rebuilt like the VPN's Help and Support:
-        // Quick Guides open their own sub-page; Message Us and the
-        // WhatsApp link below it both open a WhatsApp chat with
-        // Murad (the number itself is never shown on screen).
+        // Quick Guides open their own sub-page; the Chat on
+        // WhatsApp button (v2.8.7 — the only button now) opens a
+        // WhatsApp chat with Murad (the number itself is never
+        // shown on screen).
         val openWhatsApp = {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappLink(WHATSAPP_NUMBER))))
         }
         findViewById<Button>(R.id.btn_help_message_us).setOnClickListener { openWhatsApp() }
-        findViewById<TextView>(R.id.text_help_whatsapp_link).apply {
-            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
-            setOnClickListener { openWhatsApp() }
-        }
         findViewById<LinearLayout>(R.id.row_help_guide_howto).setOnClickListener {
             openHelpSub(R.id.block_guide_howto, "How to use the app")
         }

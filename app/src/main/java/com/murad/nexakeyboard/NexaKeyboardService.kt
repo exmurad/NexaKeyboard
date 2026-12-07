@@ -4544,7 +4544,9 @@ class NexaKeyboardService : InputMethodService() {
         panel.addView(header)
         // v2.7.20 (3) — dictionary tabs: "Dictionary" (manual,
         // as before) and "Learned Dictionary" (saved emails /
-        // phones / addresses, each with Delete).
+        // phones / addresses). v2.8.7 — Delete removed from the
+        // keyboard panel (Murad, 7 Dec): view only here, Edit +
+        // Delete live in the app.
         val tabsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(8), dp(0), dp(8), dp(4))
@@ -4594,7 +4596,7 @@ class NexaKeyboardService : InputMethodService() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(10), dp(8), dp(10))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
             }
             row.addView(TextView(this).apply {
                 text = entry.shortcut + " → " + entry.word
@@ -4602,33 +4604,15 @@ class NexaKeyboardService : InputMethodService() {
                 setTextColor(textColor())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            row.addView(TextView(this).apply {
-                text = "Delete"
-                textSize = 14f
-                setTextColor(textColor())
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                setOnClickListener {
-                    val current = SettingsStore.dictionaryEntries(this@NexaKeyboardService).toMutableList()
-                    current.removeAll { it.shortcut == entry.shortcut }
-                    SettingsStore.saveDictionaryEntries(this@NexaKeyboardService, current)
-                    dictionaryEntries = current
-                    // v2.7.38 (6) — ডিলিটে পুরো কীবোর্ড রিবিল্ড
-                    // নয় (রিবিল্ডে নতুন ScrollView ০ থেকে শুরু
-                    // করে তালিকা উপরে চলে যেত) — শুধু ওই রো-টাই
-                    // সরিয়ে দাও; ScrollView একই থাকে, স্ক্রল
-                    // যেখানে ছিল সেখানেই থাকে। তালিকা একদম
-                    // খালি হলে রিবিল্ড (খালি অবস্থার লেখা)।
-                    if (current.isEmpty()) refreshKeyboard() else listCol.removeView(row)
-                }
-            })
             listCol.addView(row)
         }
         listScroll.addView(listCol)
         panel.addView(listScroll)
     }
 
-    /** v2.7.20 (3) — Learned Dictionary tab: the saved items,
-     *  each with Delete. Empty state explains how to save. */
+    /** v2.7.20 (3) — Learned Dictionary tab: the saved items.
+     *  v2.8.7 — Delete removed (Murad, 7 Dec). Empty state
+     *  explains how to save. */
     private fun addLearnedDictionaryRows(panel: LinearLayout) {
         val entries = SettingsStore.learnedDictionaryEntries(this)
         if (entries.isEmpty()) {
@@ -4650,35 +4634,28 @@ class NexaKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(2), dp(8), dp(8))
         }
-        for (entry in entries) {
+        // v2.8.7 — দুই কলাম (Murad, 7 Dec): Delete নেই বলে
+        // দুই পাশে শব্দ বসে; এক সারিতে দুটো এন্ট্রি। বিজোড়
+        // হলে শেষ সারিতে ফাঁকা জায়গা (কলাম মিলিয়ে)।
+        for (pair in entries.chunked(2)) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(10), dp(8), dp(10))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
             }
-            row.addView(TextView(this).apply {
-                text = entry
-                textSize = 16f
-                setTextColor(textColor())
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            row.addView(TextView(this).apply {
-                text = "Delete"
-                textSize = 14f
-                setTextColor(textColor())
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                setOnClickListener {
-                    val current = SettingsStore.learnedDictionaryEntries(this@NexaKeyboardService).toMutableList()
-                    current.removeAll { it.equals(entry, ignoreCase = true) }
-                    SettingsStore.saveLearnedDictionaryEntries(this@NexaKeyboardService, current)
-                    learnedDictionaryEntries = current
-                    // v2.7.38 (6) — ম্যানুয়াল ট্যাবের মতোই: শুধু
-                    // ওই রো-টাই সরিয়ে দাও, রিবিল্ড নয় — স্ক্রল
-                    // যেখানে ছিল সেখানেই থাকে। তালিকা একদম
-                    // খালি হলে রিবিল্ড (খালি অবস্থার লেখা)।
-                    if (current.isEmpty()) refreshKeyboard() else listCol.removeView(row)
-                }
-            })
+            for (entry in pair) {
+                row.addView(TextView(this).apply {
+                    text = entry
+                    textSize = 16f
+                    setTextColor(textColor())
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+            }
+            if (pair.size == 1) {
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+            }
             listCol.addView(row)
         }
         listScroll.addView(listCol)
@@ -4939,6 +4916,13 @@ class NexaKeyboardService : InputMethodService() {
         val word = dictDraftWord.trim()
         if (shortcut.isEmpty() || word.isEmpty()) {
             toast("Enter both a shortcut and a word")
+            return
+        }
+        // v2.8.7 — ডুপ্লিকেট শর্টকাটে সেভ নয় (Murad, 7 Dec):
+        // কীবোর্ডে Edit নেই, তাই পপ-আপে জানাও — "সেভ করা আছে,
+        // অ্যাপ থেকে এডিট অথবা ডিলিট করুন।" Add মোডেই থাকবে।
+        if (SettingsStore.dictionaryEntries(this).any { it.shortcut.equals(shortcut, ignoreCase = true) }) {
+            showNoticeBanner("সেভ করা আছে, অ্যাপ থেকে এডিট অথবা ডিলিট করুন।")
             return
         }
         val updated = SettingsStore.dictionaryEntries(this).toMutableList()
@@ -6058,7 +6042,11 @@ class NexaKeyboardService : InputMethodService() {
         // স্ট্রিপ সাজেশন অবস্থায় যায় (টুলবার ফেরে শুধু স্পেসে)।
         // v2.7.26 (L5) — নতুন অক্ষর টাইপ করলেই latch খোলে:
         // সাজেশন আবার চালু হয় (আগের মতোই)।
-        if (mode == Mode.BANGLA || mode == Mode.ENGLISH) {
+        // v2.8.7 — সাজেশন সব লেআউটে (Murad, 7 Dec): SYMBOLS
+        // (নাম্বার প্যাড + চিহ্নের পেজ) থেকেও টাইপ করলে
+        // স্ট্রিপ সাজেশন অবস্থায় যাবে — আগে শুধু অক্ষরের
+        // কীবোর্ডেই latch খুলত, প্যাডে সাজেশন আসত না।
+        if (mode == Mode.BANGLA || mode == Mode.ENGLISH || mode == Mode.SYMBOLS) {
             stripTypingActive = true
             stripLatchedToMenus = false
         }
@@ -8075,6 +8063,20 @@ class NexaKeyboardService : InputMethodService() {
         val learnOn = SettingsStore.isLearnEnabled(this)
         val fullToken = extractFullToken(beforeText ?: "")
         val learnedEntry: String? = if (learnOn) learnedSuggestionFor(fullToken, learnedDictionaryEntries) else null
+        // v2.8.7 — সাজেশন সব লেআউটে (Murad, 7 Dec): টোকেনে
+        // সংখ্যা/চিহ্ন থাকলে (নাম্বার প্যাড/চিহ্নের পেজ)
+        // সেভ করা লেখার prefix-মিলও সাজেশন — যেমন "0171"
+        // লিখলে ডিকশনারির "01712345678"। শুধু-অক্ষরের
+        // টোকেনে আগের আচরণ হুবহু (শর্টকাটের হুবহু মিল +
+        // ইঞ্জিন) — অক্ষরের কীবোর্ডে নতুন সাজেশন আসবে না।
+        val dictPrefixExpansion: String? = if (dictExpansion == null && fullToken.isNotEmpty() &&
+            fullToken.any { !it.isLetter() }
+        ) {
+            dictionaryEntries.firstOrNull {
+                it.word.startsWith(fullToken, ignoreCase = true) &&
+                    !it.word.equals(fullToken, ignoreCase = true)
+            }?.word
+        } else null
         if (word.isEmpty() && dictExpansion == null && learnedEntry == null) {
             // কিছুই গণনার নেই — সিঙ্ক্রোনাসভাবে খালি করো।
             suggestionSlots = emptyList()
@@ -8100,7 +8102,7 @@ class NexaKeyboardService : InputMethodService() {
         val wordSnap = word
         val isBanglaSnap = isBangla
         val enabledSnap = enabled
-        val dictExpansionSnap = dictExpansion
+        val dictExpansionSnap = dictExpansion ?: dictPrefixExpansion
         val fullTokenSnap = fullToken
         val bg = suggestionBgHandler
         if (bg == null) {
