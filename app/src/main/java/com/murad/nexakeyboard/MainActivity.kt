@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -184,7 +185,7 @@ class MainActivity : AppCompatActivity() {
     // v2.8.4 — the top title is the tab name; the Dictionary tab's
     // title is "Personal Dictionary" while its bottom-nav label stays
     // "Dictionary" (Murad, 7 Dec 13:42).
-    private val pageTitles = listOf("Home", "Personal Dictionary", "Help", "Settings")
+    private val pageTitles = listOf("Home", "Personal Dictionary", "Help and Support", "Settings")
     private val tabIds = listOf(
         R.id.tab_home, R.id.tab_wordbank, R.id.tab_help, R.id.tab_settings
     )
@@ -205,9 +206,10 @@ class MainActivity : AppCompatActivity() {
         }
         // v2.8.2 — plain big title: the current tab's name only.
         findViewById<TextView>(R.id.text_page_title).text = pageTitles[index]
-        // A tab switch always returns to the Settings list, never
-        // to a half-open sub-page.
+        // A tab switch always returns to the Settings / Help list,
+        // never to a half-open sub-page.
         closeSettingsSub()
+        closeHelpSub()
         tabIconIds.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(
                 if (i == index) Color.WHITE else Color.parseColor("#B8C6D1")
@@ -232,7 +234,8 @@ class MainActivity : AppCompatActivity() {
     private val settingsSubBlocks = listOf(
         R.id.block_key_font_size, R.id.block_keyboard_height,
         R.id.block_theme_preset, R.id.block_key_colour,
-        R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key
+        R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key,
+        R.id.block_ai_writing_mode
     )
 
     private fun openSettingsSub(blockId: Int, title: String) {
@@ -257,10 +260,41 @@ class MainActivity : AppCompatActivity() {
     private fun isSettingsSubOpen(): Boolean =
         findViewById<View>(R.id.settings_sub).visibility == View.VISIBLE
 
+    // ---------- v2.8.5 — Help drill-in sub-pages (guides / About) —
+    // same pattern as the Settings sub-pages above.
+    private val helpSubBlocks = listOf(
+        R.id.block_guide_howto, R.id.block_guide_keyboard,
+        R.id.block_guide_voice, R.id.block_help_about
+    )
+
+    private fun openHelpSub(blockId: Int, title: String) {
+        findViewById<TextView>(R.id.text_help_sub_title).text = title
+        helpSubBlocks.forEach { id ->
+            findViewById<View>(id).visibility =
+                if (id == blockId) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.help_list).visibility = View.GONE
+        findViewById<ScrollView>(R.id.help_sub).visibility = View.VISIBLE
+        findViewById<ScrollView>(R.id.help_sub).scrollTo(0, 0)
+    }
+
+    private fun closeHelpSub() {
+        helpSubBlocks.forEach { id ->
+            findViewById<View>(id).visibility = View.GONE
+        }
+        findViewById<View>(R.id.help_sub).visibility = View.GONE
+        findViewById<View>(R.id.help_list).visibility = View.VISIBLE
+    }
+
+    private fun isHelpSubOpen(): Boolean =
+        findViewById<View>(R.id.help_sub).visibility == View.VISIBLE
+
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (isSettingsSubOpen()) {
             closeSettingsSub()
+        } else if (isHelpSubOpen()) {
+            closeHelpSub()
         } else {
             super.onBackPressed()
         }
@@ -289,6 +323,8 @@ class MainActivity : AppCompatActivity() {
         val activeKey = SettingsStore.apiKeys(this).firstOrNull { it.active }
         findViewById<TextView>(R.id.text_sub_api_key).text =
             activeKey?.name ?: "No key added"
+        findViewById<TextView>(R.id.text_sub_ai_writing_mode).text =
+            SettingsStore.tone(this)
     }
 
     private fun isKeyboardEnabled(): Boolean {
@@ -477,6 +513,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_api_key).setOnClickListener {
             openSettingsSub(R.id.block_api_key, "Gemini API key")
         }
+        findViewById<LinearLayout>(R.id.row_ai_writing_mode).setOnClickListener {
+            openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
+        }
         findViewById<LinearLayout>(R.id.btn_settings_back).setOnClickListener {
             closeSettingsSub()
         }
@@ -511,12 +550,39 @@ class MainActivity : AppCompatActivity() {
             setSpan(RelativeSizeSpan(0.6f), plusAt, plusAt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
-        // Help — open a WhatsApp chat with Murad.
+        // Help — v2.8.5 rebuilt like the VPN's Help and Support:
+        // Quick Guides open their own sub-page; Message Us and the
+        // WhatsApp link below it both open a WhatsApp chat with
+        // Murad (the number itself is never shown on screen).
         val openWhatsApp = {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappLink(WHATSAPP_NUMBER))))
         }
-        findViewById<LinearLayout>(R.id.help_whatsapp_card).setOnClickListener { openWhatsApp() }
-        findViewById<Button>(R.id.btn_help_whatsapp).setOnClickListener { openWhatsApp() }
+        findViewById<Button>(R.id.btn_help_message_us).setOnClickListener { openWhatsApp() }
+        findViewById<TextView>(R.id.text_help_whatsapp_link).apply {
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setOnClickListener { openWhatsApp() }
+        }
+        findViewById<LinearLayout>(R.id.row_help_guide_howto).setOnClickListener {
+            openHelpSub(R.id.block_guide_howto, "How to use the app")
+        }
+        findViewById<LinearLayout>(R.id.row_help_guide_keyboard).setOnClickListener {
+            openHelpSub(R.id.block_guide_keyboard, "Keyboard isn't showing up")
+        }
+        findViewById<LinearLayout>(R.id.row_help_guide_voice).setOnClickListener {
+            openHelpSub(R.id.block_guide_voice, "Voice typing isn't working")
+        }
+        findViewById<LinearLayout>(R.id.row_help_about).setOnClickListener {
+            openHelpSub(R.id.block_help_about, "About, legal and licences")
+        }
+        findViewById<LinearLayout>(R.id.btn_help_back).setOnClickListener {
+            closeHelpSub()
+        }
+        // v2.8.5 — the version comes from the installed package, not
+        // a generated version class: the manual build has no Gradle-
+        // generated one, so that reference would not compile there.
+        val appVersion = "v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+        findViewById<TextView>(R.id.text_help_app_version).text = appVersion
+        findViewById<TextView>(R.id.text_help_about_version).text = appVersion
 
         showPage(0)
         refreshHomeStatus()
@@ -656,6 +722,22 @@ class MainActivity : AppCompatActivity() {
             SettingsStore.keyboardHeight(this)
         ) { v ->
             SettingsStore.prefs(this).edit().putString("keyboard_height", v).apply()
+            refreshSettingsRows()
+        }
+
+        // v2.8.5 — AI Writing Mode as option rows: the same three
+        // choices as the keyboard's Mode panel, writing the same
+        // SettingsStore.tone the keyboard reads.
+        setupOptionRows(
+            findViewById(R.id.segment_ai_writing_mode),
+            listOf(
+                Triple("Original", "Original", "Exact words, punctuation only"),
+                Triple("Refine", "Refine", "Polished, same language"),
+                Triple("Professional", "Professional", "Formal rewrite")
+            ),
+            SettingsStore.tone(this)
+        ) { v ->
+            SettingsStore.prefs(this).edit().putString("tone", v).apply()
             refreshSettingsRows()
         }
 

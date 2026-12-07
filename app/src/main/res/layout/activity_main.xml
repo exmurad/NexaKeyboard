@@ -45,7 +45,7 @@
         android:layout_marginBottom="8dp"
         android:text="Home"
         android:textColor="#FFFFFF"
-        android:textSize="28sp"
+        android:textSize="22sp"
         android:textStyle="bold" />
 
     <!-- Content pages — one visible at a time (MainActivity.showPage). -->
@@ -68,10 +68,13 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Keyboard status card -->
+                <!-- Keyboard status card — v2.8.5 equal-gap rule:
+                     title to first card = 71dp in every tab, like
+                     Settings (24dp base + 47dp here). -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="47dp"
                     android:background="@drawable/bg_section_card"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -256,7 +259,8 @@
                         android:id="@+id/btn_wb_add_plus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:padding="4dp"
+                        android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
                         android:text="+"
                         android:textColor="#FFFFFF"
                         android:textSize="26sp"
@@ -266,7 +270,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="0dp"
                     android:text="Shortcuts you added — type a shortcut to see the full text in the suggestion bar."
                     android:textColor="#97A8B4"
                     android:textSize="14sp" />
@@ -274,7 +278,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="0dp"
                     android:background="@drawable/bg_section_card"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -327,86 +331,506 @@
         </ScrollView>
 
         <!-- ================= HELP ================= -->
-        <ScrollView
+                <!-- ================= HELP ================= -->
+        <!-- v2.8.5 — rebuilt like the VPN's Help and Support (Murad,
+             7 Dec 2026): Quick Guides card, Contact Support card
+             (Message Us + WhatsApp link, no number shown), Legal,
+             App details. Guide rows open their own sub-page
+             (help_sub), mirroring the Settings sub-pages. -->
+        <FrameLayout
             android:id="@+id/page_help"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="#1D3446"
             android:visibility="gone">
 
-            <LinearLayout
+            <!-- Help list -->
+            <ScrollView
+                android:id="@+id/help_list"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#1D3446"
-                android:orientation="vertical"
-                android:padding="16dp">
+                android:layout_height="match_parent"
+                android:background="#1D3446">
 
-                <!-- WhatsApp contact — tap the card (or the button) to
-                     open a WhatsApp chat with Murad. -->
                 <LinearLayout
-                    android:id="@+id/help_whatsapp_card"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_section_card"
-                    android:clickable="true"
-                    android:focusable="true"
+                    android:background="#1D3446"
                     android:orientation="vertical"
                     android:padding="16dp">
+
+                    <!-- Quick Guides — first header 20dp below the
+                         column top, first card 8dp below it: title
+                         to first card = 71dp, same as Settings
+                         (equal-gap rule, v2.8.5). -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:text="Quick Guides"
+                        android:textColor="#A3B4C2"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:id="@+id/help_guides_card"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_dark_panel"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/row_help_guide_howto"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="12dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="How to use the app"
+                                android:src="@drawable/ic_keyboard"
+                                android:tint="#FFFFFF" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:text="How to use the app"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
+                            android:id="@+id/row_help_guide_keyboard"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="12dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Keyboard isn't showing up"
+                                android:src="@drawable/ic_key"
+                                android:tint="#FFFFFF" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:text="Keyboard isn't showing up"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
+                            android:id="@+id/row_help_guide_voice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="12dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Voice typing isn't working"
+                                android:src="@drawable/ic_mic"
+                                android:tint="#FFFFFF" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:text="Voice typing isn't working"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Contact Support -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:text="Contact Support"
+                        android:textColor="#A3B4C2"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:id="@+id/help_contact_card"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_section_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Have questions?"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Our customer support is available 24/7."
+                            android:textColor="#97A8B4"
+                            android:textSize="14sp" />
+
+                        <Button
+                            android:id="@+id/btn_help_message_us"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_teal_pill"
+                            android:text="Message Us"
+                            android:textColor="#FFFFFF"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <!-- WhatsApp link — tap to chat; the number
+                             itself is never shown (Murad, 7 Dec). -->
+                        <TextView
+                            android:id="@+id/text_help_whatsapp_link"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Chat on WhatsApp"
+                            android:textColor="#14BD9C"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Legal -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:text="Legal"
+                        android:textColor="#A3B4C2"
+                        android:textSize="14sp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_dark_panel"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/row_help_about"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="12dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="About, legal and licences"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- App details — version on the right, like the VPN. -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="App details"
+                            android:textColor="#FFFFFF"
+                            android:textSize="16sp" />
+
+                        <TextView
+                            android:id="@+id/text_help_app_version"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="v2.8.5"
+                            android:textColor="#97A8B4"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- Help sub-page (guide / About) — mirrors settings_sub. -->
+            <ScrollView
+                android:id="@+id/help_sub"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#1D3446"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#1D3446"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <!-- Back row: arrow + sub-page title. -->
+                    <LinearLayout
+                        android:id="@+id/btn_help_back"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp">
 
                         <ImageView
                             android:layout_width="24dp"
                             android:layout_height="24dp"
-                            android:contentDescription="WhatsApp"
-                            android:src="@drawable/ic_chat"
+                            android:contentDescription="Back"
+                            android:src="@drawable/ic_back_arrow_filled"
                             android:tint="#FFFFFF" />
 
                         <TextView
+                            android:id="@+id/text_help_sub_title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:text="WhatsApp"
+                            android:layout_marginStart="8dp"
+                            android:text="How to use the app"
                             android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textSize="20sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/help_whatsapp_number"
+                    <!-- How to use the app -->
+                    <LinearLayout
+                        android:id="@+id/block_guide_howto"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="+8801711753575"
-                        android:textColor="#FFFFFF"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
-                    <TextView
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:lineSpacingExtra="4dp"
+                                android:text="Enable NexaKeyboard in your system settings, then choose it as your keyboard.
+
+Tap the language key to switch between Bangla and English.
+
+Tap the mic for voice typing — it needs a Gemini API key (Settings → AI).
+
+Save words and shortcuts in Dictionary — type a shortcut to see the full text in the suggestion bar."
+                                android:textColor="#FFFFFF"
+                                android:textSize="15sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Keyboard isn't showing up -->
+                    <LinearLayout
+                        android:id="@+id/block_guide_keyboard"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="Questions about NexaKeyboard? Tap to chat on WhatsApp."
-                        android:textColor="#97A8B4"
-                        android:textSize="14sp" />
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:lineSpacingExtra="4dp"
+                                android:text="Make sure NexaKeyboard is enabled in system settings.
+
+Tap a text field, then switch to NexaKeyboard from the keyboard switcher.
+
+If it still doesn't appear, restart your phone."
+                                android:textColor="#FFFFFF"
+                                android:textSize="15sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Voice typing isn't working -->
+                    <LinearLayout
+                        android:id="@+id/block_guide_voice"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:lineSpacingExtra="4dp"
+                                android:text="Add a Gemini API key in Settings → AI → Gemini API key.
+
+Allow the microphone permission for NexaKeyboard.
+
+Check your internet connection — voice typing needs it."
+                                android:textColor="#FFFFFF"
+                                android:textSize="15sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- About -->
+                    <LinearLayout
+                        android:id="@+id/block_help_about"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="NexaKeyboard"
+                                android:textColor="#FFFFFF"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/text_help_about_version"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="v2.8.5"
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="Copyright © 2026 Murad"
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="All rights reserved."
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
 
-                <Button
-                    android:id="@+id/btn_help_whatsapp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_dark_button"
-                    android:text="Open WhatsApp"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </ScrollView>
 
         <!-- ================= SETTINGS ================= -->
         <!-- v2.8.2 — VPN-style (Murad, 7 Dec 2026): groups of rows
@@ -848,6 +1272,69 @@
                                 android:checked="false"
                                 android:thumbTint="#FFFFFF"
                                 android:trackTint="@color/switch_track_tint" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <!-- v2.8.5 — AI Writing Mode (Murad, 7 Dec):
+                             same choice as the keyboard's Mode panel
+                             (Original / Refine / Professional), in the
+                             Keyboard section of Settings. The keyboard
+                             itself is untouched. -->
+                        <LinearLayout
+                            android:id="@+id/row_ai_writing_mode"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="12dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="AI Writing Mode"
+                                android:src="@drawable/ic_tone"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="AI Writing Mode"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_ai_writing_mode"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Refine"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1518,6 +2005,26 @@
                              Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_key_shape"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- AI Writing Mode -->
+                    <LinearLayout
+                        android:id="@+id/block_ai_writing_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <!-- v2.8.5 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list. -->
+                        <LinearLayout
+                            android:id="@+id/segment_ai_writing_mode"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_dark_panel"
