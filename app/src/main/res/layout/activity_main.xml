@@ -239,58 +239,74 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Dictionary with Shortcuts — heading + add (+) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Dictionary with Shortcuts"
-                        android:textColor="#FFFFFF"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btn_wb_add_plus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp"
-                        android:text="+"
-                        android:textColor="#FFFFFF"
-                        android:textSize="26sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
+                <!-- v2.8.6 — Dictionary tab, Settings-style (Murad,
+                     7 Dec 2026): small grey section headers like the
+                     Settings group headers; no descriptions; each list
+                     shows 5 rows, then scrolls inside its own card;
+                     Add shortcut is a row in the Dictionary card. -->
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="0dp"
-                    android:text="Shortcuts you added — type a shortcut to see the full text in the suggestion bar."
-                    android:textColor="#97A8B4"
+                    android:layout_marginTop="20dp"
+                    android:text="Dictionary with Shortcuts"
+                    android:textColor="#A3B4C2"
                     android:textSize="14sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="0dp"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_section_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:orientation="vertical">
 
-                    <!-- Rows are added in code (refreshWordBank).
-                         v2.8.4 — the add form is gone from here; the +
-                         next to the heading opens the add-word window. -->
-                    <LinearLayout
-                        android:id="@+id/layout_wordbank_dictionary"
+                    <ScrollView
+                        android:id="@+id/scroll_wordbank_dictionary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical" />
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/layout_wordbank_dictionary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </ScrollView>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#253C4A" />
+
+                    <LinearLayout
+                        android:id="@+id/row_wb_add"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="+"
+                            android:textColor="#FFFFFF"
+                            android:textSize="22sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:text="Add shortcut"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- Learned Dictionary -->
@@ -299,17 +315,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
                     android:text="Learned Dictionary"
-                    android:textColor="#FFFFFF"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/text_learned_dict_desc"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Long-press a suggestion with a + to save it here."
-                    android:textColor="#97A8B4"
+                    android:textColor="#A3B4C2"
                     android:textSize="14sp" />
 
                 <LinearLayout
@@ -317,15 +323,132 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:background="@drawable/bg_section_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:orientation="vertical">
 
-                    <!-- Rows are added in code (refreshWordBank). -->
-                    <LinearLayout
-                        android:id="@+id/layout_wordbank_learned"
+                    <ScrollView
+                        android:id="@+id/scroll_wordbank_learned"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical" />
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/layout_wordbank_learned"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </ScrollView>
+                </LinearLayout>
+
+                <!-- v2.8.6 — learning controls moved here from
+                     Settings (Typing): the switch + Clear row live
+                     with the dictionary now. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:background="@drawable/bg_section_card"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/row_learn_suggestions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="Suggestions learning"
+                            android:src="@drawable/ic_dictionary"
+                            android:tint="#FFFFFF" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Suggestions learning"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Learn from my typing"
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_learn_suggestions"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:thumbTint="#FFFFFF"
+                            android:trackTint="@color/switch_track_tint" />
+                    </LinearLayout>
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#253C4A" />
+
+                    <LinearLayout
+                        android:id="@+id/row_clear_learned"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Clear learned words"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Delete everything learned"
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="Delete"
+                            android:src="@drawable/ic_delete_trash"
+                            android:tint="#FFFFFF" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
@@ -1650,121 +1773,6 @@ Check your internet connection — voice typing needs it."
                                 android:src="@drawable/ic_chevron_right"
                                 android:tint="#FFFFFF" />
                         </LinearLayout>
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="#253C4A" />
-
-                        <LinearLayout
-                            android:id="@+id/row_learn_suggestions"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:background="?attr/selectableItemBackground"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
-                            android:paddingStart="16dp"
-                            android:paddingEnd="16dp">
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="Suggestions learning"
-                                android:src="@drawable/ic_dictionary"
-                                android:tint="#FFFFFF" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Suggestions learning"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="16sp" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:text="Learn from my typing"
-                                    android:textColor="#97A8B4"
-                                    android:textSize="14sp" />
-                            </LinearLayout>
-
-                            <Switch
-                                android:id="@+id/switch_learn_suggestions"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:checked="true"
-                                android:thumbTint="#FFFFFF"
-                                android:trackTint="@color/switch_track_tint" />
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="#253C4A" />
-
-                        <LinearLayout
-                            android:id="@+id/row_clear_learned"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:background="?attr/selectableItemBackground"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="12dp"
-                            android:paddingStart="16dp"
-                            android:paddingEnd="16dp">
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="Clear learned words"
-                                android:src="@drawable/ic_delete_trash"
-                                android:tint="#FFFFFF" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Clear learned words"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="16sp" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:text="Delete everything learned"
-                                    android:textColor="#97A8B4"
-                                    android:textSize="14sp" />
-                            </LinearLayout>
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="Open"
-                                android:src="@drawable/ic_chevron_right"
-                                android:tint="#FFFFFF" />
-                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- AI -->
@@ -2220,7 +2228,49 @@ Check your internet connection — voice typing needs it."
         android:layout_height="1dp"
         android:background="#253C4A" />
 
-    <LinearLayout
+            <!-- v2.8.6 — Undo bar for Learned Dictionary deletes: sits
+             just above the bottom nav, only while an undo is offered. -->
+        <LinearLayout
+            android:id="@+id/layout_wb_undo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_dark_panel"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/text_wb_undo_msg"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/btn_wb_undo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="4dp"
+                android:text="Undo"
+                android:textColor="#14BD9C"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+<LinearLayout
         android:id="@+id/nav_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

@@ -11,6 +11,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableString
@@ -210,6 +212,8 @@ class MainActivity : AppCompatActivity() {
         // never to a half-open sub-page.
         closeSettingsSub()
         closeHelpSub()
+        // v2.8.6 — the Undo bar belongs to the Dictionary tab only.
+        hideWordBankUndo()
         tabIconIds.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(
                 if (i == index) Color.WHITE else Color.parseColor("#B8C6D1")
@@ -357,26 +361,42 @@ class MainActivity : AppCompatActivity() {
             activeKey?.name ?: "No key added"
     }
 
-    /** Dictionary lists — shortcuts + learned words. */
+    // v2.8.6 — Undo for Learned Dictionary deletes: the deleted
+    // word + its position, restored if Undo is tapped within 5s.
+    private val wbUndoHandler = Handler(Looper.getMainLooper())
+    private var wbUndoRunnable: Runnable? = null
+    private var wbUndoWord: String? = null
+    private var wbUndoIndex: Int = -1
+
+    private fun wbDp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** Dictionary lists — shortcuts + learned words.
+     *  v2.8.6 — Settings-style rows (Murad, 7 Dec 2026): a small
+     *  muted dot before each word, 15sp words, a 1dp divider
+     *  between rows, and a small boxed ✕ (20dp box, 10sp ✕) whose
+     *  tap zone is the full row height (48dp). Each list shows 5
+     *  rows, then scrolls inside its own card. Shortcut rows are
+     *  two lines (shortcut + full text). */
     private fun refreshWordBank() {
         val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
         dictContainer.removeAllViews()
         val entries = SettingsStore.dictionaryEntries(this)
         if (entries.isEmpty()) {
-            dictContainer.addView(wordBankEmptyText("No shortcuts yet — tap + to add one."))
+            dictContainer.addView(wordBankEmptyText("No shortcuts yet."))
         } else {
-            entries.forEach { e ->
-                dictContainer.addView(wordBankRow("${e.shortcut}  →  ${e.word}") {
-                    SettingsStore.saveDictionaryEntries(
-                        this,
-                        SettingsStore.dictionaryEntries(this).filter {
-                            it.shortcut != e.shortcut || it.word != e.word
-                        }
-                    )
-                    refreshWordBank()
+            entries.forEachIndexed { i, e ->
+                if (i > 0) dictContainer.addView(wordBankDivider())
+                dictContainer.addView(wordBankShortcutRow(e.shortcut, e.word) {
+                    confirmDeleteShortcut(e)
                 })
             }
         }
+        val dictScroll = findViewById<ScrollView>(R.id.scroll_wordbank_dictionary)
+        val dictRows = entries.size.coerceAtMost(5)
+        dictScroll.layoutParams.height = if (entries.isEmpty()) wbDp(42)
+        else dictRows * wbDp(61) + (dictRows - 1) * wbDp(1)
+        dictScroll.requestLayout()
+
         val learnedContainer = findViewById<LinearLayout>(R.id.layout_wordbank_learned)
         learnedContainer.removeAllViews()
         val learned = SettingsStore.learnedDictionaryEntries(this)
@@ -385,16 +405,80 @@ class MainActivity : AppCompatActivity() {
                 "No learned words yet — long-press a suggestion in the strip to save one."
             ))
         } else {
-            learned.forEach { w ->
+            learned.forEachIndexed { i, w ->
+                if (i > 0) learnedContainer.addView(wordBankDivider())
                 learnedContainer.addView(wordBankRow(w) {
-                    SettingsStore.saveLearnedDictionaryEntries(
-                        this,
-                        SettingsStore.learnedDictionaryEntries(this).filter { it != w }
-                    )
-                    refreshWordBank()
+                    deleteLearnedWord(w)
                 })
             }
         }
+        val learnedScroll = findViewById<ScrollView>(R.id.scroll_wordbank_learned)
+        val learnedRows = learned.size.coerceAtMost(5)
+        learnedScroll.layoutParams.height = if (learned.isEmpty()) wbDp(42)
+        else learnedRows * wbDp(48) + (learnedRows - 1) * wbDp(1)
+        learnedScroll.requestLayout()
+    }
+
+    // v2.8.6 — Dictionary shortcut delete asks first (Murad): a
+    // wrong tap used to delete the shortcut at once, with no way back.
+    private fun confirmDeleteShortcut(e: SettingsStore.DictionaryEntry) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete shortcut?")
+            .setMessage("Delete '${e.shortcut}'?")
+            .setPositiveButton("Delete") { _, _ ->
+                SettingsStore.saveDictionaryEntries(
+                    this,
+                    SettingsStore.dictionaryEntries(this).filter {
+                        it.shortcut != e.shortcut || it.word != e.word
+                    }
+                )
+                refreshWordBank()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // v2.8.6 — Learned word delete: gone at once, but Undo brings
+    // it back for 5 seconds (Murad).
+    private fun deleteLearnedWord(w: String) {
+        val learned = SettingsStore.learnedDictionaryEntries(this)
+        val index = learned.indexOf(w)
+        if (index < 0) return
+        SettingsStore.saveLearnedDictionaryEntries(
+            this, learned.filter { it != w }
+        )
+        refreshWordBank()
+        showWordBankUndo(w, index)
+    }
+
+    private fun showWordBankUndo(word: String, index: Int) {
+        wbUndoWord = word
+        wbUndoIndex = index
+        findViewById<TextView>(R.id.text_wb_undo_msg).text = "Deleted '$word'"
+        findViewById<LinearLayout>(R.id.layout_wb_undo).visibility = View.VISIBLE
+        wbUndoRunnable?.let { wbUndoHandler.removeCallbacks(it) }
+        val r = Runnable { hideWordBankUndo() }
+        wbUndoRunnable = r
+        wbUndoHandler.postDelayed(r, 5000)
+    }
+
+    private fun hideWordBankUndo() {
+        wbUndoRunnable?.let { wbUndoHandler.removeCallbacks(it) }
+        wbUndoRunnable = null
+        wbUndoWord = null
+        wbUndoIndex = -1
+        findViewById<LinearLayout>(R.id.layout_wb_undo).visibility = View.GONE
+    }
+
+    private fun undoWordBankDelete() {
+        val word = wbUndoWord ?: return
+        val index = wbUndoIndex
+        val learned = SettingsStore.learnedDictionaryEntries(this).toMutableList()
+        if (index in 0..learned.size) learned.add(index, word)
+        else learned.add(word)
+        SettingsStore.saveLearnedDictionaryEntries(this, learned)
+        hideWordBankUndo()
+        refreshWordBank()
     }
 
     // v2.8.4 — Add-word window: opens on top from the + next to
@@ -428,27 +512,93 @@ class MainActivity : AppCompatActivity() {
             this.text = text
             setTextColor(Color.parseColor("#A3B4C2"))
             textSize = 15f
+            setPadding(wbDp(16), wbDp(12), wbDp(16), wbDp(12))
         }
 
+    private fun wordBankDivider(): View =
+        View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(1)
+            )
+            setBackgroundColor(Color.parseColor("#253C4A"))
+        }
+
+    private fun wordBankDot(): View =
+        View(this).apply {
+            background = ContextCompat.getDrawable(
+                this@MainActivity, R.drawable.bg_dot
+            )
+            layoutParams = LinearLayout.LayoutParams(wbDp(6), wbDp(6)).apply {
+                marginEnd = wbDp(12)
+            }
+        }
+
+    // One learned word: dot + word (15sp) + boxed ✕ on the right.
+    // The row is 48dp tall (the delete box's tap zone).
     private fun wordBankRow(text: String, onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(wbDp(16), 0, 0, 0)
+            addView(wordBankDot())
             addView(TextView(this@MainActivity).apply {
                 this.text = text
                 setTextColor(Color.WHITE)
-                textSize = 16f
+                textSize = 15f
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
             })
+            addView(wordBankDeleteBox(onDelete))
+        }
+
+    // One shortcut: dot + shortcut (15sp) over its full text
+    // (14sp, muted) + boxed ✕ on the right. Two lines, 61dp.
+    private fun wordBankShortcutRow(shortcut: String, word: String, onDelete: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(wbDp(16), wbDp(12), 0, wbDp(12))
+            addView(wordBankDot())
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+                addView(TextView(this@MainActivity).apply {
+                    this.text = shortcut
+                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                })
+                addView(TextView(this@MainActivity).apply {
+                    this.text = word
+                    setTextColor(Color.parseColor("#97A8B4"))
+                    textSize = 14f
+                    setPadding(0, wbDp(2), 0, 0)
+                })
+            })
+            addView(wordBankDeleteBox(onDelete))
+        }
+
+    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 48dp
+    // tap zone (the full row height), so it stays easy to tap
+    // even though the box itself is small.
+    private fun wordBankDeleteBox(onDelete: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(wbDp(48), wbDp(48))
             addView(TextView(this@MainActivity).apply {
                 this.text = "✕"
+                gravity = Gravity.CENTER
                 setTextColor(Color.parseColor("#A3B4C2"))
-                textSize = 18f
-                setPadding(24, 8, 8, 8)
-                setOnClickListener { onDelete() }
+                textSize = 10f
+                background = ContextCompat.getDrawable(
+                    this@MainActivity, R.drawable.bg_delete_box
+                )
+                layoutParams = LinearLayout.LayoutParams(wbDp(20), wbDp(20))
             })
+            setOnClickListener { onDelete() }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -535,19 +685,14 @@ class MainActivity : AppCompatActivity() {
             imm.showInputMethodPicker()
         }
 
-        // v2.8.4 — Dictionary tab: the + next to "Dictionary with
-        // Shortcuts" opens the add-word window (the old always-visible
-        // form is gone); the "Learned Dictionary" description shows
-        // the + the way the suggestion strip shows it (small, raised).
-        findViewById<TextView>(R.id.btn_wb_add_plus).setOnClickListener {
+        // v2.8.6 — Dictionary tab: "Add shortcut" is a row in the
+        // Dictionary card now (the + next to the heading is gone).
+        findViewById<LinearLayout>(R.id.row_wb_add).setOnClickListener {
             showAddWordDialog()
         }
-        val learnedDesc = findViewById<TextView>(R.id.text_learned_dict_desc)
-        val descText = "Long-press a suggestion with a + to save it here."
-        val plusAt = descText.indexOf('+')
-        learnedDesc.text = SpannableString(descText).apply {
-            setSpan(SuperscriptSpan(), plusAt, plusAt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(RelativeSizeSpan(0.6f), plusAt, plusAt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // v2.8.6 — the Undo bar for Learned Dictionary deletes.
+        findViewById<TextView>(R.id.btn_wb_undo).setOnClickListener {
+            undoWordBankDelete()
         }
 
         // Help — v2.8.5 rebuilt like the VPN's Help and Support:
@@ -658,15 +803,28 @@ class MainActivity : AppCompatActivity() {
         // কীবোর্ড মুরাদের লেখা থেকে শিখবে (ডিফল্ট: অন) — বন্ধ
         // থাকলে নতুন কিছু শিখবে না, আগে শেখা ডেটাও সাজেশনে
         // আসবে না; "Clear learned words" শেখা পুরো মুছে ফেলে।
+        // v2.8.6 — both rows moved to the Dictionary tab (Murad);
+        // the wiring below is unchanged, only the place moved.
         val swLearn = findViewById<Switch>(R.id.switch_learn_suggestions)
         swLearn.isChecked = SettingsStore.isLearnEnabled(this)
         swLearn.setOnCheckedChangeListener { _, checked ->
             SettingsStore.setLearnEnabled(this, checked)
         }
-        // v2.8.2 — "Clear learned words" is a row now.
+        // v2.8.6 — "Clear learned words" moved to the Dictionary tab
+        // (no chevron: it opens no page; the trash icon sits on the
+        // right instead). It asks first now, and it clears only the
+        // background learning data — the Learned Dictionary list
+        // above it stays (Murad, 7 Dec 2026).
         findViewById<LinearLayout>(R.id.row_clear_learned).setOnClickListener {
-            SettingsStore.clearLearnedWords(this)
-            Toast.makeText(this, "Learned words cleared", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle("Clear learned words?")
+                .setMessage("Delete all data learned from your typing? Your saved words will stay.")
+                .setPositiveButton("Delete") { _, _ ->
+                    SettingsStore.clearLearnedWords(this)
+                    Toast.makeText(this, "Learned words cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
 
         // v2.5.15 — "Bangla layout" radio removed entirely: the Bijoy
