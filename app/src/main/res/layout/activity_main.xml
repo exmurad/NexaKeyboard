@@ -225,7 +225,7 @@
         </ScrollView>
 
         <!-- ================= WORD BANK ================= -->
-        <ScrollView
+        <androidx.core.widget.NestedScrollView
             android:id="@+id/page_wordbank"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -259,7 +259,7 @@
                     android:background="@drawable/bg_section_card"
                     android:orientation="vertical">
 
-                    <ScrollView
+                    <androidx.core.widget.NestedScrollView
                         android:id="@+id/scroll_wordbank_dictionary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
@@ -269,7 +269,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical" />
-                    </ScrollView>
+                    </androidx.core.widget.NestedScrollView>
 
                     <View
                         android:layout_width="match_parent"
@@ -285,8 +285,8 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -324,7 +324,7 @@
                     android:background="@drawable/bg_section_card"
                     android:orientation="vertical">
 
-                    <ScrollView
+                    <androidx.core.widget.NestedScrollView
                         android:id="@+id/scroll_wordbank_learned"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
@@ -334,7 +334,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical" />
-                    </ScrollView>
+                    </androidx.core.widget.NestedScrollView>
                 </LinearLayout>
 
                 <!-- v2.8.6 — learning controls moved here from
@@ -356,8 +356,8 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -413,8 +413,8 @@
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -449,7 +449,7 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
-        </ScrollView>
+        </androidx.core.widget.NestedScrollView>
 
         <!-- ================= HELP ================= -->
                 <!-- ================= HELP ================= -->
@@ -508,8 +508,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -551,8 +551,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -594,8 +594,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -696,8 +696,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -980,8 +980,8 @@ Check your internet connection — voice typing needs it."
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
@@ -1049,8 +1049,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1119,8 +1119,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1176,8 +1176,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1233,8 +1233,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1291,8 +1291,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1349,8 +1349,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1407,8 +1407,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1470,8 +1470,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1540,8 +1540,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1598,8 +1598,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1656,8 +1656,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1714,8 +1714,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1784,8 +1784,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 

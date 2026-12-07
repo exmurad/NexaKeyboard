@@ -4600,6 +4600,9 @@ class NexaKeyboardService : InputMethodService() {
             }
             row.addView(TextView(this).apply {
                 text = entry.shortcut + " → " + entry.word
+                // v2.8.8-SINGLE-LINE — এক লাইন + ডট ডট (Murad, 8 Dec)
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 textSize = 16f
                 setTextColor(textColor())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

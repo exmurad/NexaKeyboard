@@ -15,7 +15,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
 import android.view.Gravity
@@ -34,6 +37,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.widget.NestedScrollView
 
 /**
  * NexaKeyboard app (v2.8.0 — Home + bottom navigation).
@@ -373,9 +377,9 @@ class MainActivity : AppCompatActivity() {
      *  v2.8.6 — Settings-style rows (Murad, 7 Dec 2026): a small
      *  muted dot before each word, 15sp words, a 1dp divider
      *  between rows, and a small boxed ✕ (20dp box, 10sp ✕) whose
-     *  tap zone is the full row height (48dp). Each list shows 5
+     *  tap zone is the full row height (40dp). Each list shows 5
      *  rows, then scrolls inside its own card. Shortcut rows are
-     *  two lines (shortcut + full text). */
+     *  one line: shortcut → text... (v2.8.8, Murad 8 Dec). */
     private fun refreshWordBank() {
         val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
         dictContainer.removeAllViews()
@@ -390,10 +394,10 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
-        val dictScroll = findViewById<ScrollView>(R.id.scroll_wordbank_dictionary)
+        val dictScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_dictionary)
         val dictRows = entries.size.coerceAtMost(5)
         dictScroll.layoutParams.height = if (entries.isEmpty()) wbDp(42)
-        else dictRows * wbDp(61) + (dictRows - 1) * wbDp(1)
+        else dictRows * wbDp(40) + (dictRows - 1) * wbDp(1)
         dictScroll.requestLayout()
 
         val learnedContainer = findViewById<LinearLayout>(R.id.layout_wordbank_learned)
@@ -411,10 +415,10 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
-        val learnedScroll = findViewById<ScrollView>(R.id.scroll_wordbank_learned)
+        val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
         val learnedRows = learned.size.coerceAtMost(5)
         learnedScroll.layoutParams.height = if (learned.isEmpty()) wbDp(42)
-        else learnedRows * wbDp(48) + (learnedRows - 1) * wbDp(1)
+        else learnedRows * wbDp(40) + (learnedRows - 1) * wbDp(1)
         learnedScroll.requestLayout()
     }
 
@@ -556,7 +560,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     // One learned word: dot + word (15sp) + boxed ✕ on the right.
-    // The row is 48dp tall (the delete box's tap zone).
+    // The row is 40dp tall (the delete box's tap zone).
     private fun wordBankRow(text: String, onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -574,44 +578,46 @@ class MainActivity : AppCompatActivity() {
             addView(wordBankDeleteBox(onDelete))
         }
 
-    // One shortcut: dot + shortcut (15sp) over its full text
-    // (14sp, muted) + pencil (Edit) + boxed ✕ on the right
-    // (v2.8.7 — Edit before Delete, Murad 7 Dec). Two lines, 61dp.
+    // One shortcut, one line (v2.8.8-SHORTCUT-ROW — Murad,
+    // 8 Dec 2026): shortcut → first words... — single line,
+    // ellipsized; same 40dp height as learned rows. Pencil
+    // (Edit) before the boxed ✕, as before.
     private fun wordBankShortcutRow(shortcut: String, word: String, onEdit: () -> Unit, onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(wbDp(16), wbDp(12), 0, wbDp(12))
+            setPadding(wbDp(16), 0, 0, 0)
             addView(wordBankDot())
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                textSize = 15f
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
-                addView(TextView(this@MainActivity).apply {
-                    this.text = shortcut
-                    setTextColor(Color.WHITE)
-                    textSize = 15f
-                })
-                addView(TextView(this@MainActivity).apply {
-                    this.text = word
-                    setTextColor(Color.parseColor("#97A8B4"))
-                    textSize = 14f
-                    setPadding(0, wbDp(2), 0, 0)
-                })
+                text = SpannableStringBuilder().apply {
+                    append(shortcut)
+                    append(" → ")
+                    val start = length
+                    append(word)
+                    setSpan(
+                        ForegroundColorSpan(Color.parseColor("#97A8B4")),
+                        start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
             })
             addView(wordBankEditBox(onEdit))
             addView(wordBankDeleteBox(onDelete))
         }
 
-    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 48dp
+    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 40dp
     // tap zone (the full row height), so it stays easy to tap
     // even though the box itself is small.
     private fun wordBankDeleteBox(onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(wbDp(48), wbDp(48))
+            layoutParams = LinearLayout.LayoutParams(wbDp(40), wbDp(40))
             addView(TextView(this@MainActivity).apply {
                 this.text = "✕"
                 gravity = Gravity.CENTER
@@ -626,12 +632,12 @@ class MainActivity : AppCompatActivity() {
         }
 
     // v2.8.7 — Edit (পেনসিল): Delete বক্সের আগে বসে (Murad,
-    // 7 Dec) — একই 48dp ট্যাপ জোন, 20dp পেনসিল আইকন।
+    // 7 Dec) — একই 40dp ট্যাপ জোন, 20dp পেনসিল আইকন।
     private fun wordBankEditBox(onEdit: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(wbDp(48), wbDp(48))
+            layoutParams = LinearLayout.LayoutParams(wbDp(40), wbDp(40))
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_edit_pencil)
                 setColorFilter(Color.parseColor("#A3B4C2"))
