@@ -17,6 +17,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
@@ -26,7 +27,15 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 /**
- * NexaKeyboard Settings (v2.7).
+ * NexaKeyboard app (v2.8.0 — Home + bottom navigation).
+ *
+ * v2.8.0 — Home page + bottom navigation (Home / Word Bank / Help /
+ * Settings). The app opens on Home now; the old settings live in the
+ * Settings tab, regrouped into Keyboard / Theme / Typing / AI.
+ * Word Bank manages Dictionary shortcuts + learned words on the big
+ * screen; Help opens a WhatsApp chat with Murad (+8801711753575).
+ * Every old settings view ID is unchanged, so the wiring below is
+ * untouched — only tab switching + the three new pages are new.
  *
  * v2.7.0 redesign (Hazari-style): every section sits in a
  * rounded-corner card with its title outside, above the card.
@@ -56,6 +65,27 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQUEST_MIC = 1001
+
+        /** v2.8.0 — Murad's WhatsApp number, shown on the Help tab. */
+        const val WHATSAPP_NUMBER = "+8801711753575"
+
+        /** wa.me link for the Help tab — digits only, no '+' or spaces. */
+        fun whatsappLink(number: String): String =
+            "https://wa.me/" + number.filter { it.isDigit() }
+
+        /** Home status line for (enabled, current). Pure — the test
+         *  script (test-v280.kt) mirrors this mapping exactly. */
+        fun homeStatusText(enabled: Boolean, current: Boolean): String = when {
+            current -> "NexaKeyboard is active"
+            enabled -> "NexaKeyboard is enabled"
+            else -> "NexaKeyboard is not enabled yet"
+        }
+
+        fun homeStatusSub(enabled: Boolean, current: Boolean): String = when {
+            current -> "You are typing with NexaKeyboard."
+            enabled -> "It is enabled, but another keyboard is currently selected."
+            else -> "Enable it in system settings to start typing with it."
+        }
     }
 
     /**
@@ -96,6 +126,145 @@ class MainActivity : AppCompatActivity() {
             container.addView(tv)
         }
     }
+
+    // ---------- v2.8.0 — Bottom navigation pages ----------
+    private var currentPage = 0
+    private val pageIds = listOf(
+        R.id.page_home, R.id.page_wordbank, R.id.page_help, R.id.page_settings
+    )
+    private val pageTitles = listOf("Home", "Word Bank", "Help", "Settings")
+    private val tabIds = listOf(
+        R.id.tab_home, R.id.tab_wordbank, R.id.tab_help, R.id.tab_settings
+    )
+    private val tabIconIds = listOf(
+        R.id.tab_home_icon, R.id.tab_wordbank_icon,
+        R.id.tab_help_icon, R.id.tab_settings_icon
+    )
+    private val tabLabelIds = listOf(
+        R.id.tab_home_label, R.id.tab_wordbank_label,
+        R.id.tab_help_label, R.id.tab_settings_label
+    )
+
+    private fun showPage(index: Int) {
+        currentPage = index
+        pageIds.forEachIndexed { i, id ->
+            findViewById<View>(id).visibility =
+                if (i == index) View.VISIBLE else View.GONE
+        }
+        findViewById<TextView>(R.id.text_header_title).text = pageTitles[index]
+        tabIconIds.forEachIndexed { i, id ->
+            findViewById<ImageView>(id).setColorFilter(
+                if (i == index) Color.WHITE else Color.parseColor("#8A9BB0")
+            )
+        }
+        tabLabelIds.forEachIndexed { i, id ->
+            val tv = findViewById<TextView>(id)
+            tv.setTextColor(
+                if (i == index) Color.WHITE else Color.parseColor("#8A9BB0")
+            )
+            tv.setTypeface(null, if (i == index) Typeface.BOLD else Typeface.NORMAL)
+        }
+        if (index == 0) refreshHomeStatus()
+        if (index == 1) refreshWordBank()
+    }
+
+    private fun isKeyboardEnabled(): Boolean {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        return imm.enabledInputMethodList.any { it.packageName == packageName }
+    }
+
+    private fun isKeyboardCurrent(): Boolean {
+        val current = Settings.Secure.getString(
+            contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD
+        ) ?: ""
+        return current.startsWith(packageName)
+    }
+
+    /** Home status card — live state, no fake data. */
+    private fun refreshHomeStatus() {
+        val enabled = isKeyboardEnabled()
+        val current = isKeyboardCurrent()
+        findViewById<TextView>(R.id.home_status_text).text =
+            homeStatusText(enabled, current)
+        findViewById<TextView>(R.id.home_status_sub).text =
+            homeStatusSub(enabled, current)
+        findViewById<Button>(R.id.home_btn_enable).visibility =
+            if (!enabled) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.home_btn_pick).visibility =
+            if (enabled && !current) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.home_mode_text).text = SettingsStore.tone(this)
+        val activeKey = SettingsStore.apiKeys(this).firstOrNull { it.active }
+        findViewById<TextView>(R.id.home_key_text).text =
+            activeKey?.name ?: "No key added"
+    }
+
+    /** Word Bank lists — Dictionary shortcuts + learned words. */
+    private fun refreshWordBank() {
+        val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
+        dictContainer.removeAllViews()
+        val entries = SettingsStore.dictionaryEntries(this)
+        if (entries.isEmpty()) {
+            dictContainer.addView(wordBankEmptyText("No shortcuts yet — add one below."))
+        } else {
+            entries.forEach { e ->
+                dictContainer.addView(wordBankRow("${e.shortcut}  →  ${e.word}") {
+                    SettingsStore.saveDictionaryEntries(
+                        this,
+                        SettingsStore.dictionaryEntries(this).filter {
+                            it.shortcut != e.shortcut || it.word != e.word
+                        }
+                    )
+                    refreshWordBank()
+                })
+            }
+        }
+        val learnedContainer = findViewById<LinearLayout>(R.id.layout_wordbank_learned)
+        learnedContainer.removeAllViews()
+        val learned = SettingsStore.learnedDictionaryEntries(this)
+        if (learned.isEmpty()) {
+            learnedContainer.addView(wordBankEmptyText(
+                "No learned words yet — long-press a suggestion in the strip to save one."
+            ))
+        } else {
+            learned.forEach { w ->
+                learnedContainer.addView(wordBankRow(w) {
+                    SettingsStore.saveLearnedDictionaryEntries(
+                        this,
+                        SettingsStore.learnedDictionaryEntries(this).filter { it != w }
+                    )
+                    refreshWordBank()
+                })
+            }
+        }
+    }
+
+    private fun wordBankEmptyText(text: String): TextView =
+        TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor("#8A9BB0"))
+            textSize = 15f
+        }
+
+    private fun wordBankRow(text: String, onDelete: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                this.text = text
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+            })
+            addView(TextView(this@MainActivity).apply {
+                this.text = "✕"
+                setTextColor(Color.parseColor("#8A9BB0"))
+                textSize = 18f
+                setPadding(24, 8, 8, 8)
+                setOnClickListener { onDelete() }
+            })
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // v2.5.4-diag — install the crash handler before super.onCreate,
@@ -139,6 +308,49 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btn_close_settings).setOnClickListener {
             finish()
         }
+
+        // ---------- v2.8.0 — Bottom navigation (Home / Word Bank /
+        // Help / Settings). The app opens on Home now, not Settings.
+        tabIds.forEachIndexed { i, id ->
+            findViewById<LinearLayout>(id).setOnClickListener { showPage(i) }
+        }
+
+        // Home page — same actions as the Settings buttons.
+        findViewById<Button>(R.id.home_btn_enable).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        findViewById<Button>(R.id.home_btn_pick).setOnClickListener {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showInputMethodPicker()
+        }
+
+        // Word Bank — add a dictionary shortcut.
+        findViewById<Button>(R.id.btn_wb_add).setOnClickListener {
+            val s = findViewById<EditText>(R.id.input_wb_shortcut).text.toString().trim()
+            val w = findViewById<EditText>(R.id.input_wb_word).text.toString().trim()
+            if (s.isEmpty() || w.isEmpty()) {
+                Toast.makeText(this, "Enter both a shortcut and a word", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val updated = SettingsStore.dictionaryEntries(this)
+                .filter { it.shortcut != s } + SettingsStore.DictionaryEntry(s, w)
+            SettingsStore.saveDictionaryEntries(this, updated)
+            findViewById<EditText>(R.id.input_wb_shortcut).text.clear()
+            findViewById<EditText>(R.id.input_wb_word).text.clear()
+            refreshWordBank()
+            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+        }
+
+        // Help — open a WhatsApp chat with Murad.
+        val openWhatsApp = {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappLink(WHATSAPP_NUMBER))))
+        }
+        findViewById<LinearLayout>(R.id.help_whatsapp_card).setOnClickListener { openWhatsApp() }
+        findViewById<Button>(R.id.btn_help_whatsapp).setOnClickListener { openWhatsApp() }
+
+        showPage(0)
+        refreshHomeStatus()
+        refreshWordBank()
 
         // ---------- 2. Gemini API key — v2.5.13 new design
         // (Murad's picture): multiple keys, masked key on a card,
@@ -338,6 +550,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshMicStatus()
         refreshApiKeyList()
+        refreshHomeStatus()
+        refreshWordBank()
     }
 
     // refreshDictionaryList — v2.7.10 (২)-এ তোলা: ডিকশনারি এখন
