@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.14 — ডার্ক বাটন: চালু থাকলে ডার্ক ধূসর #1E293B, বন্ধ
-     (disabled) থাকলে আরও গাঢ় #111827 — যাতে "অনুমতি দেওয়া
+<!-- v2.5.14 — ডার্ক বাটন: চালু থাকলে #3F515B, বন্ধ
+     (disabled) থাকলে আরও গাঢ় #253C4A (v2.8.3 — ভিপিএন-ধাঁচের
+     রং, মুরাদের ছবি থেকে হুবহু নেওয়া) — যাতে "অনুমতি দেওয়া
      আছে ✓"-এর মতো বন্ধ বাটনও চেনা যায়। -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_enabled="false">
         <shape android:shape="rectangle">
-            <solid android:color="#111827" />
+            <solid android:color="#253C4A" />
             <corners android:radius="4dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#1E293B" />
+            <solid android:color="#3F515B" />
             <corners android:radius="4dp" />
         </shape>
     </item>

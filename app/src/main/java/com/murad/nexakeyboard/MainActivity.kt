@@ -30,10 +30,10 @@ import androidx.core.content.ContextCompat
 /**
  * NexaKeyboard app (v2.8.0 — Home + bottom navigation).
  *
- * v2.8.0 — Home page + bottom navigation (Home / Word Bank / Help /
+ * v2.8.0 — Home page + bottom navigation (Home / Dictionary / Help /
  * Settings). The app opens on Home now; the old settings live in the
  * Settings tab, regrouped into Keyboard / Theme / Typing / AI.
- * Word Bank manages Dictionary shortcuts + learned words on the big
+ * The Dictionary tab manages shortcuts + learned words on the big
  * screen; Help opens a WhatsApp chat with Murad (+8801711753575).
  * Every old settings view ID is unchanged, so the wiring below is
  * untouched — only tab switching + the three new pages are new.
@@ -49,11 +49,13 @@ import androidx.core.content.ContextCompat
  *
  * v2.7.0 redesign (Hazari-style): every section sits in a
  * rounded-corner card with its title outside, above the card.
- * Choice options are single-row segmented controls (setupSegmented)
- * instead of vertical RadioGroups — the selected option gets a
- * highlighted pill background. Switches sit at the right end of
- * their row. Functionality is unchanged — same prefs, same names,
- * only the layout changed.
+ * v2.8.3 — the choice options are option rows now (setupOptionRows):
+ * one row per option in a card, title + subtitle, the selected
+ * row shows a white check — the old segmented controls are gone.
+ * Switches sit at the right end of their row. Functionality is
+ * unchanged — same prefs, same names, only the layout changed.
+ * Colours are the VPN sample's exact palette (page #1D3446, card
+ * #334A58, subtitle #97A8B4, muted #A3B4C2, divider #253C4A).
  *
  * Sections (top to bottom): microphone permission, Gemini API key
  * (save / update / clear / REAL test that calls Gemini), enable /
@@ -99,41 +101,72 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * v2.7.0 — Hazari-style segmented control: one row of options
-     * on a slate track (bg_segment_track); the selected option gets
-     * the darker pill (bg_segment_selected) + white bold text,
-     * the rest stay grey. Tapping an option saves it via onSelect
-     * and re-renders the row with the new selection.
+     * v2.8.3 — option rows (replaces the v2.7.0 segmented controls):
+     * the choices sit in a card, one row per option — title +
+     * subtitle, like the Settings list — and the selected row
+     * shows a white check (ic_done_check) at the right. Tapping
+     * a row saves it via onSelect and re-renders with the new
+     * selection. Same prefs, same names — only the look changed
+     * (Murad: the sub-pages were the old design copied in).
      */
-    private fun setupSegmented(
+    private fun setupOptionRows(
         container: LinearLayout,
-        options: List<Pair<String, String>>,
+        options: List<Triple<String, String, String>>,
         current: String,
         onSelect: (String) -> Unit
     ) {
         container.removeAllViews()
-        for ((value, label) in options) {
-            val tv = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                textSize = 15f
-                setPadding(0, 20, 0, 20)
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                ).apply { setMargins(4, 4, 4, 4) }
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+        options.forEachIndexed { index, (value, title, subtitle) ->
+            if (index > 0) {
+                container.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+                    )
+                    setBackgroundColor(Color.parseColor("#253C4A"))
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val out = android.util.TypedValue()
+                theme.resolveAttribute(
+                    android.R.attr.selectableItemBackground, out, true
+                )
+                setBackgroundResource(out.resourceId)
+                setPadding(dp(16), dp(12), dp(16), dp(12))
                 setOnClickListener {
                     onSelect(value)
-                    setupSegmented(container, options, value, onSelect)
+                    setupOptionRows(container, options, value, onSelect)
                 }
             }
-            if (value == current) {
-                tv.setBackgroundResource(R.drawable.bg_segment_selected)
-                tv.setTextColor(Color.WHITE)
-                tv.setTypeface(null, Typeface.BOLD)
-            } else {
-                tv.setTextColor(Color.parseColor("#94A3B8"))
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginEnd = dp(12) }
             }
-            container.addView(tv)
+            texts.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(Color.WHITE)
+            })
+            texts.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 14f
+                setTextColor(Color.parseColor("#97A8B4"))
+                setPadding(0, dp(2), 0, 0)
+            })
+            row.addView(texts)
+            row.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ic_done_check)
+                setColorFilter(Color.WHITE)
+                visibility =
+                    if (value == current) View.VISIBLE else View.INVISIBLE
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            })
+            container.addView(row)
         }
     }
 
@@ -142,7 +175,7 @@ class MainActivity : AppCompatActivity() {
     private val pageIds = listOf(
         R.id.page_home, R.id.page_wordbank, R.id.page_help, R.id.page_settings
     )
-    private val pageTitles = listOf("Home", "Word Bank", "Help", "Settings")
+    private val pageTitles = listOf("Home", "Dictionary", "Help", "Settings")
     private val tabIds = listOf(
         R.id.tab_home, R.id.tab_wordbank, R.id.tab_help, R.id.tab_settings
     )
@@ -168,13 +201,13 @@ class MainActivity : AppCompatActivity() {
         closeSettingsSub()
         tabIconIds.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(
-                if (i == index) Color.WHITE else Color.parseColor("#8A9BB0")
+                if (i == index) Color.WHITE else Color.parseColor("#B8C6D1")
             )
         }
         tabLabelIds.forEachIndexed { i, id ->
             val tv = findViewById<TextView>(id)
             tv.setTextColor(
-                if (i == index) Color.WHITE else Color.parseColor("#8A9BB0")
+                if (i == index) Color.WHITE else Color.parseColor("#B8C6D1")
             )
             tv.setTypeface(null, if (i == index) Typeface.BOLD else Typeface.NORMAL)
         }
@@ -279,7 +312,7 @@ class MainActivity : AppCompatActivity() {
             activeKey?.name ?: "No key added"
     }
 
-    /** Word Bank lists — Dictionary shortcuts + learned words. */
+    /** Dictionary lists — shortcuts + learned words. */
     private fun refreshWordBank() {
         val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
         dictContainer.removeAllViews()
@@ -322,7 +355,7 @@ class MainActivity : AppCompatActivity() {
     private fun wordBankEmptyText(text: String): TextView =
         TextView(this).apply {
             this.text = text
-            setTextColor(Color.parseColor("#8A9BB0"))
+            setTextColor(Color.parseColor("#A3B4C2"))
             textSize = 15f
         }
 
@@ -340,7 +373,7 @@ class MainActivity : AppCompatActivity() {
             })
             addView(TextView(this@MainActivity).apply {
                 this.text = "✕"
-                setTextColor(Color.parseColor("#8A9BB0"))
+                setTextColor(Color.parseColor("#A3B4C2"))
                 textSize = 18f
                 setPadding(24, 8, 8, 8)
                 setOnClickListener { onDelete() }
@@ -413,7 +446,7 @@ class MainActivity : AppCompatActivity() {
             closeSettingsSub()
         }
 
-        // ---------- v2.8.0 — Bottom navigation (Home / Word Bank /
+        // ---------- v2.8.0 — Bottom navigation (Home / Dictionary /
         // Help / Settings). The app opens on Home now, not Settings.
         tabIds.forEachIndexed { i, id ->
             findViewById<LinearLayout>(id).setOnClickListener { showPage(i) }
@@ -428,7 +461,7 @@ class MainActivity : AppCompatActivity() {
             imm.showInputMethodPicker()
         }
 
-        // Word Bank — add a dictionary shortcut.
+        // Dictionary tab — add a shortcut.
         findViewById<Button>(R.id.btn_wb_add).setOnClickListener {
             val s = findViewById<EditText>(R.id.input_wb_shortcut).text.toString().trim()
             val w = findViewById<EditText>(R.id.input_wb_word).text.toString().trim()
@@ -548,13 +581,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         // v2.5.16 — key colour only 2: White and Dark.
-        // v2.7.0 — segmented row; re-rendered when a theme preset
+        // v2.8.3 — option rows; re-rendered when a theme preset
         // changes the colour (see the preset block below).
         val segColour = findViewById<LinearLayout>(R.id.segment_key_colour)
         val renderColour: () -> Unit = {
-            setupSegmented(
+            setupOptionRows(
                 segColour,
-                listOf("white" to "White", "dark" to "Dark"),
+                listOf(
+                    Triple("white", "White", "White keys"),
+                    Triple("dark", "Dark", "Dark keys")
+                ),
                 SettingsStore.keyColour(this)
             ) { v ->
                 SettingsStore.prefs(this).edit().putString("key_colour", v).apply()
@@ -563,20 +599,27 @@ class MainActivity : AppCompatActivity() {
         }
         renderColour()
 
-        // v2.7.0 — key shape as a segmented row (Rounded | Square).
-        setupSegmented(
+        // v2.8.3 — key shape as option rows (Rounded | Square).
+        setupOptionRows(
             findViewById(R.id.segment_key_shape),
-            listOf("rounded" to "Rounded", "square" to "Square"),
+            listOf(
+                Triple("rounded", "Rounded", "Rounded corners"),
+                Triple("square", "Square", "Square corners")
+            ),
             SettingsStore.keyShape(this)
         ) { v ->
             SettingsStore.prefs(this).edit().putString("key_shape", v).apply()
             refreshSettingsRows()
         }
 
-        // v2.7.0 — keyboard height as a segmented row.
-        setupSegmented(
+        // v2.8.3 — keyboard height as option rows.
+        setupOptionRows(
             findViewById(R.id.segment_keyboard_height),
-            listOf("short" to "Short", "medium" to "Medium", "tall" to "Tall"),
+            listOf(
+                Triple("short", "Short", "44dp"),
+                Triple("medium", "Medium", "50dp"),
+                Triple("tall", "Tall", "56dp")
+            ),
             SettingsStore.keyboardHeight(this)
         ) { v ->
             SettingsStore.prefs(this).edit().putString("keyboard_height", v).apply()
@@ -602,10 +645,13 @@ class MainActivity : AppCompatActivity() {
         // Picking a preset applies its dark/light + key colour at
         // once, and keeps the editor controls above in sync.
         // v2.5.16 — theme presets only 2: White and Dark.
-        // v2.7.0 — segmented row instead of a horizontal RadioGroup.
-        setupSegmented(
+        // v2.8.3 — theme presets as option rows.
+        setupOptionRows(
             findViewById(R.id.segment_theme_preset),
-            listOf("White" to "White", "Dark" to "Dark"),
+            listOf(
+                Triple("White", "White", "Light keys and background"),
+                Triple("Dark", "Dark", "Dark keys and background")
+            ),
             SettingsStore.themePreset(this)
         ) { name ->
             val preset = SettingsStore.THEME_PRESETS.firstOrNull { it.name == name }
@@ -622,10 +668,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         // ---------- 4. Key font size ----------
-        // v2.7.0 — segmented row (Small | Medium | Large).
-        setupSegmented(
+        // v2.8.3 — option rows (Small | Medium | Large).
+        setupOptionRows(
             findViewById(R.id.segment_key_font_size),
-            listOf("small" to "Small", "medium" to "Medium", "large" to "Large"),
+            listOf(
+                Triple("small", "Small", "24sp"),
+                Triple("medium", "Medium", "26sp"),
+                Triple("large", "Large", "28sp")
+            ),
             SettingsStore.keyFontSize(this)
         ) { size ->
             SettingsStore.saveKeyFontSize(this, size)
@@ -751,7 +801,7 @@ class MainActivity : AppCompatActivity() {
         if (keys.isEmpty()) {
             val empty = TextView(this).apply {
                 text = "No key added yet — tap \"+ Add new key\""
-                setTextColor(Color.parseColor("#8A9BB0"))
+                setTextColor(Color.parseColor("#A3B4C2"))
                 textSize = 15f
             }
             container.addView(empty)

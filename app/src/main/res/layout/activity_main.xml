@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.8.0 — App redesign (ExpressVPN-style, Murad's spec 7 Dec 2026):
      the app now opens to a Home page, with a bottom navigation bar:
-     Home | Word Bank | Help | Settings (all labels English).
+     Home | Dictionary | Help | Settings (all labels English).
      v2.8.1: the top header bar (key icon + page title + X) was
      removed — the bottom navigation already shows which tab is
      selected, so the header was redundant (Murad, 7 Dec 2026).
@@ -14,27 +14,32 @@
        actions, Keyboard info rows (Languages, AI Writing Mode,
        Gemini API key), version line. NO big power button, NO map —
        those are VPN things; this is a keyboard's home page.
-     - Word Bank: Dictionary shortcuts + learned words, managed on
+     - Dictionary: shortcuts + learned words, managed on
        the big screen (view / add / delete).
      - Help: Murad's WhatsApp number — tap to chat.
      - Settings: the old settings, regrouped into 4 groups
        (Keyboard / Theme / Typing / AI). Every old view ID is kept,
-       so MainActivity's wiring works unchanged. -->
+       so MainActivity's wiring works unchanged.
+     v2.8.3: VPN-exact colours (page #1D3446, card #334A58,
+     subtitle #97A8B4, muted #A3B4C2, divider #253C4A — sampled
+     from Murad's screenshots); title marginStart 16dp so it
+     aligns with the cards; the 7 sub-pages are option rows in
+     the list style now, not the old segments copied in. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="#1D3446"
     android:orientation="vertical">
 
     <!-- v2.8.2 — plain big title: the CURRENT tab's name only
-         (Home / Word Bank / Help / Settings), exactly like the VPN
+         (Home / Dictionary / Help / Settings), exactly like the VPN
          screenshots — no app name, no key icon, no X. Set by
          MainActivity.showPage. -->
     <TextView
         android:id="@+id/text_page_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="24dp"
+        android:layout_marginStart="16dp"
         android:layout_marginTop="24dp"
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="8dp"
@@ -54,12 +59,12 @@
             android:id="@+id/page_home"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#000000">
+            android:background="#1D3446">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#000000"
+                android:background="#1D3446"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -86,7 +91,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="You are typing with NexaKeyboard."
-                        android:textColor="#CBD5E1"
+                        android:textColor="#97A8B4"
                         android:textSize="14sp" />
 
                     <Button
@@ -147,7 +152,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Bangla + English"
-                            android:textColor="#CBD5E1"
+                            android:textColor="#97A8B4"
                             android:textSize="15sp" />
                     </LinearLayout>
 
@@ -172,7 +177,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Refine"
-                            android:textColor="#CBD5E1"
+                            android:textColor="#97A8B4"
                             android:textSize="15sp" />
                     </LinearLayout>
 
@@ -197,7 +202,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="No key added"
-                            android:textColor="#CBD5E1"
+                            android:textColor="#97A8B4"
                             android:textSize="15sp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -211,7 +216,7 @@
                     android:layout_marginTop="24dp"
                     android:gravity="center"
                     android:text="Gboard-style Bangla + English keyboard — version v2.7.0"
-                    android:textColor="#8A9BB0"
+                    android:textColor="#A3B4C2"
                     android:textSize="14sp" />
             </LinearLayout>
         </ScrollView>
@@ -221,13 +226,13 @@
             android:id="@+id/page_wordbank"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#000000"
+            android:background="#1D3446"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#000000"
+                android:background="#1D3446"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -245,7 +250,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="Shortcuts you added — type a shortcut to insert the full text."
-                    android:textColor="#CBD5E1"
+                    android:textColor="#97A8B4"
                     android:textSize="14sp" />
 
                 <LinearLayout
@@ -273,7 +278,7 @@
                         android:inputType="text"
                         android:padding="12dp"
                         android:textColor="#FFFFFF"
-                        android:textColorHint="#8A9BB0"
+                        android:textColorHint="#A3B4C2"
                         android:textSize="15sp" />
 
                     <EditText
@@ -286,7 +291,7 @@
                         android:inputType="text"
                         android:padding="12dp"
                         android:textColor="#FFFFFF"
-                        android:textColorHint="#8A9BB0"
+                        android:textColorHint="#A3B4C2"
                         android:textSize="15sp" />
 
                     <Button
@@ -316,7 +321,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="Words saved from the suggestion bar — long-press a suggestion to save it."
-                    android:textColor="#CBD5E1"
+                    android:textColor="#97A8B4"
                     android:textSize="14sp" />
 
                 <LinearLayout
@@ -342,13 +347,13 @@
             android:id="@+id/page_help"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#000000"
+            android:background="#1D3446"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#000000"
+                android:background="#1D3446"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -402,7 +407,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="Questions about NexaKeyboard? Tap to chat on WhatsApp."
-                        android:textColor="#CBD5E1"
+                        android:textColor="#97A8B4"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -431,7 +436,7 @@
             android:id="@+id/page_settings"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#000000"
+            android:background="#1D3446"
             android:visibility="gone">
 
             <!-- Settings list -->
@@ -439,12 +444,12 @@
                 android:id="@+id/settings_list"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="#000000">
+                android:background="#1D3446">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="#000000"
+                    android:background="#1D3446"
                     android:orientation="vertical"
                     android:padding="16dp">
 
@@ -492,7 +497,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="Needed for voice typing"
-                                android:textColor="#CBD5E1"
+                                android:textColor="#97A8B4"
                                 android:textSize="14sp" />
                         </LinearLayout>
 
@@ -501,7 +506,7 @@
                             android:layout_height="24dp"
                             android:contentDescription="Open"
                             android:src="@drawable/ic_chevron_right"
-                            android:tint="#CBD5E1" />
+                            android:tint="#FFFFFF" />
                     </LinearLayout>
 
                     <!-- Keyboard -->
@@ -510,7 +515,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
                         android:text="Keyboard"
-                        android:textColor="#8A9BB0"
+                        android:textColor="#A3B4C2"
                         android:textSize="14sp" />
 
                     <LinearLayout
@@ -560,7 +565,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Open system settings"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -569,13 +574,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_pick_keyboard"
@@ -617,7 +622,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Switch to NexaKeyboard"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -626,13 +631,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_key_font_size"
@@ -675,7 +680,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Medium"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -684,13 +689,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_keyboard_height"
@@ -733,7 +738,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Short"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -742,13 +747,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_number_row"
@@ -790,7 +795,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="English layout"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -798,13 +803,15 @@
                                 android:id="@+id/switch_number_row"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:checked="true" />
+                                android:checked="true"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_show_key_alts"
@@ -846,7 +853,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Long-press alternatives"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -854,7 +861,9 @@
                                 android:id="@+id/switch_show_key_alts"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:checked="false" />
+                                android:checked="false"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -864,7 +873,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
                         android:text="Theme"
-                        android:textColor="#8A9BB0"
+                        android:textColor="#A3B4C2"
                         android:textSize="14sp" />
 
                     <LinearLayout
@@ -915,7 +924,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Dark"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -924,13 +933,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_dark_theme"
@@ -972,7 +981,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Dark keys and background"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -980,13 +989,15 @@
                                 android:id="@+id/switch_theme"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:checked="true" />
+                                android:checked="true"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_key_colour"
@@ -1029,7 +1040,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Dark"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -1038,13 +1049,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_key_shape"
@@ -1087,7 +1098,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Rounded"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -1096,7 +1107,7 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1106,7 +1117,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
                         android:text="Typing"
-                        android:textColor="#8A9BB0"
+                        android:textColor="#A3B4C2"
                         android:textSize="14sp" />
 
                     <LinearLayout
@@ -1157,7 +1168,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Bangla off · English on"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -1166,13 +1177,13 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_learn_suggestions"
@@ -1214,7 +1225,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Learn from my typing"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -1222,13 +1233,15 @@
                                 android:id="@+id/switch_learn_suggestions"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:checked="true" />
+                                android:checked="true"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
                         </LinearLayout>
 
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:background="#2A3B52" />
+                            android:background="#253C4A" />
 
                         <LinearLayout
                             android:id="@+id/row_clear_learned"
@@ -1270,7 +1283,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="Delete everything learned"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -1279,7 +1292,7 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1289,7 +1302,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
                         android:text="AI"
-                        android:textColor="#8A9BB0"
+                        android:textColor="#A3B4C2"
                         android:textSize="14sp" />
 
                     <LinearLayout
@@ -1340,7 +1353,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:text="No key added"
-                                    android:textColor="#CBD5E1"
+                                    android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
@@ -1349,7 +1362,7 @@
                                 android:layout_height="24dp"
                                 android:contentDescription="Open"
                                 android:src="@drawable/ic_chevron_right"
-                                android:tint="#CBD5E1" />
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1358,7 +1371,7 @@
                          স্টোরেজ অক্ষত, শুধু এই UI-টা গেল। -->
 
                     <!-- v2.7.10 (২) — Dictionary সেকশন তোলা: ডিকশনারি
-                         এখন Word Bank ট্যাবে (আর কীবোর্ডের টুলবার
+                         এখন Dictionary ট্যাবে (আর কীবোর্ডের টুলবার
                          প্যানেলে) দেখা/যোগ/মোছা যায়; ডেটা অক্ষত। -->
 
                     <!-- v2.7.3 — Toolbar order সেকশন তোলা: টুলবার এখন
@@ -1379,13 +1392,13 @@
                 android:id="@+id/settings_sub"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="#000000"
+                android:background="#1D3446"
                 android:visibility="gone">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="#000000"
+                    android:background="#1D3446"
                     android:orientation="vertical"
                     android:padding="16dp">
 
@@ -1428,13 +1441,15 @@
                         android:orientation="vertical"
                         android:visibility="gone">
 
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_key_font_size"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:background="@drawable/bg_segment_track"
-                            android:orientation="horizontal"
-                            android:padding="4dp" />
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
                     </LinearLayout>
 
                     <!-- Keyboard height -->
@@ -1446,13 +1461,15 @@
                         android:orientation="vertical"
                         android:visibility="gone">
 
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_keyboard_height"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:background="@drawable/bg_segment_track"
-                            android:orientation="horizontal"
-                            android:padding="4dp" />
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
                     </LinearLayout>
 
                     <!-- Theme presets -->
@@ -1468,17 +1485,19 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="Choosing a preset changes the dark/light theme and key color together — you can still change them later below."
-                            android:textColor="#CBD5E1"
+                            android:textColor="#97A8B4"
                             android:textSize="14sp" />
 
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_theme_preset"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:background="@drawable/bg_segment_track"
-                            android:orientation="horizontal"
-                            android:padding="4dp" />
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
                     </LinearLayout>
 
                     <!-- Key color -->
@@ -1490,13 +1509,15 @@
                         android:orientation="vertical"
                         android:visibility="gone">
 
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_key_colour"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:background="@drawable/bg_segment_track"
-                            android:orientation="horizontal"
-                            android:padding="4dp" />
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
                     </LinearLayout>
 
                     <!-- Key shape -->
@@ -1508,13 +1529,15 @@
                         android:orientation="vertical"
                         android:visibility="gone">
 
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_key_shape"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:background="@drawable/bg_segment_track"
-                            android:orientation="horizontal"
-                            android:padding="4dp" />
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
                     </LinearLayout>
 
                     <!-- Auto-correction -->
@@ -1526,20 +1549,105 @@
                         android:orientation="vertical"
                         android:visibility="gone">
 
-                        <Switch
-                            android:id="@+id/switch_autocorrect_bangla"
+                        <!-- v2.8.3 — same row style as the Settings list:
+                             title + subtitle + Switch at the right. -->
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Autocorrect Bangla (Default: off)"
-                            android:textColor="#FFFFFF" />
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical">
 
-                        <Switch
-                            android:id="@+id/switch_autocorrect_english"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:text="Autocorrect English (Default: on)"
-                            android:textColor="#FFFFFF" />
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingTop="12dp"
+                                android:paddingBottom="12dp"
+                                android:paddingStart="16dp"
+                                android:paddingEnd="16dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="Autocorrect Bangla"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="16sp" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="Default: off"
+                                        android:textColor="#97A8B4"
+                                        android:textSize="14sp" />
+                                </LinearLayout>
+
+                                <Switch
+                                    android:id="@+id/switch_autocorrect_bangla"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:thumbTint="#FFFFFF"
+                                    android:trackTint="@color/switch_track_tint" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:background="#253C4A" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingTop="12dp"
+                                android:paddingBottom="12dp"
+                                android:paddingStart="16dp"
+                                android:paddingEnd="16dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="Autocorrect English"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="16sp" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="Default: on"
+                                        android:textColor="#97A8B4"
+                                        android:textSize="14sp" />
+                                </LinearLayout>
+
+                                <Switch
+                                    android:id="@+id/switch_autocorrect_english"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:thumbTint="#FFFFFF"
+                                    android:trackTint="@color/switch_track_tint" />
+                            </LinearLayout>
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Gemini API key -->
@@ -1562,7 +1670,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="API KEY"
-                                android:textColor="#8A9BB0"
+                                android:textColor="#A3B4C2"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
 
@@ -1615,17 +1723,17 @@
 
     </FrameLayout>
 
-    <!-- Bottom navigation: Home | Word Bank | Help | Settings -->
+    <!-- Bottom navigation: Home | Dictionary | Help | Settings -->
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#2A3B52" />
+        android:background="#253C4A" />
 
     <LinearLayout
         android:id="@+id/nav_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0D1B2E"
+        android:background="#1D3446"
         android:orientation="horizontal"
         android:paddingTop="8dp"
         android:paddingBottom="8dp">
@@ -1673,17 +1781,17 @@
                 android:id="@+id/tab_wordbank_icon"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
-                android:contentDescription="Word Bank"
+                android:contentDescription="Dictionary"
                 android:src="@drawable/ic_dictionary"
-                android:tint="#8A9BB0" />
+                android:tint="#B8C6D1" />
 
             <TextView
                 android:id="@+id/tab_wordbank_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Word Bank"
-                android:textColor="#8A9BB0"
+                android:text="Dictionary"
+                android:textColor="#B8C6D1"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -1703,7 +1811,7 @@
                 android:layout_height="24dp"
                 android:contentDescription="Help"
                 android:src="@drawable/ic_chat"
-                android:tint="#8A9BB0" />
+                android:tint="#B8C6D1" />
 
             <TextView
                 android:id="@+id/tab_help_label"
@@ -1711,7 +1819,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Help"
-                android:textColor="#8A9BB0"
+                android:textColor="#B8C6D1"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -1731,7 +1839,7 @@
                 android:layout_height="24dp"
                 android:contentDescription="Settings"
                 android:src="@drawable/ic_settings"
-                android:tint="#8A9BB0" />
+                android:tint="#B8C6D1" />
 
             <TextView
                 android:id="@+id/tab_settings_label"
@@ -1739,7 +1847,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Settings"
-                android:textColor="#8A9BB0"
+                android:textColor="#B8C6D1"
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>

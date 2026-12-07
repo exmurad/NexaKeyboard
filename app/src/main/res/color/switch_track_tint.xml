@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.8.3 — monochrome switch track (VPN palette has no accent
+     colour): on = light grey-blue #97A8B4, off = dark navy #253C4A.
+     Thumb is white (android:thumbTint on each Switch). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="#97A8B4" android:state_checked="true" />
+    <item android:color="#253C4A" />
+</selector>

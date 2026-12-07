@@ -4,6 +4,6 @@
      option gets the darker pill (bg_segment_selected) on top. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#2B3648" />
+    <solid android:color="#253C4A" />
     <corners android:radius="12dp" />
 </shape>
