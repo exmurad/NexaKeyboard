@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.8.2 — Settings row "Key shape": square outline
+         (Material crop_square). Fill #000000; tinted white. -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M18,4H6c-1.1,0 -2,.9 -2,2v12c0,1.1 .9,2 2,2h12c1.1,0 2,-.9 2,-2V6c0,-1.1 -.9,-2 -2,-2zM18,18H6V6h12v12z" />
+</vector>

@@ -19,6 +19,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -36,6 +37,15 @@ import androidx.core.content.ContextCompat
  * screen; Help opens a WhatsApp chat with Murad (+8801711753575).
  * Every old settings view ID is unchanged, so the wiring below is
  * untouched — only tab switching + the three new pages are new.
+ *
+ * v2.8.2 — VPN-style top title + Settings rows (Murad's correction,
+ * 7 Dec 2026): the top shows the CURRENT tab's name in big plain
+ * text (no app name, no icon, no X); Settings is groups of rows
+ * (icon + title + subtitle + chevron) and tapping a row opens that
+ * setting's own sub-page (openSettingsSub). Switches sit at the
+ * right end of their rows. All old control IDs are kept — only
+ * btn_enable / btn_pick / btn_mic_permission / btn_clear_learned
+ * became rows (row_* IDs).
  *
  * v2.7.0 redesign (Hazari-style): every section sits in a
  * rounded-corner card with its title outside, above the card.
@@ -151,7 +161,11 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(id).visibility =
                 if (i == index) View.VISIBLE else View.GONE
         }
-        findViewById<TextView>(R.id.text_header_title).text = pageTitles[index]
+        // v2.8.2 — plain big title: the current tab's name only.
+        findViewById<TextView>(R.id.text_page_title).text = pageTitles[index]
+        // A tab switch always returns to the Settings list, never
+        // to a half-open sub-page.
+        closeSettingsSub()
         tabIconIds.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(
                 if (i == index) Color.WHITE else Color.parseColor("#8A9BB0")
@@ -166,6 +180,73 @@ class MainActivity : AppCompatActivity() {
         }
         if (index == 0) refreshHomeStatus()
         if (index == 1) refreshWordBank()
+    }
+
+    // ---------- v2.8.2 — Settings drill-in sub-pages ----------
+    // The Settings list shows one row per setting; tapping a row
+    // opens that setting's own sub-page (settings_sub) with only
+    // its block visible. Back (arrow or phone Back) returns to
+    // the list. The bottom navigation stays visible throughout.
+    private val settingsSubBlocks = listOf(
+        R.id.block_key_font_size, R.id.block_keyboard_height,
+        R.id.block_theme_preset, R.id.block_key_colour,
+        R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key
+    )
+
+    private fun openSettingsSub(blockId: Int, title: String) {
+        findViewById<TextView>(R.id.text_sub_title).text = title
+        settingsSubBlocks.forEach { id ->
+            findViewById<View>(id).visibility =
+                if (id == blockId) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.settings_list).visibility = View.GONE
+        findViewById<ScrollView>(R.id.settings_sub).visibility = View.VISIBLE
+        findViewById<ScrollView>(R.id.settings_sub).scrollTo(0, 0)
+    }
+
+    private fun closeSettingsSub() {
+        settingsSubBlocks.forEach { id ->
+            findViewById<View>(id).visibility = View.GONE
+        }
+        findViewById<View>(R.id.settings_sub).visibility = View.GONE
+        findViewById<View>(R.id.settings_list).visibility = View.VISIBLE
+    }
+
+    private fun isSettingsSubOpen(): Boolean =
+        findViewById<View>(R.id.settings_sub).visibility == View.VISIBLE
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (isSettingsSubOpen()) {
+            closeSettingsSub()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    /** v2.8.2 — row subtitles show the live value of each setting. */
+    private fun refreshSettingsRows() {
+        val fontSize = SettingsStore.keyFontSize(this)
+        findViewById<TextView>(R.id.text_sub_font_size).text =
+            fontSize.replaceFirstChar { it.uppercase() }
+        val height = SettingsStore.keyboardHeight(this)
+        findViewById<TextView>(R.id.text_sub_keyboard_height).text =
+            height.replaceFirstChar { it.uppercase() }
+        findViewById<TextView>(R.id.text_sub_theme_preset).text =
+            SettingsStore.themePreset(this)
+        val colour = SettingsStore.keyColour(this)
+        findViewById<TextView>(R.id.text_sub_key_colour).text =
+            colour.replaceFirstChar { it.uppercase() }
+        val shape = SettingsStore.keyShape(this)
+        findViewById<TextView>(R.id.text_sub_key_shape).text =
+            shape.replaceFirstChar { it.uppercase() }
+        val bn = if (SettingsStore.autocorrectBangla(this)) "on" else "off"
+        val en = if (SettingsStore.autocorrectEnglish(this)) "on" else "off"
+        findViewById<TextView>(R.id.text_sub_autocorrect).text =
+            "Bangla $bn · English $en"
+        val activeKey = SettingsStore.apiKeys(this).firstOrNull { it.active }
+        findViewById<TextView>(R.id.text_sub_api_key).text =
+            activeKey?.name ?: "No key added"
     }
 
     private fun isKeyboardEnabled(): Boolean {
@@ -281,7 +362,9 @@ class MainActivity : AppCompatActivity() {
         // launch (with an explanation first) and show the
         // state in a visible row the user can come back to.
         refreshMicStatus()
-        findViewById<Button>(R.id.btn_mic_permission).setOnClickListener {
+        // v2.8.2 — the mic row itself is the tap target now (the
+        // old "Allow microphone permission" button is gone).
+        findViewById<LinearLayout>(R.id.mic_permission_row).setOnClickListener {
             requestMicPermission()
         }
         if (!hasMicPermission()) {
@@ -295,18 +378,39 @@ class MainActivity : AppCompatActivity() {
         // v2.7.23 (৪) — ফোনের অনুমতির সারি তোলা হলো:
         // READ_PHONE_STATE আর নেই (মুরাদের সিদ্ধান্ত)।
 
-        // ---------- 1. Enable / pick ----------
-        findViewById<Button>(R.id.btn_enable).setOnClickListener {
+        // ---------- 1. Enable / pick (v2.8.2 — rows now) ----------
+        findViewById<LinearLayout>(R.id.row_enable_keyboard).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
-        findViewById<Button>(R.id.btn_pick).setOnClickListener {
+        findViewById<LinearLayout>(R.id.row_pick_keyboard).setOnClickListener {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
         }
 
-        // ---------- 0b. Header X (close) button — v2.5.13 ----------
-        findViewById<ImageButton>(R.id.btn_close_settings).setOnClickListener {
-            finish()
+        // ---------- v2.8.2 — Settings rows open their sub-page ----------
+        findViewById<LinearLayout>(R.id.row_key_font_size).setOnClickListener {
+            openSettingsSub(R.id.block_key_font_size, "Key font size")
+        }
+        findViewById<LinearLayout>(R.id.row_keyboard_height).setOnClickListener {
+            openSettingsSub(R.id.block_keyboard_height, "Keyboard height")
+        }
+        findViewById<LinearLayout>(R.id.row_theme_preset).setOnClickListener {
+            openSettingsSub(R.id.block_theme_preset, "Theme presets")
+        }
+        findViewById<LinearLayout>(R.id.row_key_colour).setOnClickListener {
+            openSettingsSub(R.id.block_key_colour, "Key color")
+        }
+        findViewById<LinearLayout>(R.id.row_key_shape).setOnClickListener {
+            openSettingsSub(R.id.block_key_shape, "Key shape")
+        }
+        findViewById<LinearLayout>(R.id.row_autocorrect).setOnClickListener {
+            openSettingsSub(R.id.block_autocorrect, "Auto-correction")
+        }
+        findViewById<LinearLayout>(R.id.row_api_key).setOnClickListener {
+            openSettingsSub(R.id.block_api_key, "Gemini API key")
+        }
+        findViewById<LinearLayout>(R.id.btn_settings_back).setOnClickListener {
+            closeSettingsSub()
         }
 
         // ---------- v2.8.0 — Bottom navigation (Home / Word Bank /
@@ -411,9 +515,11 @@ class MainActivity : AppCompatActivity() {
         swEn.isChecked = SettingsStore.autocorrectEnglish(this)
         swBn.setOnCheckedChangeListener { _, checked ->
             SettingsStore.prefs(this).edit().putBoolean("autocorrect_bangla", checked).apply()
+            refreshSettingsRows()
         }
         swEn.setOnCheckedChangeListener { _, checked ->
             SettingsStore.prefs(this).edit().putBoolean("autocorrect_english", checked).apply()
+            refreshSettingsRows()
         }
 
         // ---------- 8. Suggestions learning (v2.7.13 (১)) ----------
@@ -425,7 +531,8 @@ class MainActivity : AppCompatActivity() {
         swLearn.setOnCheckedChangeListener { _, checked ->
             SettingsStore.setLearnEnabled(this, checked)
         }
-        findViewById<Button>(R.id.btn_clear_learned).setOnClickListener {
+        // v2.8.2 — "Clear learned words" is a row now.
+        findViewById<LinearLayout>(R.id.row_clear_learned).setOnClickListener {
             SettingsStore.clearLearnedWords(this)
             Toast.makeText(this, "Learned words cleared", Toast.LENGTH_SHORT).show()
         }
@@ -451,6 +558,7 @@ class MainActivity : AppCompatActivity() {
                 SettingsStore.keyColour(this)
             ) { v ->
                 SettingsStore.prefs(this).edit().putString("key_colour", v).apply()
+                refreshSettingsRows()
             }
         }
         renderColour()
@@ -462,6 +570,7 @@ class MainActivity : AppCompatActivity() {
             SettingsStore.keyShape(this)
         ) { v ->
             SettingsStore.prefs(this).edit().putString("key_shape", v).apply()
+            refreshSettingsRows()
         }
 
         // v2.7.0 — keyboard height as a segmented row.
@@ -471,6 +580,7 @@ class MainActivity : AppCompatActivity() {
             SettingsStore.keyboardHeight(this)
         ) { v ->
             SettingsStore.prefs(this).edit().putString("keyboard_height", v).apply()
+            refreshSettingsRows()
         }
 
         // Number row on/off (default: on).
@@ -507,6 +617,7 @@ class MainActivity : AppCompatActivity() {
                 .apply()
             swTheme.isChecked = preset.dark
             renderColour()
+            refreshSettingsRows()
             Toast.makeText(this, "Theme preset: ${preset.name} ✓", Toast.LENGTH_SHORT).show()
         }
 
@@ -518,6 +629,7 @@ class MainActivity : AppCompatActivity() {
             SettingsStore.keyFontSize(this)
         ) { size ->
             SettingsStore.saveKeyFontSize(this, size)
+            refreshSettingsRows()
         }
 
         // ---------- 8. Dictionary — v2.7.10 (২)-এ টুলবারে নেওয়া হয়েছে:
@@ -544,6 +656,7 @@ class MainActivity : AppCompatActivity() {
         // the runtime PackageManager versionName is set, so no stale
         // hardcoded number ever stays. ----------
         refreshVersionLine()
+        refreshSettingsRows()
     }
 
     override fun onResume() {
@@ -552,6 +665,7 @@ class MainActivity : AppCompatActivity() {
         refreshApiKeyList()
         refreshHomeStatus()
         refreshWordBank()
+        refreshSettingsRows()
     }
 
     // refreshDictionaryList — v2.7.10 (২)-এ তোলা: ডিকশনারি এখন
@@ -685,6 +799,7 @@ class MainActivity : AppCompatActivity() {
             params.topMargin = if (index == 0) 0 else 12
             card.layoutParams = params
         }
+        refreshSettingsRows()
     }
 
     /**
