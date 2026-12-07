@@ -2,14 +2,20 @@ package com.murad.nexakeyboard
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.SuperscriptSpan
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -175,7 +181,10 @@ class MainActivity : AppCompatActivity() {
     private val pageIds = listOf(
         R.id.page_home, R.id.page_wordbank, R.id.page_help, R.id.page_settings
     )
-    private val pageTitles = listOf("Home", "Dictionary", "Help", "Settings")
+    // v2.8.4 — the top title is the tab name; the Dictionary tab's
+    // title is "Personal Dictionary" while its bottom-nav label stays
+    // "Dictionary" (Murad, 7 Dec 13:42).
+    private val pageTitles = listOf("Home", "Personal Dictionary", "Help", "Settings")
     private val tabIds = listOf(
         R.id.tab_home, R.id.tab_wordbank, R.id.tab_help, R.id.tab_settings
     )
@@ -318,7 +327,7 @@ class MainActivity : AppCompatActivity() {
         dictContainer.removeAllViews()
         val entries = SettingsStore.dictionaryEntries(this)
         if (entries.isEmpty()) {
-            dictContainer.addView(wordBankEmptyText("No shortcuts yet — add one below."))
+            dictContainer.addView(wordBankEmptyText("No shortcuts yet — tap + to add one."))
         } else {
             entries.forEach { e ->
                 dictContainer.addView(wordBankRow("${e.shortcut}  →  ${e.word}") {
@@ -350,6 +359,32 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
+    }
+
+    // v2.8.4 — Add-word window: opens on top from the + next to
+    // "Dictionary with Shortcuts". Save puts the entry straight into
+    // the Dictionary list (same add logic as the old inline form).
+    private fun showAddWordDialog() {
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_add_word)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val shortcutInput = dialog.findViewById<EditText>(R.id.input_wb_shortcut)
+        val wordInput = dialog.findViewById<EditText>(R.id.input_wb_word)
+        dialog.findViewById<Button>(R.id.btn_wb_add).setOnClickListener {
+            val s = shortcutInput.text.toString().trim()
+            val w = wordInput.text.toString().trim()
+            if (s.isEmpty() || w.isEmpty()) {
+                Toast.makeText(this, "Enter both a shortcut and a word", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val updated = SettingsStore.dictionaryEntries(this)
+                .filter { it.shortcut != s } + SettingsStore.DictionaryEntry(s, w)
+            SettingsStore.saveDictionaryEntries(this, updated)
+            refreshWordBank()
+            dialog.dismiss()
+            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+        }
+        dialog.show()
     }
 
     private fun wordBankEmptyText(text: String): TextView =
@@ -461,21 +496,19 @@ class MainActivity : AppCompatActivity() {
             imm.showInputMethodPicker()
         }
 
-        // Dictionary tab — add a shortcut.
-        findViewById<Button>(R.id.btn_wb_add).setOnClickListener {
-            val s = findViewById<EditText>(R.id.input_wb_shortcut).text.toString().trim()
-            val w = findViewById<EditText>(R.id.input_wb_word).text.toString().trim()
-            if (s.isEmpty() || w.isEmpty()) {
-                Toast.makeText(this, "Enter both a shortcut and a word", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val updated = SettingsStore.dictionaryEntries(this)
-                .filter { it.shortcut != s } + SettingsStore.DictionaryEntry(s, w)
-            SettingsStore.saveDictionaryEntries(this, updated)
-            findViewById<EditText>(R.id.input_wb_shortcut).text.clear()
-            findViewById<EditText>(R.id.input_wb_word).text.clear()
-            refreshWordBank()
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+        // v2.8.4 — Dictionary tab: the + next to "Dictionary with
+        // Shortcuts" opens the add-word window (the old always-visible
+        // form is gone); the "Learned Dictionary" description shows
+        // the + the way the suggestion strip shows it (small, raised).
+        findViewById<TextView>(R.id.btn_wb_add_plus).setOnClickListener {
+            showAddWordDialog()
+        }
+        val learnedDesc = findViewById<TextView>(R.id.text_learned_dict_desc)
+        val descText = "Long-press a suggestion with a + to save it here."
+        val plusAt = descText.indexOf('+')
+        learnedDesc.text = SpannableString(descText).apply {
+            setSpan(SuperscriptSpan(), plusAt, plusAt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(0.6f), plusAt, plusAt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
         // Help — open a WhatsApp chat with Murad.

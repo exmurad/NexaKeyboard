@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- v2.5.14 — পুরো সেটিংস ডার্ক ব্ল্যাক থিম: ডার্ক বেস থিম
-         (হালকা লেখা, ডার্ক বাটন/রেডিও/সুইচ), কালো টাইটেল বার
-         ("NexaKeyboard" সাদা লেখা), কালো উইন্ডো ব্যাকগ্রাউন্ড।
+         (হালকা লেখা, ডার্ক বাটন/রেডিও/সুইচ), কালো উইন্ডো ব্যাকগ্রাউন্ড।
          আগে Theme.AppCompat.Light.DarkActionBar ছিল — সেটিংসের
-         ব্যাকগ্রাউন্ড সাদা আসতো। -->
-    <style name="Theme.NexaKeyboard" parent="Theme.AppCompat">
+         ব্যাকগ্রাউন্ড সাদা আসতো।
+         v2.8.4 — NoActionBar: উপরে অ্যাপের টাইটেল বার ("NexaKeyboard")
+         আর দেখাবে না; প্রত্যেকটা ট্যাবে শুধু ট্যাবের নাম থাকবে
+         (মুরাদের নির্দেশ — ভিপিএনের মতো)। -->
+    <style name="Theme.NexaKeyboard" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">#1D3446</item>
         <item name="colorPrimaryDark">#1D3446</item>
         <item name="colorAccent">#2E7CF6</item>

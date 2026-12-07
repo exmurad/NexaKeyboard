@@ -236,20 +236,38 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Dictionary shortcuts -->
-                <TextView
+                <!-- Dictionary with Shortcuts — heading + add (+) -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Dictionary"
-                    android:textColor="#FFFFFF"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Dictionary with Shortcuts"
+                        android:textColor="#FFFFFF"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_wb_add_plus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:padding="4dp"
+                        android:text="+"
+                        android:textColor="#FFFFFF"
+                        android:textSize="26sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Shortcuts you added — type a shortcut to insert the full text."
+                    android:text="Shortcuts you added — type a shortcut to see the full text in the suggestion bar."
                     android:textColor="#97A8B4"
                     android:textSize="14sp" />
 
@@ -261,66 +279,32 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <!-- Rows are added in code (refreshWordBank). -->
+                    <!-- Rows are added in code (refreshWordBank).
+                         v2.8.4 — the add form is gone from here; the +
+                         next to the heading opens the add-word window. -->
                     <LinearLayout
                         android:id="@+id/layout_wordbank_dictionary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical" />
-
-                    <EditText
-                        android:id="@+id/input_wb_shortcut"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_segment_track"
-                        android:hint="Shortcut (e.g. exm)"
-                        android:inputType="text"
-                        android:padding="12dp"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#A3B4C2"
-                        android:textSize="15sp" />
-
-                    <EditText
-                        android:id="@+id/input_wb_word"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_segment_track"
-                        android:hint="Full text (e.g. exmurad@gmail.com)"
-                        android:inputType="text"
-                        android:padding="12dp"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#A3B4C2"
-                        android:textSize="15sp" />
-
-                    <Button
-                        android:id="@+id/btn_wb_add"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_dark_button"
-                        android:text="Add"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Learned words (long-press save from the strip) -->
+                <!-- Learned Dictionary -->
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:text="Learned words"
+                    android:text="Learned Dictionary"
                     android:textColor="#FFFFFF"
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/text_learned_dict_desc"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Words saved from the suggestion bar — long-press a suggestion to save it."
+                    android:text="Long-press a suggestion with a + to save it here."
                     android:textColor="#97A8B4"
                     android:textSize="14sp" />
 
