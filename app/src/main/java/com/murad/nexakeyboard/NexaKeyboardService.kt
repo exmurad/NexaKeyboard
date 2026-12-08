@@ -6562,7 +6562,8 @@ class NexaKeyboardService : InputMethodService() {
 
     /** v2.9.6 — on-device প্রিভিউ শুরু (SVW-র DraftRecognizer):
      *  একই PCM পাইপ দিয়ে ফোনের SpeechRecognizer-কে খাওয়ানো
-     *  হয় — বলার সময়ই partial লেখা স্ট্রিপে ওঠে। SDK ৩১-এর
+     *  হয় — ড্রাফট শুধু quality gate-এর তুলনায় জমে (v2.9.10:
+     *  বলার সময় partial লেখা আর স্ট্রিপে ওঠে না)। SDK ৩১-এর
      *  নিচে বা recognizer না থাকলে প্রিভিউ হয় না (null থাকে)
      *  — তখন Live/ফাইল পথই চলে। */
     private fun startVoicePreview() {
@@ -6758,8 +6759,17 @@ class NexaKeyboardService : InputMethodService() {
                 liveVoice = null
                 liveVoiceActive = false
                 commitVoiceTextNow(liveFinal!!, commitSessionAtStop)
-                if (key.isNotBlank() && SettingsStore.tone(this) != "Original") {
+                // v2.9.10 — Live ফাইনাল (outputTranscription/
+                // modelTurn) ইতিমধ্যে দাঁড়ি-সহ পরিষ্কার লেখা —
+                // আলাদা Refine REST কল অপ্রয়োজনীয় (v2.9.9-এর
+                // লগে in=26 out=26 — প্রায় একই লেখা)। Refine
+                // শুধু Professional মোডে (স্টাইল বদল দরকার);
+                // ফাইল-পথের লেখায় commitVoiceBuffer-এর refine
+                // আগের মতোই চলবে।
+                if (key.isNotBlank() && SettingsStore.tone(this) == "Professional") {
                     refineCommittedInBackground(liveFinal.trim(), key, commitSessionAtStop)
+                } else {
+                    voiceDiag("REFINE skipped — Live final already clean (mode=${SettingsStore.tone(this)})")
                 }
                 return@Thread
             }
@@ -6953,9 +6963,10 @@ class NexaKeyboardService : InputMethodService() {
 
     /** v2.9.7 — Live ফাইনাল লেখা বক্সে বসাও (SVW-র ধাঁচ):
      *  সার্ভারের অপেক্ষা নয় — Live ফাইনাল (cumulative
-     *  ট্রান্সক্রিপ্ট) এখনই বসে। Refine/Professional মোডেও
-     *  কাঁচা লেখা এখনই বসে; refine ব্যাকগ্রাউন্ডে হয়ে পরে
-     *  বদলাবে (refineCommittedInBackground দেখো)। কী না
+     *  ট্রান্সক্রিপ্ট) এখনই বসে। v2.9.10: Refine মোডে এটাই
+     *  ফাইনাল (আলাদা Refine নেই — Live ফাইনাল ইতিমধ্যে
+     *  পরিষ্কার); Professional মোডে refine ব্যাকগ্রাউন্ডে
+     *  হয়ে পরে বদলাবে (refineCommittedInBackground দেখো)। কী না
      *  থাকলে লোকাল যতিচিহ্নসহ Live ফাইনাল লেখাই চূড়ান্ত। */
     private fun commitVoiceTextNow(text: String, commitSessionAtStop: Int) {
         val clean = text.trim()
@@ -8180,26 +8191,16 @@ class NexaKeyboardService : InputMethodService() {
             // v2.8.9 (6e) — প্রসেসিংয়ের ধাপ: আপলোড/
             // ট্রান্সক্রাইবের সময় "পাঠানো হচ্ছে…", রিফাইনের
             // সময় "লেখা হচ্ছে" (আগের মতোই)।
-            // v2.9.0 — Live চলছে: লাইভ লেখা (শেষের অংশ) দেখাও —
-            // বলার সময়ই লেখা ওঠে, এটাই লাইভের প্রমাণ।
+            // v2.9.10 — বলার সময় স্ট্রিপে লাইভ লেখা নয়
+            // (মুরাদের নির্দেশ): শুধু "এখনই বলুন"/"লেখা
+            // হচ্ছে" + ✕ Cancel। লাইভ লেখা/প্রিভিউ শুধু
+            // quality gate-এর তুলনায় জমে।
             // v2.9.2 — Live ফেলের লেখা আগে: "পাঠানো হচ্ছে…"
             // নইলে থামামাত্র ফেলের কারণ ঢেকে ফেলত (এক ঝলক
             // দেখিয়ে মিলিয়ে যেত); ফেলের লেখাতেই "ফাইল পথে
             // চলছে" আছে, তাই প্রসেসিং চলছে বোঝা যায়।
-            voiceStatusTextView?.text = liveFailText() ?: voicePhaseText ?: liveDisplayText() ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            voiceStatusTextView?.text = liveFailText() ?: voicePhaseText ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
         }
-    }
-
-    /** v2.9.0 — স্ট্রিপে দেখানোর লাইভ লেখা: সেন্টার এক লাইনে
-     *  (~৩৫ অক্ষর ধরে), তাই শেষের অংশ দেখাও।
-     *  v2.9.6 — SVW-র নিয়ম: Live partial আর প্রিভিউ — যেটা
-     *  লম্বা সেটা (o() = longer of draft / Live transcript)। */
-    private fun liveDisplayText(): String? {
-        val live = voiceLiveText?.trim().orEmpty()
-        val preview = voicePreviewText?.trim().orEmpty()
-        val t = if (live.length >= preview.length) live else preview
-        if (t.isEmpty()) return null
-        return if (t.length > 36) "…${t.takeLast(36)}" else t
     }
 
     /** v2.9.1 — Live ফেলের কারণ স্ট্রিপে (রেকর্ড চলাকালীন):
