@@ -237,21 +237,53 @@ class LiveTranscriptBuilder {
     /** পরিষ্কার ট্রান্সক্রিপ্ট (we1.z) — কাঁচা জোড়া। */
     val cleanText: String get() = cleanParts.toString().trim()
 
-    /** চূড়ান্ত লেখা (v2.9.11 — SVW-র নিয়ম: যেটা লম্বা সেটাই):
-     *  cleanFinal (z) আর liveText (A)-এর মধ্যে শব্দ-সংখ্যায়
-     *  যেটা বড় সেটা — সমান হলে cleanFinal (দাঁড়ি-সহ পরিষ্কার
-     *  লেখা)। AUDIO মোডে মডেল কথায় উত্তর দেয় (modelTurn
-     *  inlineData audio), outputTranscription প্রায়ই আসে না —
-     *  তাই z-তে ~২ শব্দ জমলেও A-তে পুরো লেখা থাকে; আগের
-     *  "z থাকলেই z" নিয়মে ওই ২ শব্দই ফাইনাল হতো (২০:১৫:১৮
-     *  সেশনে ৫৩ শব্দ হারিয়েছে)। cleanFinal-এর ভেতরের
-     *  ```json বেড়া-ছাঁটা আর {"bangla": ...} পার্স আগের মতোই। */
+    /** চূড়ান্ত লেখা (v2.9.11 — SVW-র নিয়ম: যেটা লম্বা সেটাই;
+     *  v2.9.13 — তার আগে হ্যালুসিনেশন গার্ড): AUDIO মোডে মডেল
+     *  কথায় উত্তর দেয় (modelTurn inlineData audio),
+     *  outputTranscription প্রায়ই আসে না — তাই z-তে ~২ শব্দ
+     *  জমলেও A-তে পুরো লেখা থাকে; আগের "z থাকলেই z" নিয়মে
+     *  ওই ২ শব্দই ফাইনাল হতো (২০:১৫:১৮ সেশনে ৫৩ শব্দ
+     *  হারিয়েছে)। কিন্তু উল্টো বিপদও আছে: মডেল কথোপকথনের
+     *  উত্তর দিলে (হ্যালুসিনেশন) z লম্বা হয়ে A-কে হারায়
+     *  (২০:৪৩:০৩ সেশন: A ১২ শব্দ, z ২৪ শব্দের বানানো লেখা)।
+     *  তাই A কমপক্ষে ৪ শব্দের হলে overlap মাপা হয় — z-তে
+     *  A-র ৫০%-এর কম শব্দ থাকলে z বাতিল, ফাইনাল A। প্রতিধ্বনি
+     *  (echo) ~১০০% মেলে, তাই সেটা longest-নিয়মে যতিচিহ্নসহ
+     *  জিততে পারে। cleanFinal-এর ভেতরের ```json বেড়া-ছাঁটা
+     *  আর {"bangla": ...} পার্স আগের মতোই। */
+    var guardNote: String = ""
+        private set
+
     val finalText: String
         get() {
             val clean = cleanFinal()
             val live = liveText
-            return if (countLiveWords(clean) >= countLiveWords(live)) clean else live
+            guardNote = ""
+            val liveWords = countLiveWords(live)
+            if (liveWords >= 4 && clean.isNotBlank()) {
+                val overlap = wordOverlapPercent(live, clean)
+                if (overlap < 50) {
+                    guardNote = "GUARD overlap low $overlap% — using transcript"
+                    return live
+                }
+            }
+            return if (countLiveWords(clean) >= liveWords) clean else live
         }
+
+    /** শব্দ-সেট: যতিচিহ্ন ছেঁটে, ইংরেজিতে ছোট হাতের। */
+    private fun wordSet(text: String): Set<String> =
+        text.split("[^\\p{L}\\p{N}]+".toRegex())
+            .map { it.lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    /** A-র কত শতাংশ শব্দ z-তে আছে (০–১০০)। */
+    private fun wordOverlapPercent(a: String, z: String): Int {
+        val aWords = wordSet(a)
+        if (aWords.isEmpty()) return 100
+        val zWords = wordSet(z)
+        return aWords.count { it in zWords } * 100 / aWords.size
+    }
 
     /** দেখানোর লেখা: লাইভ ট্রান্সক্রিপ্ট; খালি থাকলে interim। */
     val displayText: String
@@ -582,7 +614,26 @@ class LiveSessionPlanner(
         return if (a.modality == "TEXT" && isTextRejected(model)) a.copy(modality = "AUDIO") else a
     }
 
-    fun first(): LiveAttempt = norm(LiveAttempt(0, 0, 1))
+    // v2.9.13 — প্রথম মডেল (3.1) TEXT-প্রত্যাখ্যাত হলে,
+    // AUDIO-তে নামার আগে TEXT চেষ্টা করো প্রথম সেই মডেলে
+    // যেটা rejected-সেটে নেই (3.8): TEXT(3.8) সফল হলে TEXT
+    // মোডে চলবে; MODALITY_ERROR হলে 3.8-ও rejected-সেটে
+    // লেখা হবে (runSession) আর ল্যাডার AUDIO(3.1)-এ যাবে।
+    // 3.1-কে rejected-সেট থেকে মোছা হয় না — তার TEXT
+    // প্রতিবার প্রত্যাখ্যাত হবে জেনে আবার চেষ্টা করা অপচয়।
+    // norm() TEXT-প্রত্যাখ্যাত মডেলকে AUDIO-তে বদলায় —
+    // নতুন TEXT অ্যাটেম্পটের মডেল rejected-সেটে নেই বলে
+    // norm() তাকে বদলাবে না; তবু first() সরাসরি TEXT
+    // অ্যাটেম্পট ফেরায় (norm-এর ভেতর দিয়ে নয়)।
+    // প্রথম সেশনে একটা ব্যর্থ TEXT চেষ্টা (~০.৫ সেকেন্ড)
+    // যোগ হতে পারে — স্বাভাবিক, লগে দেখা যাবে।
+    fun first(): LiveAttempt {
+        val firstModel = models.getOrNull(0)
+        if (firstModel == null || !isTextRejected(firstModel)) return norm(LiveAttempt(0, 0, 1))
+        val idx = models.indexOfFirst { !isTextRejected(it) }
+        return if (idx >= 0) LiveAttempt(0, idx, 1, "TEXT", true, true)
+        else norm(LiveAttempt(0, 0, 1))
+    }
 
     fun next(current: LiveAttempt, outcome: LiveAttemptOutcome): LiveAttempt? {
         // v2.9.12 — TEXT মোডালিটি প্রত্যাখ্যাত হলে একই
@@ -1129,6 +1180,7 @@ class GeminiLiveVoice(
             failSession(canFallback = true)
             return
         }
+        if (transcript.guardNote.isNotBlank()) diag(transcript.guardNote)
         diag("LIVE final words=${countLiveWords(finalText)}")
         finishSession(finalText)
     }
