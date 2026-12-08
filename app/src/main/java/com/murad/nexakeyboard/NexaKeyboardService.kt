@@ -508,6 +508,8 @@ class NexaKeyboardService : InputMethodService() {
     // খাওয়ানো হয় — বলার সময়ই স্ট্রিপে লেখা ওঠে (সার্ভারের
     // অপেক্ষা নেই)। Live partial থাকলে সেটা, না থাকলে প্রিভিউ
     // — যেটা লম্বা সেটা দেখাবে (SVW-র নিয়ম)।
+    // v2.9.7 — প্রিভিউ শুধু দেখানোর জন্য (SVW es0) — কমিটের
+    // উৎস নয় (v2.9.6-এ প্রিভিউ কমিট করায় বাক্য হারিয়েছে)।
     private var draftRecognizer: DraftRecognizer? = null
     private var voicePreviewText: String? = null
     // v2.9.1 — Live ফেলের বাংলা কারণ (স্ট্রিপে দেখায়):
@@ -6402,9 +6404,10 @@ class NexaKeyboardService : InputMethodService() {
      *  সরাসরি অডিও ফাইলে জমে (VoiceFileRecorder); ফাইলই
      *  সত্যের উৎস। v2.9.0 — ফাইলের পাশাপাশি Gemini Live
      *  সেশনও চলে (startLiveVoice): বলার সময়ই লেখা আসে;
-     *  Live ফেল করলে ফাইল-পথ ফলব্যাক। কী না থাকলে রেকর্ড
-     *  শুরুই হবে না (শোনাটাই Gemini — v2.7.57-এর আচরণ
-     *  বদল বহাল)। */
+     *  Live ফেল করলে ফাইল-পথ ফলব্যাক। v2.9.7 — কী না
+     *  থাকলেও রেকর্ড চলে — প্রিভিউ স্ট্রিপে দেখায়; কিন্তু
+     *  কমিটের উৎস (Live/ফাইল) দুটোই কী চায় বলে বক্সে
+     *  কিছু বসবে না। */
     private fun startFileVoiceTyping() {
         voiceStopping = false
         voiceFileProcessing = false
@@ -6419,10 +6422,10 @@ class NexaKeyboardService : InputMethodService() {
         voicePhaseText = null
         // কী (active প্রথম, তারপর বাকি) — ফাইল
         // ট্রান্সক্রিপশনের failover-এর জন্য (429-এ)।
-        // v2.9.6 — কী না থাকলেও ভয়েস চলবে (SVW-র মতো অটো
-        // Live মোডে নামা): recognizer-প্রিভিউই চূড়ান্ত লেখা
-        // হবে। Live শুধু কী থাকলে শুরু হয়; ফাইল re-hear/
-        // refine-ও কী ছাড়া হয় না — প্রিভিউই শেষ কথা।
+        // v2.9.7 — কী না থাকলেও ভয়েস চলবে: recognizer-
+        // প্রিভিউ স্ট্রিপে দেখাবে (শুধু দেখা) — কিন্তু
+        // কমিটের উৎস নেই বলে কী ছাড়া বক্সে কিছু বসবে না
+        // (Live/ফাইল re-hear দুটোই কী চায়)।
         val entries = SettingsStore.apiKeys(this)
         val keys = (entries.filter { it.active } + entries.filter { !it.active })
             .map { it.key }.filter { it.isNotBlank() }
@@ -6451,7 +6454,8 @@ class NexaKeyboardService : InputMethodService() {
         startVoicePreview()
         // v2.9.0 — Live সেশন শুরু (ফাইলের পাশাপাশি): বলার
         // সময়ই লেখা আসবে। কী না থাকলে Live শুরু হয় না —
-        // প্রিভিউই চূড়ান্ত লেখা। Live না উঠলে ফাইল-পথই চলবে।
+        // প্রিভিউ শুধু দেখাবে, কমিট হবে না। Live না উঠলে
+        // ফাইল-পথই চলবে।
         if (keys.isNotEmpty()) startLiveVoice(keys)
         // v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল শুরু।
         // v2.9.3 — Live চলাকালীনও চলে (গেট তোলা): Live
@@ -6587,8 +6591,9 @@ class NexaKeyboardService : InputMethodService() {
         }
     }
 
-    /** v2.9.6 — প্রিভিউ থামাও; থামার মুহূর্তের ড্রাফট লেখা
-     *  ফেরত দাও (থামার সাথে সাথে বসানোর জন্য)। */
+    /** v2.9.7 — প্রিভিউ থামাও; থামার মুহূর্তের ড্রাফট লেখা
+     *  ফেরত দাও — শুধু quality gate-এর তুলনায় (কমিটের উৎস
+     *  নয় — SVW es0 শুধু দেখায়)। */
     private fun stopVoicePreview(): String {
         val text = draftRecognizer?.draftText()?.trim().orEmpty()
         draftRecognizer?.stop()
@@ -6646,6 +6651,9 @@ class NexaKeyboardService : InputMethodService() {
         // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ ধাপের লেখা।
         startMicAnimationWriting()
         updateStripState()
+        // v2.9.7 — আগের সেশনের বাসি ফেল-লেখা মুছো (থামার
+        // পরের সেশনে যাতে না দেখায়)।
+        liveFailReason = null
         val recorder = voiceFileRecorder
         voiceFileRecorder = null
         if (recorder == null) {
@@ -6674,9 +6682,10 @@ class NexaKeyboardService : InputMethodService() {
         Thread {
             val bytes = recorder.stop()
             voiceDiag("FILE record stop bytes=$bytes")
-            // v2.9.6 — প্রিভিউ থামাও (আর অডিও আসবে না), ড্রাফট
-            // লেখাটা নাও — থামার সাথে সাথে বসানোর জন্য।
-            val previewText = stopVoicePreview()
+            // v2.9.7 — প্রিভিউ থামাও (আর অডিও আসবে না);
+            // ড্রাফট লেখাটা শুধু quality gate-এর তুলনায়
+            // (কমিটের উৎস নয় — SVW es0 শুধু দেখায়)।
+            val draftText = stopVoicePreview()
             if (bytes <= VoiceFileRecorder.MIN_RECORD_BYTES) {
                 voiceFileHandler.post {
                     if (commitSessionAtStop != voiceCommitSession) return@post
@@ -6707,55 +6716,54 @@ class NexaKeyboardService : InputMethodService() {
             voiceDiag("FILE speech gate: speechRun=${pcmSpeechRun(pcm)} maxRms=${pcmMaxWindowRms(pcm).toInt()} baseline=${pcmBaselineRms(pcm).toInt()} threshold=${pcmSpeechThreshold(pcm).toInt()} -> transcribe")
             val key = SettingsStore.geminiKey(this)
             val audioSeconds = bytes / 32000.0
-            // v2.9.6 — থামার সাথে সাথে কমিট (SVW-র ধাঁচ):
-            // Live ফাইনাল থাকলে সেটা, না থাকলে প্রিভিউ।
-            // প্রিভিউ থাকলে Live ফাইনালের জন্য অপেক্ষা নয় —
-            // বক্সে লেখা এখনই বসবে, Live cancel হবে, ফাইল
-            // re-hear/refine ব্যাকগ্রাউন্ডে হবে। প্রিভিউ খালি
-            // থাকলে তবেই Live ফাইনালের (সর্বোচ্চ ৫ সেকেন্ড)
-            // অপেক্ষা — না এলে ফাইল পথ।
+            // v2.9.7 — SVW-র কমিট-পথ (we1.i()/ip4.k): প্রিভিউ
+            // শুধু দেখানোর জন্য — কমিটের উৎস কখনো নয়
+            // (v2.9.6-এ প্রিভিউ কমিট করায় বাক্য হারিয়েছে)।
+            // কমিটের উৎস: (ক) Live ফাইনাল (cumulative
+            // inputTranscription / modelTurn), (খ) না থাকলে
+            // ফাইল re-hear (নিচের ফাইল পথ)। প্রিভিউ লেখা শুধু
+            // quality gate-এর তুলনায় (ড্রাফট শব্দ-সংখ্যা)।
             var liveFinal: String? = null
-            if (previewText.isBlank() && liveVoiceActive && !liveVoiceFailed && liveReadySeen) {
+            if (liveVoiceActive && !liveVoiceFailed && liveReadySeen) {
+                // Live READY — turnComplete-এ চূড়ান্ত লেখার
+                // জন্য অপেক্ষা (সর্বোচ্চ ৫ সেকেন্ড)।
                 liveFinal = waitForLiveFinal()
                 if (commitSessionAtStop != voiceCommitSession) return@Thread
+            } else {
+                // Live কখনো READY হয়নি (সেটআপে আটকে/ফেল) —
+                // ল্যাডার থামাও; ফাইল re-hear-ই লেখা দেবে
+                // (SVW we1.j() — Live ফেল → পুরো ফাইল শোনা)।
+                liveVoice?.cancel()
+                liveVoice = null
+                liveVoiceActive = false
             }
-            // v2.9.6 — Quality gate (SVW ip4.java): Live উত্তর
-            // প্রিভিউয়ের ৬০%-এর কম, বা অডিও-দৈর্ঘ্যের তুলনায়
-            // খুব কম হলে বাতিল — প্রিভিউ বসবে, ফাইল re-hear
-            // ব্যাকগ্রাউন্ডে হবে।
-            val previewWords = countWords(previewText)
+            // v2.9.7 — Quality gate (SVW ip4.java k()): Live
+            // উত্তর খালি, বা ড্রাফটের ৬০%-এর কম (ড্রাফট ≥৮
+            // শব্দ হলে), বা অডিও ≥২০ সেকেন্ডে Live শব্দ
+            // অডিও-সেকেন্ডের ৫০%-এর কম হলে বাতিল — ফাইল
+            // re-hear হবে (প্রিভিউ বসবে না)।
+            val draftWords = countWords(draftText)
             val liveWords = countWords(liveFinal ?: "")
             if (!liveFinal.isNullOrBlank() &&
-                ((previewWords >= 8 && liveWords < previewWords * 0.6) ||
+                ((draftWords >= 8 && liveWords < draftWords * 0.6) ||
                     (audioSeconds >= 20 && liveWords < 0.5 * audioSeconds))
             ) {
-                voiceDiag("LIVE gate reject live=$liveWords preview=$previewWords secs=$audioSeconds")
+                voiceDiag("LIVE gate reject live=$liveWords draft=$draftWords secs=$audioSeconds")
                 liveFinal = null
             }
-            val bestText = when {
-                !liveFinal.isNullOrBlank() -> liveFinal!!
-                previewText.isNotBlank() -> previewText
-                else -> null
-            }
-            if (bestText != null) {
+            if (!liveFinal.isNullOrBlank()) {
                 // Live আর দরকার নেই — cancel() দিয়ে listener-ও
                 // খুলে দাও (late কলব্যাক নতুন সেশনে না পড়ে)।
                 liveVoice?.cancel()
                 liveVoice = null
                 liveVoiceActive = false
-                commitVoiceTextNow(bestText, commitSessionAtStop)
-                if (key.isNotBlank()) {
-                    val needsRehear = liveFinal.isNullOrBlank()
-                    val needsRefine = SettingsStore.tone(this) != "Original"
-                    if (needsRehear || needsRefine) {
-                        improveCommittedVoiceTextInBackground(
-                            pcm, key, bestText.trim(), needsRehear, needsRefine, commitSessionAtStop
-                        )
-                    }
+                commitVoiceTextNow(liveFinal!!, commitSessionAtStop)
+                if (key.isNotBlank() && SettingsStore.tone(this) != "Original") {
+                    refineCommittedInBackground(liveFinal.trim(), key, commitSessionAtStop)
                 }
                 return@Thread
             }
-            // Live-ও নেই, প্রিভিউও নেই — আগের ফাইল পথ
+            // Live ফাইনাল নেই (বা বাতিল) — ফাইল পথ
             // (চাঙ্ক+শেষটুকু/পুরো ফাইল)। কী না থাকলে এখানেই
             // থামো — ট্রান্সক্রাইব করার উপায় নেই।
             if (key.isBlank()) {
@@ -6765,7 +6773,7 @@ class NexaKeyboardService : InputMethodService() {
                 }
                 return@Thread
             }
-            voiceDiag("LIVE no final text, preview empty — full-file fallback")
+            voiceDiag("LIVE no final text — full-file fallback")
             voiceFileHandler.post {
                 voicePhaseText = "পাঠানো হচ্ছে…"
                 updateStripState()
@@ -6943,13 +6951,12 @@ class NexaKeyboardService : InputMethodService() {
         commitVoiceBuffer()
     }
 
-    /** v2.9.6 — থামার সাথে সাথে সেরা লেখা বক্সে বসাও (SVW-র
-     *  ধাঁচ): সার্ভারের অপেক্ষা নয় — Live ফাইনাল থাকলে সেটা,
-     *  না থাকলে প্রিভিউ। Refine/Professional মোডেও কাঁচা লেখা
-     *  এখনই বসে; refine ব্যাকগ্রাউন্ডে হয়ে পরে বদলাবে
-     *  (improveCommittedVoiceTextInBackground দেখো)। কী না
-     *  থাকলে লোকাল যতিচিহ্নসহ প্রিভিউ লেখাই চূড়ান্ত
-     *  (SVW-র অটো Live মোড)। */
+    /** v2.9.7 — Live ফাইনাল লেখা বক্সে বসাও (SVW-র ধাঁচ):
+     *  সার্ভারের অপেক্ষা নয় — Live ফাইনাল (cumulative
+     *  ট্রান্সক্রিপ্ট) এখনই বসে। Refine/Professional মোডেও
+     *  কাঁচা লেখা এখনই বসে; refine ব্যাকগ্রাউন্ডে হয়ে পরে
+     *  বদলাবে (refineCommittedInBackground দেখো)। কী না
+     *  থাকলে লোকাল যতিচিহ্নসহ Live ফাইনাল লেখাই চূড়ান্ত। */
     private fun commitVoiceTextNow(text: String, commitSessionAtStop: Int) {
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -6969,8 +6976,8 @@ class NexaKeyboardService : InputMethodService() {
             }
             val key = SettingsStore.geminiKey(this)
             if (key.isBlank()) {
-                // কী নেই — লোকাল যতিচিহ্নসহ প্রিভিউ লেখাই
-                // চূড়ান্ত (SVW-র অটো Live মোড)।
+                // কী নেই — লোকাল যতিচিহ্নসহ Live ফাইনাল
+                // লেখাই চূড়ান্ত।
                 toast("No Gemini key — voice text kept as heard (set a key in Settings for AI refine)")
                 pushUndoSnapshot()
                 ic.commitText("${punctuateVoiceBuffer(listOf(clean), isBanglaSpoken(clean))} ", 1)
@@ -7007,54 +7014,6 @@ class NexaKeyboardService : InputMethodService() {
             ic.deleteSurroundingText(cleanOld.length + 1, 0)
             ic.commitText("$cleanNew ", 1)
             updateSuggestions()
-        }
-    }
-
-    /** v2.9.6 — ব্যাকগ্রাউন্ডে বসা লেখা উন্নত করা (SVW-র
-     *  re-hear/refine ধাঁচ): বক্সের লেখা থামার সাথে সাথেই
-     *  বসে গেছে — এখানে শুধু ভালো হয়, দেরি হয় না।
-     *  ১) Live ফেল/বাতিল হয়ে প্রিভিউ বসলে পুরো ফাইল আবার
-     *  শুনে (REST) — re-hear বসা লেখার ৮০%+ শব্দ থাকলে
-     *  (SVW k1 case 27) সেটা দিয়ে বদলাও।
-     *  ২) Refine/Professional মোডে বসা লেখা refine করে
-     *  ১৫% গার্ড পাস করলে সেটা দিয়ে বদলাও। */
-    private fun improveCommittedVoiceTextInBackground(
-        pcm: ByteArray,
-        key: String,
-        committedText: String,
-        needsRehear: Boolean,
-        needsRefine: Boolean,
-        commitSessionAtStop: Int
-    ) {
-        if (commitSessionAtStop != voiceCommitSession) return
-        if (needsRehear) {
-            val wavB64 = android.util.Base64.encodeToString(
-                LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
-            )
-            voiceDiag("REHEAR whole file words=${countWords(committedText)} -> REST")
-            GeminiClient.transcribeAudioWavDetailed(wavB64, key) { result ->
-                if (commitSessionAtStop != voiceCommitSession) return@transcribeAudioWavDetailed
-                var current = committedText.trim()
-                when (result) {
-                    is GeminiClient.GeminiResult.Ok -> {
-                        val reheard = result.text.trim()
-                        voiceDiag("REHEAR ok words=${countWords(reheard)} committed=${countWords(current)}")
-                        if (reheard.isNotBlank() &&
-                            countWords(reheard) >= (countWords(current) * 0.8) &&
-                            reheard != current
-                        ) {
-                            replaceCommittedVoiceText(current, reheard, commitSessionAtStop)
-                            current = reheard
-                        }
-                    }
-                    is GeminiClient.GeminiResult.Fail -> {
-                        voiceDiag("REHEAR FAIL (${result.reason}) — committed text kept")
-                    }
-                }
-                if (needsRefine) refineCommittedInBackground(current, key, commitSessionAtStop)
-            }
-        } else if (needsRefine) {
-            refineCommittedInBackground(committedText.trim(), key, commitSessionAtStop)
         }
     }
 

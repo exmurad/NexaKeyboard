@@ -67,6 +67,13 @@ import okhttp3.WebSocketListener
  *  exception ধরে রাখা হয়, failCode-এর সাথে "CODE|detail"
  *  হিসেবে service-এ যায় — "নেট নেই"-এর আড়ালে আসল কারণ
  *  আর হারায় না। (গ) কানেক্ট টাইমআউট 10s → 30s।
+ *
+ * v2.9.7 — SVW-র কমিট-পথ (we1.java/qe.java case 7):
+ *  LiveTranscriptBuilder এখন we1.A (inputTranscription
+ *  কাঁচা জোড়া) + we1.z (modelTurn কাঁচা জোড়া) — চূড়ান্ত
+ *  ফল z (JSON হলে bangla), নইলে A। সেটআপ-অপেক্ষায় আর
+ *  ডেডলাইন নেই — SVW-র মতো setupComplete-র জন্য
+ *  অনির্দিষ্টকাল অপেক্ষা; সকেট এরর/close-ই ল্যাডার এগোয়।
  */
 
 // ---------------------------------------------------------------------------
@@ -194,28 +201,45 @@ object MiniJson {
 }
 
 // ---------------------------------------------------------------------------
-// LiveTranscriptBuilder — VERBATIM append: প্রতিটা final শুধু ওই
-// অংশের লেখা (জোড়া দিতে হয়); interim শুধু দেখানোর জন্য — কমিট
-// কখনো interim দিয়ে হয় না। একই final দুইবার এলে (re-delivery)
-// দ্বিতীয়বার জোড়া হয় না।
+// LiveTranscriptBuilder — SVW we1.java/qe.java case 7-এর ধাঁচ:
+//  - liveParts (we1.A): প্রতিটা inputTranscription.text কাঁচা
+//    জোড়া হয় (raw append — স্পেস-জোড়া/ডিডাপ নয়; টুকরো
+//    আধা-শব্দও হতে পারে, জোড়া দিলেই ঠিক হয়)। বলার সময়ের
+//    লাইভ লেখা আর ফলব্যাক-ফাইনাল এটাই।
+//  - cleanParts (we1.z): modelTurn.parts[].text (আর
+//    outputTranscription.text) জমে — সিস্টেম নির্দেশনার
+//    পরিষ্কার ট্রান্সক্রিপ্ট। turnComplete-এ এটাই চূড়ান্ত
+//    ফল (JSON {bangla, english} হলে bangla — we1.i())।
+//  - interim শুধু দেখানোর জন্য — কমিট কখনো interim দিয়ে হয় না।
 // ---------------------------------------------------------------------------
 class LiveTranscriptBuilder {
-    private val finalParts = mutableListOf<String>()
+    private val liveParts = StringBuilder()
+    private val cleanParts = StringBuilder()
     var interim: String = ""
         private set
 
-    val finalText: String get() = finalParts.joinToString(" ").trim()
+    /** লাইভ ট্রান্সক্রিপ্ট (we1.A) — কাঁচা জোড়া। */
+    val liveText: String get() = liveParts.toString().trim()
 
-    /** দেখানোর লেখা: জমা final + চলতি interim। */
+    /** পরিষ্কার ট্রান্সক্রিপ্ট (we1.z) — কাঁচা জোড়া। */
+    val cleanText: String get() = cleanParts.toString().trim()
+
+    /** চূড়ান্ত লেখা (we1.i()): z থাকলে সেটা (JSON হলে bangla),
+     *  নইলে লাইভ ট্রান্সক্রিপ্ট (A)। */
+    val finalText: String get() = cleanFinal().ifBlank { liveText }
+
+    /** দেখানোর লেখা: লাইভ ট্রান্সক্রিপ্ট; খালি থাকলে interim। */
     val displayText: String
-        get() = (finalParts + listOf(interim)).filter { it.isNotBlank() }.joinToString(" ").trim()
+        get() = liveText.ifBlank { interim }
 
     fun addFinal(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        if (finalParts.lastOrNull() == t) return
-        finalParts.add(t)
-        interim = ""
+        if (text.isEmpty()) return
+        liveParts.append(text)
+    }
+
+    fun addClean(text: String) {
+        if (text.isEmpty()) return
+        cleanParts.append(text)
     }
 
     fun updateInterim(text: String) {
@@ -223,8 +247,29 @@ class LiveTranscriptBuilder {
     }
 
     fun reset() {
-        finalParts.clear()
+        liveParts.setLength(0)
+        cleanParts.setLength(0)
         interim = ""
+    }
+
+    /** we1.i(): z থেকে ```json বেড়া ছেঁটে JSON {bangla,
+     *  english} হলে bangla; নইলে কাঁচা z। */
+    private fun cleanFinal(): String {
+        val z = cleanParts.toString().trim()
+        if (z.isEmpty()) return ""
+        var s = z
+        if (s.startsWith("```json")) s = s.removePrefix("```json")
+        if (s.startsWith("```")) s = s.removePrefix("```")
+        if (s.endsWith("```")) s = s.removeSuffix("```")
+        s = s.trim()
+        if (s.startsWith("{")) {
+            val root = try { MiniJson.parse(s) } catch (e: Exception) { null }
+            if (root is Map<*, *>) {
+                val bangla = root["bangla"] as? String
+                if (!bangla.isNullOrBlank()) return bangla.trim()
+            }
+        }
+        return s
     }
 }
 
@@ -546,12 +591,10 @@ class GeminiLiveVoice(
         const val WS_PATH = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
-        const val SETUP_WAIT_MS = 8000L
-        // v2.9.6 - সহজ-সেটআপ চেষ্টায় (language hint বা live
-        // transcript বাদ) সেটআপের উত্তরের অপেক্ষা ২০ সেকেন্ড
-        // (সার্ভার ধীর/কোল্ড স্টার্ট হলেও উত্তর আসতে পারে)।
-        // পুরো-সেটআপ চেষ্টায় ৮ সেকেন্ডই থাকবে।
-        const val REDUCED_SETUP_WAIT_MS = 20000L
+        // v2.9.7 — সেটআপ-অপেক্ষায় আর কোনো ডেডলাইন নেই
+        // (SETUP_WAIT_MS/REDUCED_SETUP_WAIT_MS তোলা): SVW-র
+        // মতো (we1/qe/ve1) setupComplete-র জন্য অনির্দিষ্টকাল
+        // অপেক্ষা — সকেট এরর/close এলে তবেই ল্যাডার এগোবে।
         const val TURN_WAIT_MS = 3000L // activityEnd -> turnComplete/final
     }
 
@@ -779,8 +822,9 @@ class GeminiLiveVoice(
                     closeSocket(socket)
                     continue
                 }
-                // v2.9.6 - সহজ-সেটআপ চেষ্টায় সেটআপ-অপেক্ষা ২০ সেকেন্ড।
-                val outcome = waitForSetup(socket, if (attempt.setupLangHint && attempt.setupLiveTranscript) SETUP_WAIT_MS else REDUCED_SETUP_WAIT_MS)
+                // v2.9.7 — সেটআপ-অপেক্ষায় ডেডলাইন নেই (SVW-র মতো):
+                // উত্তর না এলে সকেট এরর/close-ই ল্যাডার এগোবে।
+                val outcome = waitForSetup(socket)
                 when (outcome) {
                     LiveAttemptOutcome.READY -> { ready = true; break }
                     else -> {
@@ -867,12 +911,13 @@ class GeminiLiveVoice(
     }
 
     /** সেটআপের উত্তরের জন্য অপেক্ষা (setupComplete / সার্ভার-এরর /
-     *  close / টাইমআউট)। */
-    private fun waitForSetup(socket: LiveWebSocket, waitMs: Long = SETUP_WAIT_MS): LiveAttemptOutcome {
+     *  close)। v2.9.7 — SVW-র মতো (we1/qe/ve1) ডেডলাইন নেই:
+     *  সার্ভার ধীর/কোল্ড স্টার্ট হলেও উত্তর আসতে পারে; সকেট
+     *  এরর/close এলে তবেই ল্যাডার এগোবে। থামলে (stopping)
+     *  বেরিয়ে ফাইল পথই লেখা দেবে। */
+    private fun waitForSetup(socket: LiveWebSocket): LiveAttemptOutcome {
         setupOutcome = null
-        val deadline = System.currentTimeMillis() + waitMs
         while (running && !stopping) {
-            if (System.currentTimeMillis() >= deadline) return LiveAttemptOutcome.TIMEOUT
             try {
                 val msg = socket.readTextMessage() ?: return LiveAttemptOutcome.TRANSPORT_ERROR
                 handleMessage(msg)
@@ -993,10 +1038,11 @@ class GeminiLiveVoice(
     }
 
     /** সার্ভারের একটা মেসেজ হ্যান্ডল করা (setup / error /
-     *  inputTranscription / interim / turnComplete / goAway)।
-     *  modelTurn কখনো ট্রান্সক্রিপ্ট হিসেবে নেওয়া হয় না —
-     *  ট্রান্সক্রিপশন মডেল ওটা পাঠায়ই না, আর কনভারসেশনাল
-     *  ফলব্যাকের উত্তরও আমাদের লেখা নয়। */
+     *  inputTranscription / modelTurn / turnComplete / goAway)।
+     *  v2.9.7 — SVW qe case 7: inputTranscription কাঁচা জমে
+     *  (we1.A — লাইভ লেখা), modelTurn.parts[].text আলাদা
+     *  জমে (we1.z — পরিষ্কার ট্রান্সক্রিপ্ট, turnComplete-এ
+     *  চূড়ান্ত ফল)। */
     private fun handleMessage(text: String) {
         val root = try {
             MiniJson.parse(text)
@@ -1045,6 +1091,20 @@ class GeminiLiveVoice(
             diag("LIVE transcript words=${countLiveWords(display)}")
             postToMain { listener?.onTranscript(display) }
         }
+        // v2.9.7 — SVW qe case 7: modelTurn-এর লেখা (সিস্টেম
+        // নির্দেশনার পরিষ্কার ট্রান্সক্রিপ্ট) z-তে জমে;
+        // turnComplete-এ এটাই চূড়ান্ত ফল। outputTranscription
+        // (AUDIO মোড) থাকলেও একইভাবে জমে।
+        val modelTurn = MiniJson.getPath(sc, "modelTurn")
+        if (modelTurn is Map<*, *>) {
+            val parts = MiniJson.getPath(modelTurn, "parts") as? List<*>
+            parts?.forEach { part ->
+                val t = (part as? Map<*, *>)?.get("text") as? String
+                if (!t.isNullOrEmpty()) transcript.addClean(t)
+            }
+        }
+        val outTx = MiniJson.getPath(sc, "outputTranscription", "text") as? String
+        if (!outTx.isNullOrEmpty()) transcript.addClean(outTx)
         if (MiniJson.getPath(sc, "turnComplete") == true) {
             turnCompleteSeen = true
             diag("LIVE turnComplete")

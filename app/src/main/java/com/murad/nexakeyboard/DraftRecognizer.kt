@@ -30,6 +30,13 @@ import java.util.concurrent.TimeUnit
  * - শুধু SDK 31+ (EXTRA_AUDIO_SOURCE পাইপ ওই API থেকে)।
  * - start()/stop() main থ্রেড থেকে ডাকতে হবে (recognizer
  *   main-থ্রেডের); stop() ভেতরে recognizer ভাঙা main-এ পোস্ট করে।
+ *
+ * v2.9.7 — প্রিভিউ শুধু দেখানোর জন্য (SVW es0) — কমিটের উৎস
+ *  নয় (v2.9.6-এ প্রিভিউ কমিট করায় বাক্য হারিয়েছে; সার্ভিস
+ *  আর প্রিভিউ লেখা বসায় না)। Staleness guard (SVW ds0.i()):
+ *  ধ্বংস হওয়া সেশনের recognizer-এর late কলব্যাক ফেলে দেওয়া
+ *  হয়। Overlap-dedup (SVW s42.d()): সেগমেন্ট-সীমানার
+ *  ওভারল্যাপ (শেষ ≤৮ শব্দ) কেটে জোড়া হয়।
  */
 class DraftRecognizer(
     private val context: Context,
@@ -59,6 +66,11 @@ class DraftRecognizer(
     private var emptyAttempts = 0
 
     private var recognizer: SpeechRecognizer? = null
+    // v2.9.7 — staleness guard (SVW ds0.i()): প্রতিটা সেশনের
+    // নিজের নম্বর; লিসনার শুধু চলতি সেশনের চলতি recognizer-এর
+    // কলব্যাকই প্রসেস করে — ধ্বংস হওয়া সেশনের late কলব্যাক
+    // ফেলে দেওয়া হয়।
+    private var sessionGeneration = 0
     private var readFd: ParcelFileDescriptor? = null
     private var writeFd: ParcelFileDescriptor? = null
     private var pipeOut: ParcelFileDescriptor.AutoCloseOutputStream? = null
@@ -163,8 +175,10 @@ class DraftRecognizer(
             closePipe()
             return false
         }
+        sessionGeneration += 1
+        val sessionGen = sessionGeneration
         recognizer = rec
-        rec.setRecognitionListener(recognitionListener)
+        rec.setRecognitionListener(createListener(rec, sessionGen))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
@@ -252,8 +266,34 @@ class DraftRecognizer(
 
     // ------------------------------------------------------------------
     // RecognitionListener — partial/final/error (main থ্রেডে)।
+    // v2.9.7 — SVW ds0.java-র ধাঁচ: প্রতিটা সেশনের নিজের
+    // লিসনার (ds0(this, recognizer, mode)-এর মতো), নিজের
+    // recognizer আর generation ধরে; staleness guard (i())
+    // ছাড়া কোনো কলব্যাক প্রসেস হয় না।
     // ------------------------------------------------------------------
-    private val recognitionListener = object : RecognitionListener {
+    /** SVW ds0.i(): এই কলব্যাক কি চলতি সেশনের চলতি recognizer-এর?
+     *  না হলে (সেশন বদলে গেছে / থেমে গেছে) ফেলে দাও। */
+    private fun isCurrent(sessionRec: SpeechRecognizer, sessionGen: Int): Boolean =
+        running && sessionGen == sessionGeneration && sessionRec === recognizer
+
+    /** SVW s42.d(): জমা লেখার শেষ ≤৮ শব্দের সাথে নতুন লেখার
+     *  প্রথম ≤৮ শব্দ মিলিয়ে ওভারল্যাপ কাটো — সেগমেন্ট-সীমানায়
+     *  একই শব্দ দুইবার জমবে না। ওভারল্যাপ না থাকলে নতুন লেখা
+     *  পুরোটাই ফেরত। */
+    private fun dedupSegment(accumulated: String, newText: String): String {
+        val accWords = accumulated.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }
+        val newWords = newText.trim().split("\\s+".toRegex()).filter { it.isNotEmpty() }
+        if (accWords.isEmpty() || newWords.isEmpty()) return newText.trim()
+        val maxK = minOf(accWords.size, newWords.size, 8)
+        for (k in maxK downTo 1) {
+            if (accWords.takeLast(k) == newWords.take(k)) {
+                return newWords.drop(k).joinToString(" ")
+            }
+        }
+        return newText.trim()
+    }
+
+    private fun createListener(sessionRec: SpeechRecognizer, sessionGen: Int): RecognitionListener = object : RecognitionListener {
         override fun onReadyForSpeech(params: android.os.Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {}
@@ -262,6 +302,7 @@ class DraftRecognizer(
         // সামলায়; আটকে গেলে ৬ সেকেন্ড watchdog আছে।
         override fun onEndOfSpeech() {}
         override fun onError(error: Int) {
+            if (!isCurrent(sessionRec, sessionGen)) return
             lastCallbackMs = System.currentTimeMillis()
             if (!running) return
             // চলমান partial committed-এ ঢুকিয়ে নাও (হারাবে না)।
@@ -282,6 +323,7 @@ class DraftRecognizer(
         }
         override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         override fun onPartialResults(partialResults: android.os.Bundle?) {
+            if (!isCurrent(sessionRec, sessionGen)) return
             lastCallbackMs = System.currentTimeMillis()
             restartDelayMs = RESTART_BASE_MS
             val text = partialResults
@@ -293,6 +335,7 @@ class DraftRecognizer(
             }
         }
         override fun onResults(results: android.os.Bundle?) {
+            if (!isCurrent(sessionRec, sessionGen)) return
             lastCallbackMs = System.currentTimeMillis()
             restartDelayMs = RESTART_BASE_MS
             val text = results
@@ -300,8 +343,14 @@ class DraftRecognizer(
                 ?.firstOrNull().orEmpty()
             synchronized(lock) {
                 if (text.isNotBlank()) {
-                    if (committed.isNotEmpty()) committed.append(" ")
-                    committed.append(text.trim())
+                    // v2.9.7 — overlap-dedup (SVW s42.d()): নতুন
+                    // সেগমেন্টের প্রথম শব্দগুলো জমা লেখার শেষের
+                    // সাথে মিললে ওভারল্যাপটুকু কেটে জোড়া হয়।
+                    val deduped = dedupSegment(committed.toString(), text.trim())
+                    if (deduped.isNotEmpty()) {
+                        if (committed.isNotEmpty()) committed.append(" ")
+                        committed.append(deduped)
+                    }
                 }
                 currentPartial = ""
             }
@@ -312,14 +361,21 @@ class DraftRecognizer(
         }
     }
 
-    /** চলমান partial committed-এ ঢোকাও; কিছু ছিল কিনা ফেরত দাও। */
+    /** চলমান partial committed-এ ঢোকাও; কিছু ছিল কিনা ফেরত দাও।
+     *  v2.9.7 — overlap-dedup (SVW s42.d()): partial-এর
+     *  প্রথম শব্দগুলো জমা লেখার শেষের সাথে মিললে ওভারল্যাপ
+     *  কেটে জোড়া হয়। partial-এ লেখা ছিল (ডিডাপে পুরোটাই
+     *  মিলে গেলেও) — কিছু হারায়নি — তাই true। */
     private fun commitPartialLocked(): Boolean {
         synchronized(lock) {
             val p = currentPartial.trim()
             currentPartial = ""
             if (p.isEmpty()) return false
-            if (committed.isNotEmpty()) committed.append(" ")
-            committed.append(p)
+            val deduped = dedupSegment(committed.toString(), p)
+            if (deduped.isNotEmpty()) {
+                if (committed.isNotEmpty()) committed.append(" ")
+                committed.append(deduped)
+            }
             return true
         }
     }
