@@ -26,6 +26,9 @@ object LiveModelDiscovery {
     private const val KEY_MODELS = "models_json"
     private const val KEY_CACHED_AT = "cached_at"
     private const val MAX_MODELS = 2
+    // v2.9.9 — SVW ye1.h/live_text_rejected: TEXT মোডালিটি
+    // প্রত্যাখ্যান করা মডেলের নাম (পরের সেশনে সরাসরি AUDIO)।
+    private const val KEY_TEXT_REJECTED = "live_text_rejected"
 
     // v2.9.8-diag — diag দিলে ডিসকভারির উৎস লগে যায়
     // (ক্যাশ/তাজা/বিল্ট-ইন + কোন key দিয়ে — মাস্ক করা;
@@ -51,6 +54,32 @@ object LiveModelDiscovery {
         if (context != null) saveCache(context, ranked)
         diag?.invoke("LIVE discovery fresh models=$ranked key=${SettingsStore.maskApiKey(apiKey)}")
         return ranked
+    }
+
+    /** v2.9.9 — এই মডেলে TEXT মোডালিটি প্রত্যাখ্যাত হয়েছিল
+     *  কিনা (SVW live_text_rejected ধাঁচে)। */
+    fun isTextRejected(context: Context?, model: String): Boolean {
+        if (context == null) return false
+        return try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getStringSet(KEY_TEXT_REJECTED, emptySet())?.contains(model) == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** v2.9.9 — মডেলটা TEXT-প্রত্যাখ্যাত হিসেবে মনে রাখো
+     *  (মডেলের নাম শুধু — key-র মান কখনো লেখা হয় না)। */
+    fun rememberTextRejected(context: Context?, model: String) {
+        if (context == null) return
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val set = prefs.getStringSet(KEY_TEXT_REJECTED, emptySet())?.toMutableSet() ?: mutableSetOf()
+            if (set.add(model)) {
+                prefs.edit().putStringSet(KEY_TEXT_REJECTED, set).apply()
+            }
+        } catch (e: Exception) {
+        }
     }
 
     /** স্কোর (SVW jh4.java): flash +1000, live +400,

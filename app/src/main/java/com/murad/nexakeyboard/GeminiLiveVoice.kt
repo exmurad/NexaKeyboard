@@ -32,9 +32,11 @@ import okio.ByteString
  *     সেরা ২টা নেওয়া হয় (৬ ঘণ্টা ক্যাশ); ফেল করলে
  *     বিল্ট-ইন ক্রম gemini-3.1-flash-live-preview →
  *     gemini-3.8-live (৩.১ আগে)। হার্ডকোড প্রাইমারি নেই।
- *     দুটোতেই responseModalities TEXT + inputAudio-
- *     Transcription — মডেল কোনো উত্তর দেয় না, শুধু
- *     ট্রান্সক্রাইব করে।
+ *     প্রথমে responseModalities TEXT + inputAudio-
+ *     Transcription (v2.9.9 — TEXT প্রত্যাখ্যাত হলে AUDIO
+ *     দিয়ে রিট্রাই, SVW we1.a); লেখা inputTranscription
+ *     (we1.A) থেকে আসে — modelTurn-টেক্সট না থাকলে A-ই
+ *     চূড়ান্ত ফল।
  *  4. ফাইল ফলব্যাক — Live মাঝপথে ফেল/ডিসকানেক্ট হলে, বা
  *     থামার পর চূড়ান্ত লেখা না এলে, সার্ভিস আগের
  *     ফাইল-ভিত্তিক পুরো ট্রান্সক্রিপশন (v2.8.9 পথ) দিয়ে
@@ -75,6 +77,16 @@ import okio.ByteString
  *  ফল z (JSON হলে bangla), নইলে A। সেটআপ-অপেক্ষায় আর
  *  ডেডলাইন নেই — SVW-র মতো setupComplete-র জন্য
  *  অনির্দিষ্টকাল অপেক্ষা; সকেট এরর/close-ই ল্যাডার এগোয়।
+ *
+ * v2.9.9 — AUDIO মোডালিটি ফলব্যাক (SVW we1.a:173):
+ *  সার্ভার TEXT মোডালিটি প্রত্যাখ্যান করলে (1007, ফেল-
+ *  কারণে "modal") একই মডেল+key-তে AUDIO দিয়ে রিট্রাই;
+ *  লেখা inputTranscription (we1.A) থেকে আসে — modelTurn-
+ *  টেক্সট না থাকলে A-ই চূড়ান্ত ফল। TEXT-প্রত্যাখ্যাত মডেল
+ *  মনে রাখা হয় (live_text_rejected) — পরের সেশনে সরাসরি
+ *  AUDIO। আর onClosing-এ close() ডাকা হয় — OkHttp-তে
+ *  সার্ভারের close-এ onClosed আসে না যদি অ্যাপ close না
+ *  ডাকে, তাই waitForSetup থামা পর্যন্ত আটকে থাকত।
  */
 
 // ---------------------------------------------------------------------------
@@ -357,6 +369,12 @@ class LiveWebSocket {
                 // "নেট নেই" দেখাত)।
                 if (closeCode < 0) { closeCode = code; closeReason = reason }
                 closedByServer = true
+                // v2.9.9 — OkHttp 4.12-তে সার্ভারের close-এ
+                // onClosed আসে শুধু অ্যাপ নিজে close() ডাকলে
+                // (writer-পথে); না ডাকলে Eof আসে না, waitForSetup
+                // থামা পর্যন্ত আটকে থাকে (v2.9.8-এর লগে প্রতি
+                // সেশনে একটাই চেষ্টা)। তাই হ্যান্ডশেক সম্পূর্ণ করো।
+                try { webSocket.close(1000, "ok") } catch (e: Exception) { }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -466,17 +484,21 @@ object LiveSetupBuilder {
      *  activityEnd-এ টার্ন চলে); inputAudioTranscription শুধু
      *  এক ভাষা (লেআউটের ভাষা) — liveTranscript চাইলে আর
      *  languageHint থাকলে languageCodes, নইলে খালি {}।
-     *  mode/customVocabulary নেই। */
+     *  mode/customVocabulary নেই। responseModalities
+     *  প্যারামিটার (v2.9.9 — TEXT/AUDIO, SVW se1.java:45)। */
     fun buildSetupJson(
         model: String,
         languageTag: String,
         liveTranscript: Boolean = true,
-        languageHint: Boolean = true
+        languageHint: Boolean = true,
+        // v2.9.9 — SVW se1.java:45: মোডালিটি প্যারামিটার
+        // (TEXT/AUDIO) — TEXT প্রত্যাখ্যাত হলে AUDIO।
+        modality: String = "TEXT"
     ): String {
         val sb = StringBuilder()
         sb.append("{\"setup\":{\"model\":\"models/")
         sb.append(model)
-        sb.append("\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"],\"temperature\":0.3},")
+        sb.append("\",\"generationConfig\":{\"responseModalities\":[\"$modality\"],\"temperature\":0.3},")
         sb.append("\"systemInstruction\":{\"parts\":[{\"text\":\"")
         sb.append(MiniJson.escape(INSTRUCTION_GENERIC))
         sb.append("\"}]},")
@@ -512,12 +534,14 @@ object LiveSetupBuilder {
 // তোলা — ট্রান্সক্রিপশন মডেলে inputAudioTranscription-ই আসল কাজ,
 // সেটা বাদ দিয়ে চেষ্টা করার মানে নেই।
 // ---------------------------------------------------------------------------
-enum class LiveAttemptOutcome { READY, AUTH_ERROR, SETUP_ERROR, MODEL_ERROR, TRANSPORT_ERROR, TIMEOUT }
+enum class LiveAttemptOutcome { READY, AUTH_ERROR, SETUP_ERROR, MODEL_ERROR, TRANSPORT_ERROR, TIMEOUT, MODALITY_ERROR }
 
 data class LiveAttempt(
     val keyIndex: Int,
     val modelIndex: Int,
     val transportTry: Int,
+    // v2.9.9 — SVW ke1-র মোডালিটি (le1.a = TEXT, le1.b = AUDIO)।
+    val modality: String = "TEXT",
     // v2.9.6 — SVW-র সহজ-সেটআপ ল্যাডার (se1/we1): প্রথমে পুরো
     // সেটআপ, ফেল করলে language hint বাদ, তারপর live
     // transcript বাদ, তারপর পরের মডেল।
@@ -525,11 +549,29 @@ data class LiveAttempt(
     val setupLiveTranscript: Boolean = true
 )
 
-class LiveSessionPlanner(val keyCount: Int, val modelCount: Int) {
-    fun first(): LiveAttempt = LiveAttempt(0, 0, 1)
+class LiveSessionPlanner(
+    val keyCount: Int,
+    val modelCount: Int,
+    // v2.9.9 — TEXT-প্রত্যাখ্যাত মডেল জানতে (সরাসরি AUDIO
+    // দিয়ে শুরু): মডেল-তালিকা আর রিজেক্ট-চেক।
+    val models: List<String> = emptyList(),
+    val isTextRejected: (String) -> Boolean = { false }
+) {
+    /** মডেলের জন্য সঠিক মোডালিটি: TEXT-প্রত্যাখ্যাত হলে AUDIO। */
+    private fun norm(a: LiveAttempt): LiveAttempt {
+        val model = models.getOrNull(a.modelIndex) ?: return a
+        return if (a.modality == "TEXT" && isTextRejected(model)) a.copy(modality = "AUDIO") else a
+    }
+
+    fun first(): LiveAttempt = norm(LiveAttempt(0, 0, 1))
 
     fun next(current: LiveAttempt, outcome: LiveAttemptOutcome): LiveAttempt? {
-        return when (outcome) {
+        // v2.9.9 — SVW we1.a: TEXT মোডালিটি প্রত্যাখ্যাত
+        // হলে একই মডেল+key-তে AUDIO দিয়ে আবার (সেটআপের
+        // বাকি ভ্যারিয়েন্ট একই থাকে)।
+        if (outcome == LiveAttemptOutcome.MODALITY_ERROR && current.modality == "TEXT")
+            return current.copy(modality = "AUDIO")
+        val result: LiveAttempt? = when (outcome) {
             LiveAttemptOutcome.READY -> null
             LiveAttemptOutcome.AUTH_ERROR -> {
                 // 401/403/429 — এই কী বাদ, পরের কী (প্রথম মডেল)।
@@ -537,7 +579,7 @@ class LiveSessionPlanner(val keyCount: Int, val modelCount: Int) {
                     LiveAttempt(current.keyIndex + 1, 0, 1)
                 else null
             }
-            LiveAttemptOutcome.MODEL_ERROR, LiveAttemptOutcome.SETUP_ERROR, LiveAttemptOutcome.TIMEOUT -> {
+            LiveAttemptOutcome.MODEL_ERROR, LiveAttemptOutcome.SETUP_ERROR, LiveAttemptOutcome.TIMEOUT, LiveAttemptOutcome.MODALITY_ERROR -> {
                 // সেটআপ-পর্যায়ের ব্যর্থতা (প্রত্যাখ্যান বা
                 // উত্তর না আসা): একই মডেলে সহজ সেটআপে
                 // আবার — language hint বাদ, তারপর live
@@ -547,9 +589,9 @@ class LiveSessionPlanner(val keyCount: Int, val modelCount: Int) {
                 else if (current.setupLiveTranscript)
                     current.copy(setupLiveTranscript = false)
                 else if (current.modelIndex + 1 < modelCount)
-                    LiveAttempt(current.keyIndex, current.modelIndex + 1, 1, true, true)
+                    LiveAttempt(current.keyIndex, current.modelIndex + 1, 1, "TEXT", true, true)
                 else if (current.keyIndex + 1 < keyCount)
-                    LiveAttempt(current.keyIndex + 1, 0, 1, true, true)
+                    LiveAttempt(current.keyIndex + 1, 0, 1, "TEXT", true, true)
                 else null
             }
             LiveAttemptOutcome.TRANSPORT_ERROR -> {
@@ -561,6 +603,7 @@ class LiveSessionPlanner(val keyCount: Int, val modelCount: Int) {
                 else null
             }
         }
+        return result?.let { norm(it) }
     }
 }
 
@@ -568,7 +611,10 @@ class LiveSessionPlanner(val keyCount: Int, val modelCount: Int) {
 fun classifySetupError(code: Int, message: String): LiveAttemptOutcome {
     return when (code) {
         401, 403, 429 -> LiveAttemptOutcome.AUTH_ERROR
-        else -> if (message.contains("model", ignoreCase = true)) LiveAttemptOutcome.MODEL_ERROR
+        // v2.9.9 — "modal" আগে: "modalities" শব্দে "modal"
+        // আছে ("model" নয়) — TEXT-প্রত্যাখ্যান ধরতে।
+        else -> if (message.contains("modal", ignoreCase = true)) LiveAttemptOutcome.MODALITY_ERROR
+        else if (message.contains("model", ignoreCase = true)) LiveAttemptOutcome.MODEL_ERROR
         else LiveAttemptOutcome.SETUP_ERROR
     }
 }
@@ -636,6 +682,7 @@ class GeminiLiveVoice(
         LiveAttemptOutcome.MODEL_ERROR -> "MODEL"
         LiveAttemptOutcome.AUTH_ERROR -> "AUTH"
         LiveAttemptOutcome.SETUP_ERROR -> "SETUP"
+        LiveAttemptOutcome.MODALITY_ERROR -> "SETUP"
         // v2.9.4 — waitForSetup-এর টাইমআউট: সেটআপ পাঠানোর
         // পর setupComplete-এর উত্তরে আটকেছে।
         LiveAttemptOutcome.TIMEOUT -> "TIMEOUT_SETUP"
@@ -814,14 +861,14 @@ class GeminiLiveVoice(
         // সেরা ২টা Live মডেল; ফেল করলে বিল্ট-ইন ক্রম
         // (৩.১ আগে)। হার্ডকোড প্রাইমারি বাদ।
         val models = LiveModelDiscovery.discover(keys.firstOrNull() ?: "", appContext, diag)
-        val planner = LiveSessionPlanner(keys.size, models.size)
+        val planner = LiveSessionPlanner(keys.size, models.size, models) { m -> LiveModelDiscovery.isTextRejected(appContext, m) }
         var attempt: LiveAttempt? = planner.first()
         var ready = false
         while (attempt != null && running && !stopping) {
             val key = keys[attempt.keyIndex]
             val model = models[attempt.modelIndex]
             currentKey = key
-            diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry} langHint=${attempt.setupLangHint} liveTx=${attempt.setupLiveTranscript}")
+            diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry} langHint=${attempt.setupLangHint} liveTx=${attempt.setupLiveTranscript} modality=${attempt.modality}")
             state = LiveState.CONNECTING
             failDetail = null
             val socket = LiveWebSocket()
@@ -838,7 +885,7 @@ class GeminiLiveVoice(
                 ws = socket
                 // v2.9.6 — হুবহু SVW-র সেটআপ (se1.java): পুরো
                 // সেটআপ, বা ল্যাডার অনুযায়ী সহজ সেটআপ।
-                val setupJson = LiveSetupBuilder.buildSetupJson(model, languageTag, attempt.setupLiveTranscript, attempt.setupLangHint)
+                val setupJson = LiveSetupBuilder.buildSetupJson(model, languageTag, attempt.setupLiveTranscript, attempt.setupLangHint, attempt.modality)
                 try {
                     socket.sendText(setupJson)
                     // v2.9.8-diag — setup পাঠানো: মডেল +
@@ -846,7 +893,7 @@ class GeminiLiveVoice(
                     // পর্যন্ত মিলিসেকেন্ড (১০-সেকেন্ড জানালা
                     // যাচাইয়ের জন্য)।
                     val setupMs = System.currentTimeMillis() - connectStartMs
-                    diag("LIVE setup sent model=$model bytes=${setupJson.toByteArray(Charsets.UTF_8).size} connectMs=$setupMs")
+                    diag("LIVE setup sent model=$model modality=${attempt.modality} bytes=${setupJson.toByteArray(Charsets.UTF_8).size} connectMs=$setupMs")
                 } catch (e: Exception) {
                     diag("LIVE setup send fail: ${e.message}")
                     failCode = transportFail(socket, e.message)
@@ -863,6 +910,18 @@ class GeminiLiveVoice(
                     else -> {
                         failCode = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR) transportFail(socket) else outcomeToFailCode(outcome)
                         reportFirstFailure()
+                        // v2.9.9 — SVW we1.a: ফেল-কারণে "modal"
+                        // থাকলে আর চেষ্টাটা TEXT-এ হলে, TEXT
+                        // মোডালিটি প্রত্যাখ্যাত — একই মডেল+key-তে
+                        // AUDIO দিয়ে আবার (পরের মডেল/key নয়)।
+                        // মডেলটা মনে রাখো — পরের সেশনে সরাসরি AUDIO।
+                        val detailText = failDetail ?: socket.closeDetail()
+                        val isModalityRejection = attempt.modality == "TEXT" &&
+                            detailText?.contains("modal", ignoreCase = true) == true
+                        if (isModalityRejection) {
+                            LiveModelDiscovery.rememberTextRejected(appContext, model)
+                            diag("LIVE modality TEXT rejected — switching to AUDIO model=$model")
+                        }
                         // v2.9.6 — সেটআপ পাঠানোর পর সার্ভার
                         // কানেকশন বন্ধ করলে (close ফ্রেম) বা
                         // সেটআপের উত্তর না আসলে (TIMEOUT) সেটা
@@ -872,6 +931,7 @@ class GeminiLiveVoice(
                         // (close ফ্রেম নেই) আগের মতো ট্রান্সপোর্ট
                         // রিট্রাই।
                         val ladderOutcome = when {
+                            isModalityRejection -> LiveAttemptOutcome.MODALITY_ERROR
                             outcome == LiveAttemptOutcome.TRANSPORT_ERROR && socket.closeCode >= 0 -> LiveAttemptOutcome.SETUP_ERROR
                             outcome == LiveAttemptOutcome.TIMEOUT -> LiveAttemptOutcome.SETUP_ERROR
                             else -> outcome
