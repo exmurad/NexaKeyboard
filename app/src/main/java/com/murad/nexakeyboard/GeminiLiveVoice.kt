@@ -540,6 +540,10 @@ class GeminiLiveVoice(
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
         const val SETUP_WAIT_MS = 8000L
+        // v2.9.5 - মিনিমাল-সেটআপ চেষ্টায় সেটআপের উত্তরের অপেক্ষা
+        // ২০ সেকেন্ড (সার্ভার ধীর/কোল্ড স্টার্ট হলেও উত্তর আসতে
+        // পারে)। ফুল-সেটআপ চেষ্টায় ৮ সেকেন্ডই থাকবে।
+        const val MINIMAL_SETUP_WAIT_MS = 20000L
         const val TURN_WAIT_MS = 3000L // audioStreamEnd -> turnComplete/final
     }
 
@@ -760,7 +764,8 @@ class GeminiLiveVoice(
                     closeSocket(socket)
                     continue
                 }
-                val outcome = waitForSetup(socket)
+                // v2.9.5 - মিনিমাল চেষ্টায় সেটআপ-অপেক্ষা ২০ সেকেন্ড।
+                val outcome = waitForSetup(socket, if (attempt.setupMinimal) MINIMAL_SETUP_WAIT_MS else SETUP_WAIT_MS)
                 when (outcome) {
                     LiveAttemptOutcome.READY -> { ready = true; break }
                     else -> {
@@ -772,7 +777,17 @@ class GeminiLiveVoice(
                         // মডেলে মিনিমাল সেটআপ দিয়ে আবার চেষ্টা
                         // হবে। নেটওয়ার্কে ছিঁড়লে (close ফ্রেম
                         // নেই) আগের মতো ট্রান্সপোর্ট রিট্রাই।
-                        val ladderOutcome = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR && socket.closeCode >= 0) LiveAttemptOutcome.SETUP_ERROR else outcome
+                        // v2.9.5 - সেটআপ TIMEOUT-ও সেটআপ-প্রত্যাখ্যান
+                        // হিসেবে ধরো: v2.9.4-এ মিনিমাল রিট্রাই শুধু
+                        // SETUP_ERROR-এ চলত, TIMEOUT-এ চলত না - তাই
+                        // ফোনের টেস্টে মিনিমাল সেটআপ একবারও চেষ্টা
+                        // হয়নি। TIMEOUT হলে একই মডেলে মিনিমাল
+                        // সেটআপ দিয়ে আবার চেষ্টা হবে।
+                        val ladderOutcome = when {
+                            outcome == LiveAttemptOutcome.TRANSPORT_ERROR && socket.closeCode >= 0 -> LiveAttemptOutcome.SETUP_ERROR
+                            outcome == LiveAttemptOutcome.TIMEOUT -> LiveAttemptOutcome.SETUP_ERROR
+                            else -> outcome
+                        }
                         attempt = planner.next(attempt, ladderOutcome)
                         closeSocket(socket)
                     }
@@ -833,9 +848,9 @@ class GeminiLiveVoice(
 
     /** সেটআপের উত্তরের জন্য অপেক্ষা (setupComplete / সার্ভার-এরর /
      *  close / টাইমআউট)। */
-    private fun waitForSetup(socket: LiveWebSocket): LiveAttemptOutcome {
+    private fun waitForSetup(socket: LiveWebSocket, waitMs: Long = SETUP_WAIT_MS): LiveAttemptOutcome {
         setupOutcome = null
-        val deadline = System.currentTimeMillis() + SETUP_WAIT_MS
+        val deadline = System.currentTimeMillis() + waitMs
         while (running && !stopping) {
             if (System.currentTimeMillis() >= deadline) return LiveAttemptOutcome.TIMEOUT
             try {
