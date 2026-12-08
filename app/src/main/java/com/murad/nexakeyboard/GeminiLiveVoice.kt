@@ -1,19 +1,16 @@
 package com.murad.nexakeyboard
 
 import android.util.Base64
-import java.io.BufferedInputStream
-import java.io.ByteArrayOutputStream
-import java.io.EOFException
-import java.io.InputStream
-import java.io.OutputStream
-import java.net.Socket
 import java.net.SocketTimeoutException
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 /**
  * v2.9.0 — Gemini Live লাইভ ট্রান্সক্রিপশন (v2.7.57-এর
@@ -27,12 +24,13 @@ import javax.net.ssl.SSLSocketFactory
  *     v1beta) — অডিও base64 PCM চাঙ্ক হিসেবে যায়; সার্ভার
  *     বলার সময়ই আংশিক (interim) লেখা দেয়, থামলে চূড়ান্ত
  *     (final) লেখা দেয়। লাইভ লেখা বলার সময়ই স্ট্রিপে দেখায়।
- *  3. মডেল: ডেডিকেটেড ট্রান্সক্রিপশন মডেল
- *     gemini-3.5-transcribe-live (responseModalities TEXT —
- *     মডেল কোনো উত্তর দেয় না, শুধু ট্রান্সক্রাইব করে)।
- *     ফলব্যাক: gemini-4-live। v2.7.57-এর
- *     gemini-3.1-flash-live-preview ১৭ নভেম্বর ২০২৬-এ বন্ধ
- *     হয়ে গেছে — আর ব্যবহার করা যাবে না।
+ *  3. মডেল (v2.9.2 — SVW-র APK ভেঙে যাচাই করা):
+ *     প্রাইমারি gemini-3.8-live, ফলব্যাক
+ *     gemini-3.1-flash-live-preview — SVW-র dex-এ এই
+ *     দুটোই আছে; gemini-3.5-transcribe-live কোথাও নেই।
+ *     দুটোতেই responseModalities TEXT + inputAudio-
+ *     Transcription (VERBATIM) — মডেল কোনো উত্তর দেয়
+ *     না, শুধু ট্রান্সক্রাইব করে।
  *  4. ফাইল ফলব্যাক — Live মাঝপথে ফেল/ডিসকানেক্ট হলে, বা
  *     থামার পর চূড়ান্ত লেখা না এলে, সার্ভিস আগের
  *     ফাইল-ভিত্তিক পুরো ট্রান্সক্রিপশন (v2.8.9 পথ) দিয়ে
@@ -51,9 +49,11 @@ import javax.net.ssl.SSLSocketFactory
  *     TIMEOUT, SETUP, DROPPED, NO_FINAL}। service কোডটাকে
  *     বাংলায় স্ট্রিপে দেখায় ("Live ফেল — ফাইল পথে চলছে")।
  *
- * কোনো OkHttp নির্ভরতা নেই (প্রজেক্টে OkHttp নেই) — WebSocket
- * RFC 6455 হাতে লেখা (SSLSocket + HTTP upgrade + ফ্রেম
- * এনকোড/ডিকোড)। JSON-ও হাতে লেখা ছোট পার্সার (MiniJson)।
+ * v2.9.2 — WebSocket আর হাতে লেখা নয়: OkHttp-র
+ * RealWebSocket (SVW-ও এটাই ব্যবহার করে)। হাতে-লেখা
+ * SSLSocket+RFC 6455 কোড কখনো Google-এর আসল সার্ভারের
+ * বিরুদ্ধে যাচাই হয়নি — সেটাই Live না-চলার প্রধান
+ * সন্দেহ ছিল। JSON হাতে লেখা ছোট পার্সার (MiniJson)।
  */
 
 // ---------------------------------------------------------------------------
@@ -216,232 +216,111 @@ class LiveTranscriptBuilder {
 }
 
 // ---------------------------------------------------------------------------
-// WebSocket ফ্রেম (RFC 6455) — ক্লায়েন্ট-মাস্কড পাঠানো, সার্ভারের
-// আনমাস্কড ফ্রেম পড়া। কোনো Android নির্ভরতা নেই — standalone টেস্টযোগ্য।
-// ---------------------------------------------------------------------------
-object LiveWsFrames {
-    data class WsFrame(val opcode: Int, val fin: Boolean, val payload: ByteArray)
-
-    fun encodeText(payload: ByteArray): ByteArray = encode(0x1, payload)
-    fun encodeClose(): ByteArray = encode(0x8, ByteArray(0))
-    fun encodePong(payload: ByteArray): ByteArray = encode(0xA, payload)
-
-    fun encode(opcode: Int, payload: ByteArray): ByteArray {
-        val mask = ByteArray(4).also { SecureRandom().nextBytes(it) }
-        val out = ByteArrayOutputStream()
-        out.write(0x80 or opcode)
-        val len = payload.size
-        when {
-            len < 126 -> out.write(0x80 or len)
-            len < 65536 -> {
-                out.write(0x80 or 126)
-                out.write(len shr 8 and 0xFF)
-                out.write(len and 0xFF)
-            }
-            else -> {
-                out.write(0x80 or 127)
-                for (shift in 56 downTo 0 step 8) out.write((len shr shift) and 0xFF)
-            }
-        }
-        out.write(mask)
-        for (i in payload.indices) out.write(payload[i].toInt() xor mask[i % 4].toInt())
-        return out.toByteArray()
-    }
-
-    class Reader(private val input: InputStream) {
-        /** একটা ফ্রেম পড়ো; clean EOF-এ null। read timeout-এ
-         *  SocketTimeoutException ওঠে (কলার লুপ চালিয়ে যাবে)। */
-        @Throws(SocketTimeoutException::class)
-        fun readFrame(): WsFrame? {
-            val b0 = input.read()
-            if (b0 < 0) return null
-            val b1 = readExact(1)?.get(0)?.toInt() ?: throw EOFException("ws header truncated")
-            val fin = (b0 and 0x80) != 0
-            val opcode = b0 and 0x0F
-            val masked = (b1 and 0x80) != 0
-            var len = (b1 and 0x7F).toLong()
-            if (len == 126L) {
-                val ext = readExact(2) ?: throw EOFException("ws len truncated")
-                len = ((ext[0].toInt() and 0xFF) shl 8 or (ext[1].toInt() and 0xFF)).toLong()
-            } else if (len == 127L) {
-                val ext = readExact(8) ?: throw EOFException("ws len truncated")
-                len = 0
-                for (b in ext) len = (len shl 8) or (b.toInt() and 0xFF).toLong()
-            }
-            val mask = if (masked) readExact(4) ?: throw EOFException("ws mask truncated") else null
-            val payload = readExact(len.toInt()) ?: throw EOFException("ws payload truncated")
-            if (mask != null) {
-                for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
-            }
-            return WsFrame(opcode, fin, payload)
-        }
-
-        private fun readExact(n: Int): ByteArray? {
-            if (n == 0) return ByteArray(0)
-            val buf = ByteArray(n)
-            var off = 0
-            while (off < n) {
-                val r = input.read(buf, off, n - off)
-                if (r < 0) return null
-                off += r
-            }
-            return buf
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// LiveWebSocket — SSLSocket + HTTP upgrade + টেক্সট মেসেজ (fragment
-// জোড়া দেওয়া, ping-এ pong, close ধরা)।
+// LiveWebSocket — OkHttp RealWebSocket (v2.9.2)।
+// হাতে-লেখা SSLSocket+RFC 6455 কোড (v2.9.0/v2.9.1) তোলা —
+// ওটা কখনো Google-এর আসল সার্ভারের বিরুদ্ধে যাচাই হয়নি;
+// SVW-র APK-তে এই OkHttp RealWebSocket-ই পাওয়া গেছে, তাই
+// এখানেও সেটাই। বাইরের চুক্তি আগের মতোই: connect → HTTP
+// স্ট্যাটাস (101 = সফল; 401/403/429 = কী/কোটা; 0 =
+// ট্রান্সপোর্ট ব্যর্থতা), readTextMessage → একটা সম্পূর্ণ
+// টেক্সট মেসেজ (টাইমআউটে SocketTimeoutException, close/
+// EOF-এ null)। OkHttp ping-এ নিজে pong দেয়, fragment
+// নিজে জোড়া দেয় — হাতে কিছু করতে হয় না।
 // ---------------------------------------------------------------------------
 class LiveWebSocket {
-    private var socket: Socket? = null
-    private var output: OutputStream? = null
-    private var reader: LiveWsFrames.Reader? = null
-    private val sendLock = Any()
+    private var ws: WebSocket? = null
+    private var client: OkHttpClient? = null
+    private val inbound = LinkedBlockingQueue<Any>()
+    private val openLatch = CountDownLatch(1)
 
+    @Volatile private var openResult = 0
     @Volatile var closedByServer = false
         private set
-    var lastErrorBody: String? = null
+    @Volatile var failureMessage: String? = null
         private set
 
-    /** HTTP upgrade। ফেরত: HTTP স্ট্যাটাস (101 = সফল; 401/403/429 =
-     *  কী/কোটা; 0 = ট্রান্সপোর্ট ব্যর্থতা)। */
-    fun connect(host: String, path: String, connectTimeoutMs: Int = 10000): Int {
-        val ssl = SSLSocketFactory.getDefault().createSocket(host, 443) as SSLSocket
-        ssl.soTimeout = 1000 // রিড লুপ ১ সেকেন্ডে একবার জেগে ফ্ল্যাগ দেখবে
-        ssl.tcpNoDelay = true
-        val keyBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val key = Base64.encodeToString(keyBytes, Base64.NO_WRAP)
-        val req = "GET $path HTTP/1.1\r\n" +
-            "Host: $host\r\n" +
-            "Upgrade: websocket\r\n" +
-            "Connection: Upgrade\r\n" +
-            "Sec-WebSocket-Key: $key\r\n" +
-            "Sec-WebSocket-Version: 13\r\n\r\n"
-        try {
-            ssl.soTimeout = connectTimeoutMs
-            ssl.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
-            ssl.getOutputStream().flush()
-            val buffered = BufferedInputStream(ssl.getInputStream())
-            val headers = readHeaders(buffered, connectTimeoutMs)
-            val statusLine = headers.firstOrNull() ?: return 0
-            val status = statusLine.split(" ").getOrNull(1)?.toIntOrNull() ?: 0
-            if (status == 101) {
-                // Sec-WebSocket-Accept যাচাই (proxy/ভুল হাতে ধরা)।
-                val accept = headers.firstOrNull {
-                    it.startsWith("Sec-WebSocket-Accept:", ignoreCase = true)
-                }?.substringAfter(":", "")?.trim()
-                val expected = Base64.encodeToString(
-                    MessageDigest.getInstance("SHA-1")
-                        .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII)),
-                    Base64.NO_WRAP
-                )
-                if (accept != expected) return 0
-                ssl.soTimeout = 1000
-                socket = ssl
-                output = ssl.getOutputStream()
-                reader = LiveWsFrames.Reader(buffered)
-                return 101
-            }
-            // 101 নয় — error body (থাকলে) পড়ে রাখো (মডেল-ভুল চেনার জন্য)।
-            if (status == 400) {
-                try {
-                    ssl.soTimeout = 2000
-                    val body = ByteArray(4096)
-                    val n = buffered.read(body)
-                    if (n > 0) lastErrorBody = String(body, 0, n, Charsets.UTF_8)
-                } catch (e: Exception) {
-                }
-            }
-            try { ssl.close() } catch (e: Exception) { }
-            return status
-        } catch (e: Exception) {
-            try { ssl.close() } catch (ignored: Exception) { }
-            return 0
-        }
-    }
+    private object Eof
 
-    private fun readHeaders(input: InputStream, timeoutMs: Int): List<String> {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        val buf = ByteArrayOutputStream()
-        val one = ByteArray(1)
-        while (System.currentTimeMillis() < deadline) {
-            val n = try { input.read(one) } catch (e: SocketTimeoutException) { -2 } catch (e: Exception) { -1 }
-            if (n == -1) break
-            if (n == -2) continue
-            if (n > 0) {
-                buf.write(one[0].toInt())
-                val bytes = buf.toByteArray()
-                if (bytes.size >= 4 &&
-                    bytes[bytes.size - 4] == '\r'.code.toByte() &&
-                    bytes[bytes.size - 3] == '\n'.code.toByte() &&
-                    bytes[bytes.size - 2] == '\r'.code.toByte() &&
-                    bytes[bytes.size - 1] == '\n'.code.toByte()
-                ) break
-                if (bytes.size > 8192) break
+    /** WebSocket কানেক্ট (OkHttp)। ফেরত: HTTP স্ট্যাটাস —
+     *  101 = সফল; 401/403/429 = কী/কোটা; অন্য স্ট্যাটাস বা
+     *  0 = ট্রান্সপোর্ট ব্যর্থতা। */
+    fun connect(url: String, connectTimeoutMs: Int = 10000): Int {
+        val httpClient = OkHttpClient.Builder()
+            .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS) // স্ট্রিমিং — রিড টাইমআউট নেই
+            .build()
+        client = httpClient
+        val request = Request.Builder().url(url).build()
+        ws = httpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                openResult = 101
+                openLatch.countDown()
             }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                inbound.offer(text)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                closedByServer = true
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                closedByServer = true
+                inbound.offer(Eof)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                // কানেক্টের সময় হলে HTTP স্ট্যাটাস ধরে রাখো
+                // (ল্যাডারের AUTH চেনার জন্য); মাঝপথে ছিন্ন
+                // হলে শুধু EOF সংকেত — openResult আর ছোঁয়া
+                // হয় না (101-ই থাকে)।
+                failureMessage = t.message
+                if (openLatch.count > 0 && response != null) {
+                    openResult = response.code
+                }
+                closedByServer = true
+                openLatch.countDown()
+                inbound.offer(Eof)
+            }
+        })
+        val opened = try {
+            openLatch.await(connectTimeoutMs.toLong() + 2000L, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            false
         }
-        return String(buf.toByteArray(), Charsets.US_ASCII).split("\r\n").filter { it.isNotEmpty() }
+        return if (opened) openResult else 0
     }
 
     fun sendText(text: String) {
-        synchronized(sendLock) {
-            val out = output ?: throw IllegalStateException("ws not connected")
-            out.write(LiveWsFrames.encodeText(text.toByteArray(Charsets.UTF_8)))
-            out.flush()
-        }
-    }
-
-    fun sendPong(payload: ByteArray) {
-        synchronized(sendLock) {
-            val out = output ?: return
-            try {
-                out.write(LiveWsFrames.encodePong(payload))
-                out.flush()
-            } catch (e: Exception) {
-            }
-        }
+        val socket = ws ?: throw IllegalStateException("ws not connected")
+        if (!socket.send(text)) throw IllegalStateException("ws send failed")
     }
 
     fun sendClose() {
-        synchronized(sendLock) {
-            try {
-                output?.write(LiveWsFrames.encodeClose())
-                output?.flush()
-            } catch (e: Exception) {
-            }
-        }
+        try { ws?.close(1000, "done") } catch (e: Exception) { }
     }
 
-    /** একটা সম্পূর্ণ টেক্সট মেসেজ পড়ো (fragment জোড়া দেওয়া, ping-এ
-     *  pong)। close/EOF-এ null। read timeout-এ SocketTimeoutException। */
+    /** একটা সম্পূর্ণ টেক্সট মেসেজ পড়ো। ১ সেকেন্ডে না এলে
+     *  SocketTimeoutException (কলার লুপ চালিয়ে যাবে);
+     *  close/EOF-এ null। */
     @Throws(SocketTimeoutException::class)
     fun readTextMessage(): String? {
-        val r = reader ?: return null
-        val sb = StringBuilder()
-        while (true) {
-            val frame = r.readFrame() ?: return null
-            when (frame.opcode) {
-                0x9 -> sendPong(frame.payload)
-                0x8 -> {
-                    closedByServer = true
-                    return null
-                }
-                0x1, 0x0 -> {
-                    sb.append(String(frame.payload, Charsets.UTF_8))
-                    if (frame.fin) return sb.toString()
-                }
-                // 0xA pong, অন্যান্য — উপেক্ষা।
-            }
-        }
+        val item = try {
+            inbound.poll(1000, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            throw SocketTimeoutException("ws read interrupted")
+        } ?: throw SocketTimeoutException("ws read timeout")
+        if (item === Eof) return null
+        return item as String
     }
 
     fun close() {
-        try { socket?.close() } catch (e: Exception) { }
-        socket = null
-        output = null
-        reader = null
+        try { ws?.cancel() } catch (e: Exception) { }
+        ws = null
+        try { client?.dispatcher?.executorService?.shutdown() } catch (e: Exception) { }
+        try { client?.connectionPool?.evictAll() } catch (e: Exception) { }
+        client = null
     }
 }
 
@@ -449,13 +328,18 @@ class LiveWebSocket {
 // Live setup মেসেজ বানানো (JSON স্ট্রিং)।
 // ---------------------------------------------------------------------------
 object LiveSetupBuilder {
-    const val MODEL_TRANSCRIBE = "gemini-3.5-transcribe-live"
-    const val MODEL_CONVERSATIONAL = "gemini-4-live"
-    val MODELS = listOf(MODEL_TRANSCRIBE, MODEL_CONVERSATIONAL)
+    // v2.9.2 — SVW-র dex থেকে নেওয়া: প্রাইমারি
+    // gemini-3.8-live, ফলব্যাক gemini-3.1-flash-live-preview।
+    const val MODEL_PRIMARY = "gemini-3.8-live"
+    const val MODEL_FALLBACK = "gemini-3.1-flash-live-preview"
+    val MODELS = listOf(MODEL_PRIMARY, MODEL_FALLBACK)
 
-    // কনভারসেশনাল ফলব্যাক মডেলের জন্য নির্দেশনা (ট্রান্সক্রিপশন
-    // মডেলে systemInstruction নেই — সেখানে ভাষার নিয়ম শুধু
-    // languageCodes + customVocabulary দিয়ে)।
+    // ফলব্যাক (কনভারসেশনাল) মডেলের জন্য নির্দেশনা
+    // (প্রাইমারি মডেলে systemInstruction নেই — সেখানে
+    // ভাষার নিয়ম শুধু languageCodes + customVocabulary
+    // দিয়ে)। v2.9.2 — v2.7.57-এর "3.1-flash-live-preview
+    // বন্ধ হয়ে গেছে" ধারণাটা ভুল ছিল: SVW-র APK-তে ওটাই
+    // ফলব্যাক হিসেবে আছে।
     private const val INSTRUCTION_GENERIC =
         "You are a strict transcription engine. Transcribe the spoken audio exactly, word for word, in the language spoken. Bengali words in Bengali script, English words in English script. Never translate. Output only the transcript, nothing else."
 
@@ -470,7 +354,7 @@ object LiveSetupBuilder {
         val sb = StringBuilder()
         sb.append("{\"setup\":{\"model\":\"models/")
         sb.append(model)
-        if (model == MODEL_TRANSCRIBE) {
+        if (model == MODEL_PRIMARY) {
             sb.append("\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"]},")
         } else {
             sb.append("\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"],\"temperature\":0.3},")
@@ -740,9 +624,9 @@ class GeminiLiveVoice(
             diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry}")
             state = LiveState.CONNECTING
             val socket = LiveWebSocket()
-            val path = WS_PATH + "?key=" + key
+            val url = "wss://$HOST$WS_PATH?key=$key"
             val status = try {
-                socket.connect(HOST, path)
+                socket.connect(url)
             } catch (e: Exception) {
                 diag("LIVE connect fail: ${e.message}")
                 0

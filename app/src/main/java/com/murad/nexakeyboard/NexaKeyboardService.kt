@@ -6470,8 +6470,14 @@ class NexaKeyboardService : InputMethodService() {
                 if (liveStopCompleted) return
                 val latch = liveStopLatch
                 if (latch != null) {
+                    // v2.9.2 — থামার সময় ফেল করলেও কারণটা
+                    // রাখো (আগে ল্যাচ-পথে কারণ হারিয়ে যেত
+                    // বলে স্ট্রিপে কিছু দেখাত না)।
+                    liveVoiceFailed = true
+                    liveFailReason = liveFailReasonBn(reason)
                     liveStopFailed = true
                     latch.countDown()
+                    updateStripState()
                     return
                 }
                 // রেকর্ড চলাকালীন Live ফেল — ফাইল-পথে ফিরো:
@@ -7942,7 +7948,11 @@ class NexaKeyboardService : InputMethodService() {
             // সময় "লেখা হচ্ছে" (আগের মতোই)।
             // v2.9.0 — Live চলছে: লাইভ লেখা (শেষের অংশ) দেখাও —
             // বলার সময়ই লেখা ওঠে, এটাই লাইভের প্রমাণ।
-            voiceStatusTextView?.text = voicePhaseText ?: liveFailText() ?: liveDisplayText() ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            // v2.9.2 — Live ফেলের লেখা আগে: "পাঠানো হচ্ছে…"
+            // নইলে থামামাত্র ফেলের কারণ ঢেকে ফেলত (এক ঝলক
+            // দেখিয়ে মিলিয়ে যেত); ফেলের লেখাতেই "ফাইল পথে
+            // চলছে" আছে, তাই প্রসেসিং চলছে বোঝা যায়।
+            voiceStatusTextView?.text = liveFailText() ?: voicePhaseText ?: liveDisplayText() ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
         }
     }
 

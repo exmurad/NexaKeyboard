@@ -14,8 +14,8 @@ android {
         applicationId = "com.murad.nexakeyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 105
-        versionName = "2.9.1"
+        versionCode = 106
+        versionName = "2.9.2"
     }
 
     buildTypes {
@@ -36,6 +36,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // v2.9.2 — Gemini Live WebSocket: OkHttp (SVW-ও এটাই ব্যবহার করে)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 
 // Launcher icon: the PNG cannot be pushed to GitHub as a binary, so the
