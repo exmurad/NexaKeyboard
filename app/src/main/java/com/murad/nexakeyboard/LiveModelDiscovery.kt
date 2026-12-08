@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * v2.9.6 — SVW-র মডেল ডিসকভারি (hd0.java / jh4.java):
@@ -29,13 +30,16 @@ object LiveModelDiscovery {
     // v2.9.9 — SVW ye1.h/live_text_rejected: TEXT মোডালিটি
     // প্রত্যাখ্যান করা মডেলের নাম (পরের সেশনে সরাসরি AUDIO)।
     private const val KEY_TEXT_REJECTED = "live_text_rejected"
+    // v2.9.12 — ক্যাশ কোন কী দিয়ে লেখা, তার হ্যাশ (কী-র
+    // মান কখনো prefs-এ লেখা হয় না)।
+    private const val KEY_CACHE_KEY = "cache_key_hash"
 
     // v2.9.8-diag — diag দিলে ডিসকভারির উৎস লগে যায়
     // (ক্যাশ/তাজা/বিল্ট-ইন + কোন key দিয়ে — মাস্ক করা;
     // key-র মান কখনো লগ হয় না)।
     fun discover(apiKey: String, context: Context?, diag: ((String) -> Unit)? = null): List<String> {
         if (context != null) {
-            readCache(context)?.let {
+            readCache(context, apiKey)?.let {
                 diag?.invoke("LIVE discovery cache models=$it key=${SettingsStore.maskApiKey(apiKey)}")
                 return it
             }
@@ -51,7 +55,7 @@ object LiveModelDiscovery {
             diag?.invoke("LIVE discovery builtin models=$BUILTIN_MODELS key=${SettingsStore.maskApiKey(apiKey)}")
             return BUILTIN_MODELS
         }
-        if (context != null) saveCache(context, ranked)
+        if (context != null) saveCache(context, ranked, apiKey)
         diag?.invoke("LIVE discovery fresh models=$ranked key=${SettingsStore.maskApiKey(apiKey)}")
         return ranked
     }
@@ -148,9 +152,24 @@ object LiveModelDiscovery {
         }
     }
 
-    private fun readCache(context: Context): List<String>? {
+    /** API কী-র SHA-256 হ্যাশের প্রথম ১৬ অক্ষর — ক্যাশ
+     *  কোন কী-র, সেটা চেনার জন্য (কী-র মান নয়)। */
+    private fun keyHash(apiKey: String): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256").digest(apiKey.toByteArray(Charsets.UTF_8))
+            digest.joinToString("") { "%02x".format(it) }.take(16)
+        } catch (e: Exception) {
+            apiKey.hashCode().toString()
+        }
+    }
+
+    private fun readCache(context: Context, apiKey: String): List<String>? {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // v2.9.12 — অন্য কী-র ক্যাশ নয়: হ্যাশ না মিললে
+            // তাজা ডিসকভারি (পুরনো ক্যাশে আটকে থাকা মডেল
+            // তালিকা নতুন কী-র জন্য ভুল হতে পারে)।
+            if (prefs.getString(KEY_CACHE_KEY, null) != keyHash(apiKey)) return null
             val cachedAt = prefs.getLong(KEY_CACHED_AT, 0L)
             if (cachedAt == 0L || System.currentTimeMillis() - cachedAt > CACHE_TTL_MS) return null
             val raw = prefs.getString(KEY_MODELS, null) ?: return null
@@ -166,13 +185,14 @@ object LiveModelDiscovery {
         }
     }
 
-    private fun saveCache(context: Context, models: List<String>) {
+    private fun saveCache(context: Context, models: List<String>, apiKey: String) {
         try {
             val arr = JSONArray()
             models.forEach { arr.put(it) }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString(KEY_MODELS, arr.toString())
                 .putLong(KEY_CACHED_AT, System.currentTimeMillis())
+                .putString(KEY_CACHE_KEY, keyHash(apiKey))
                 .apply()
         } catch (e: Exception) {
         }

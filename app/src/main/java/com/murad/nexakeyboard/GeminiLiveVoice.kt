@@ -497,7 +497,9 @@ object LiveSetupBuilder {
      *  এক ভাষা (লেআউটের ভাষা) — liveTranscript চাইলে আর
      *  languageHint থাকলে languageCodes, নইলে খালি {}।
      *  mode/customVocabulary নেই। responseModalities
-     *  প্যারামিটার (v2.9.9 — TEXT/AUDIO, SVW se1.java:45)। */
+     *  প্যারামিটার (v2.9.9 — TEXT/AUDIO, SVW se1.java:45)।
+     *  AUDIO মোডে outputAudioTranscription:{} (v2.9.12 —
+     *  SVW se1.java) — মডেলের কথায়-উত্তরের লেখা আসে। */
     fun buildSetupJson(
         model: String,
         languageTag: String,
@@ -511,6 +513,11 @@ object LiveSetupBuilder {
         sb.append("{\"setup\":{\"model\":\"models/")
         sb.append(model)
         sb.append("\",\"generationConfig\":{\"responseModalities\":[\"$modality\"],\"temperature\":0.3},")
+        // v2.9.12 — SVW se1.java: AUDIO মোডে
+        // outputAudioTranscription:{} চাও — মডেলের কথায়-
+        // উত্তরের লেখা (outputTranscription.text) আসে,
+        // হ্যান্ডলারে clean text-এ জমে (আগেই আছে)।
+        if (modality == "AUDIO") sb.append("\"outputAudioTranscription\":{},")
         sb.append("\"systemInstruction\":{\"parts\":[{\"text\":\"")
         sb.append(MiniJson.escape(INSTRUCTION_GENERIC))
         sb.append("\"}]},")
@@ -578,11 +585,21 @@ class LiveSessionPlanner(
     fun first(): LiveAttempt = norm(LiveAttempt(0, 0, 1))
 
     fun next(current: LiveAttempt, outcome: LiveAttemptOutcome): LiveAttempt? {
-        // v2.9.9 — SVW we1.a: TEXT মোডালিটি প্রত্যাখ্যাত
-        // হলে একই মডেল+key-তে AUDIO দিয়ে আবার (সেটআপের
-        // বাকি ভ্যারিয়েন্ট একই থাকে)।
-        if (outcome == LiveAttemptOutcome.MODALITY_ERROR && current.modality == "TEXT")
-            return current.copy(modality = "AUDIO")
+        // v2.9.12 — TEXT মোডালিটি প্রত্যাখ্যাত হলে একই
+        // মডেলে AUDIO-তে নামার আগে দ্বিতীয় মডেলে TEXT
+        // চেষ্টা করো (SVW-র ল্যাডার থেকে ইচ্ছাকৃত বিচ্যুতি):
+        // TEXT(m1) → TEXT(m2) → AUDIO(m1) → AUDIO(m2)।
+        // শেষ মডেলের TEXT-ও প্রত্যাখ্যাত হলে প্রথম মডেলে
+        // AUDIO দিয়ে শুরু (সেটআপের ভ্যারিয়েন্ট নতুন করে)।
+        // norm() TEXT-প্রত্যাখ্যাত মডেলকে AUDIO-তে বদলায় —
+        // তাই দ্বিতীয় মডেল তার TEXT চেষ্টা পায় শুধু যদি
+        // সে আগে প্রত্যাখ্যাত না হয়ে থাকে।
+        if (outcome == LiveAttemptOutcome.MODALITY_ERROR && current.modality == "TEXT") {
+            return if (current.modelIndex + 1 < modelCount)
+                norm(LiveAttempt(current.keyIndex, current.modelIndex + 1, 1, "TEXT", true, true))
+            else
+                norm(LiveAttempt(current.keyIndex, 0, 1, "AUDIO", true, true))
+        }
         val result: LiveAttempt? = when (outcome) {
             LiveAttemptOutcome.READY -> null
             LiveAttemptOutcome.AUTH_ERROR -> {
@@ -702,9 +719,11 @@ class GeminiLiveVoice(
         LiveAttemptOutcome.READY -> "FAILED"
     }
 
-    /** v2.9.3 — ব্যর্থতার detail রাখো (৮০ অক্ষরে ছাঁটা)। */
+    /** v2.9.3 — ব্যর্থতার detail রাখো। v2.9.12 — ৮০ থেকে
+     *  ৫০০ অক্ষরে বাড়ানো: 1007-র পুরো কারণ (closeReason)
+     *  লগে যাতে মাঝ-শব্দে কাটা না যায়। detail-এ কী থাকে না। */
     private fun setFailDetail(detail: String?) {
-        failDetail = detail?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+        failDetail = detail?.trim()?.take(500)?.takeIf { it.isNotEmpty() }
     }
 
     // v2.9.8-diag — প্রতিটা ইনবাউন্ড ফ্রেম লগে: opcode
@@ -719,7 +738,7 @@ class GeminiLiveVoice(
      *  close ফ্রেম পাঠালে DROPPED ("সংযোগ ছিন্ন"), না হলে
      *  NETWORK। detail দুই ক্ষেত্রেই রাখা হয়। */
     private fun transportFail(socket: LiveWebSocket, fallbackDetail: String? = null): String {
-        val d = socket.closeDetail() ?: fallbackDetail?.trim()?.take(80)
+        val d = socket.closeDetail() ?: fallbackDetail?.trim()?.take(500)
         setFailDetail(d)
         return if (socket.closeCode >= 0) "DROPPED" else "NETWORK"
     }
@@ -922,11 +941,12 @@ class GeminiLiveVoice(
                     else -> {
                         failCode = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR) transportFail(socket) else outcomeToFailCode(outcome)
                         reportFirstFailure()
-                        // v2.9.9 — SVW we1.a: ফেল-কারণে "modal"
-                        // থাকলে আর চেষ্টাটা TEXT-এ হলে, TEXT
-                        // মোডালিটি প্রত্যাখ্যাত — একই মডেল+key-তে
-                        // AUDIO দিয়ে আবার (পরের মডেল/key নয়)।
-                        // মডেলটা মনে রাখো — পরের সেশনে সরাসরি AUDIO।
+                        // v2.9.12 — ফেল-কারণে "modal" থাকলে
+                        // আর চেষ্টাটা TEXT-এ হলে, TEXT মোডালিটি
+                        // প্রত্যাখ্যাত — ল্যাডার
+                        // (LiveSessionPlanner.next): পরের মডেলে
+                        // TEXT, তারপর AUDIO। মডেলটা মনে রাখো —
+                        // পরের সেশনে সরাসরি AUDIO।
                         val detailText = failDetail ?: socket.closeDetail()
                         val isModalityRejection = attempt.modality == "TEXT" &&
                             detailText?.contains("modal", ignoreCase = true) == true
