@@ -480,9 +480,6 @@ class NexaKeyboardService : InputMethodService() {
     private var voiceChunkSentBytes = 0L
     @Volatile private var voiceChunkFailed = false
     private val voiceChunkPollRunnable = Runnable { pollVoiceChunk() }
-    // v2.8.9 (6e) — প্রসেসিংয়ের ধাপের লেখা ("পাঠানো হচ্ছে…"
-    // -> "লেখা হচ্ছে"); null হলে আগের মতো পর্যায় থেকে বসে।
-    private var voicePhaseText: String? = null
     // v2.7.58 — ফাইল প্রসেসিং চলছে (২য় মাইক চাপের পর থেকে
     // কমিট/নো-ইনপুট পর্যন্ত): এই সময় স্ট্রিপ VOICE-এ
     // থাকে ("লেখা হচ্ছে"), মাইক চাপ উপেক্ষা হয়, ☰→✕
@@ -6174,12 +6171,16 @@ class NexaKeyboardService : InputMethodService() {
     private fun countWords(text: String): Int =
         text.trim().split("\\s+".toRegex()).count { it.isNotEmpty() }
 
-    /** v2.7.54 (P4) — refined লেখায় কাঁচা লেখার চেয়ে ১৫%-এর বেশি
-     *  শব্দ কমে গেলে সত্যি (তখন refined বাদ দিয়ে কাঁচা লেখাই বসবে)। */
+    /** v2.9.11 — refined লেখায় কাঁচা লেখার চেয়ে একটা শব্দও
+     *  কমলে সত্যি (তখন refined বাদ দিয়ে কাঁচা লেখাই বসবে)।
+     *  আগের ১৫% গার্ড ছোট লেখায় ১–৩ শব্দের ক্ষতি ধরে না
+     *  (৩/৫৬=৫.৪% < ১৫% — v2.9.10-এর লগে ৬ সেশনের ৩টায়
+     *  ক্ষতি); মুরাদের মান ১০/১০ — শব্দ না হারানোই
+     *  অগ্রাধিকার, ফিলার থাকা ক্ষতির চেয়ে ভালো। */
     private fun voiceRefinedTooShort(raw: String, refined: String): Boolean {
         val rawWords = countWords(raw)
         if (rawWords == 0) return false
-        return countWords(refined) * 100 < rawWords * 85
+        return countWords(refined) < rawWords
     }
 
     // v2.7.13 (৩) — micButtonBg()/menuButtonBg() তোলা:
@@ -6237,7 +6238,6 @@ class NexaKeyboardService : InputMethodService() {
         liveStopCompleted = true
         liveStopLatch?.countDown()
         liveStopLatch = null
-        voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -6419,7 +6419,6 @@ class NexaKeyboardService : InputMethodService() {
         voiceChunkTexts.clear()
         voiceChunkSentBytes = 0
         voiceChunkFailed = false
-        voicePhaseText = null
         // কী (active প্রথম, তারপর বাকি) — ফাইল
         // ট্রান্সক্রিপশনের failover-এর জন্য (429-এ)।
         // v2.9.7 — কী না থাকলেও ভয়েস চলবে: recognizer-
@@ -6646,10 +6645,9 @@ class NexaKeyboardService : InputMethodService() {
         // মাইক লাল জ্বলে থাকত) — updateMicIcon লাল দেখায়
         // শুধু শুনলে।
         isVoiceListening = false
-        // v2.8.9 (6e) — ধাপের লেখা: আপলোড/ট্রান্সক্রাইব
-        // (Live চললে নয় — লাইভ লেখাটাই দেখা যাবে)।
-        voicePhaseText = if (liveVoiceActive && !liveVoiceFailed) null else "পাঠানো হচ্ছে…"
-        // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ ধাপের লেখা।
+        // v2.9.11 — "পাঠানো হচ্ছে…" আর নেই (মুরাদের নির্দেশ):
+        // স্ট্রিপে শুধু "এখনই বলুন"/"লেখা হচ্ছে"।
+        // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ "লেখা হচ্ছে"।
         startMicAnimationWriting()
         updateStripState()
         // v2.9.7 — আগের সেশনের বাসি ফেল-লেখা মুছো (থামার
@@ -6667,7 +6665,6 @@ class NexaKeyboardService : InputMethodService() {
             liveFailReason = null
             voiceStopping = false
             voiceFileProcessing = false
-            voicePhaseText = null
             isVoiceListening = false
             setVoiceBeepsMuted(false)
             updateMicIcon()
@@ -6784,10 +6781,8 @@ class NexaKeyboardService : InputMethodService() {
                 return@Thread
             }
             voiceDiag("LIVE no final text — full-file fallback")
-            voiceFileHandler.post {
-                voicePhaseText = "পাঠানো হচ্ছে…"
-                updateStripState()
-            }
+            // v2.9.11 — স্ট্রিপে "পাঠানো হচ্ছে…" আর নেই:
+            // "লেখা হচ্ছে"-ই থাকে (থামার সময় বসানো হয়েছে)।
             // v2.8.9 (6c) — বলার সময় চাঙ্কে ট্রান্সক্রাইব হয়ে
             // থাকলে থামার পর শুধু শেষটুকু ট্রান্সক্রাইব হয়;
             // চাঙ্ক ফেল করলে বা চাঙ্ক না থাকলে পুরো ফাইল।
@@ -6948,7 +6943,6 @@ class NexaKeyboardService : InputMethodService() {
         liveVoiceActive = false
         // v2.8.9 (6e) — ট্রান্সক্রিপশন এলো: রিফাইনের সময়
         // ধাপের লেখা আর নয় — "লেখা হচ্ছে" (আগের মতোই)।
-        voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -6975,7 +6969,6 @@ class NexaKeyboardService : InputMethodService() {
             if (commitSessionAtStop != voiceCommitSession) return@post
             voiceStopping = false
             voiceFileProcessing = false
-            voicePhaseText = null
             isVoiceListening = false
             setVoiceBeepsMuted(false)
             updateMicIcon()
@@ -7055,7 +7048,6 @@ class NexaKeyboardService : InputMethodService() {
     private fun stopFileWithError(reason: String) {
         voiceStopping = false
         voiceFileProcessing = false
-        voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -8188,27 +8180,15 @@ class NexaKeyboardService : InputMethodService() {
         // নিজে বসায় (updateStripState-এর পরে), তাই এখানে
         // সেটা ছোঁয়া হয় না।
         if (state == StripState.VOICE && !voiceNoInputActive) {
-            // v2.8.9 (6e) — প্রসেসিংয়ের ধাপ: আপলোড/
-            // ট্রান্সক্রাইবের সময় "পাঠানো হচ্ছে…", রিফাইনের
-            // সময় "লেখা হচ্ছে" (আগের মতোই)।
-            // v2.9.10 — বলার সময় স্ট্রিপে লাইভ লেখা নয়
-            // (মুরাদের নির্দেশ): শুধু "এখনই বলুন"/"লেখা
-            // হচ্ছে" + ✕ Cancel। লাইভ লেখা/প্রিভিউ শুধু
-            // quality gate-এর তুলনায় জমে।
-            // v2.9.2 — Live ফেলের লেখা আগে: "পাঠানো হচ্ছে…"
-            // নইলে থামামাত্র ফেলের কারণ ঢেকে ফেলত (এক ঝলক
-            // দেখিয়ে মিলিয়ে যেত); ফেলের লেখাতেই "ফাইল পথে
-            // চলছে" আছে, তাই প্রসেসিং চলছে বোঝা যায়।
-            voiceStatusTextView?.text = liveFailText() ?: voicePhaseText ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            // v2.9.11 — স্ট্রিপে শুধু দুটো মেসেজ (মুরাদের
+            // নির্দেশ): "এখনই বলুন" (শোনার সময়) আর "লেখা
+            // হচ্ছে" (প্রসেসিংয়ের সময়)। "পাঠানো হচ্ছে…"
+            // আর "Live ফেল" স্ট্রিপে আর ওঠে না — ফেলের কারণ
+            // voiceDiag লগেই থাকে (Share voice log)।
+            // v2.9.10 — বলার সময় স্ট্রিপে লাইভ লেখা নয়:
+            // শুধু "এখনই বলুন"/"লেখা হচ্ছে" + ✕ Cancel।
+            voiceStatusTextView?.text = if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
         }
-    }
-
-    /** v2.9.1 — Live ফেলের কারণ স্ট্রিপে (রেকর্ড চলাকালীন):
-     *  "Live ফেল: <কারণ> — ফাইল পথে চলছে"। নতুন জায়গা নয় —
-     *  ভয়েস স্ট্রিপের একই জায়গা। */
-    private fun liveFailText(): String? {
-        val r = liveFailReason ?: return null
-        return "Live ফেল: $r — ফাইল পথে চলছে"
     }
 
     /** v2.9.1 — Live fail কোড → বাংলা ছোট কারণ।

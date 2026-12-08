@@ -237,9 +237,21 @@ class LiveTranscriptBuilder {
     /** পরিষ্কার ট্রান্সক্রিপ্ট (we1.z) — কাঁচা জোড়া। */
     val cleanText: String get() = cleanParts.toString().trim()
 
-    /** চূড়ান্ত লেখা (we1.i()): z থাকলে সেটা (JSON হলে bangla),
-     *  নইলে লাইভ ট্রান্সক্রিপ্ট (A)। */
-    val finalText: String get() = cleanFinal().ifBlank { liveText }
+    /** চূড়ান্ত লেখা (v2.9.11 — SVW-র নিয়ম: যেটা লম্বা সেটাই):
+     *  cleanFinal (z) আর liveText (A)-এর মধ্যে শব্দ-সংখ্যায়
+     *  যেটা বড় সেটা — সমান হলে cleanFinal (দাঁড়ি-সহ পরিষ্কার
+     *  লেখা)। AUDIO মোডে মডেল কথায় উত্তর দেয় (modelTurn
+     *  inlineData audio), outputTranscription প্রায়ই আসে না —
+     *  তাই z-তে ~২ শব্দ জমলেও A-তে পুরো লেখা থাকে; আগের
+     *  "z থাকলেই z" নিয়মে ওই ২ শব্দই ফাইনাল হতো (২০:১৫:১৮
+     *  সেশনে ৫৩ শব্দ হারিয়েছে)। cleanFinal-এর ভেতরের
+     *  ```json বেড়া-ছাঁটা আর {"bangla": ...} পার্স আগের মতোই। */
+    val finalText: String
+        get() {
+            val clean = cleanFinal()
+            val live = liveText
+            return if (countLiveWords(clean) >= countLiveWords(live)) clean else live
+        }
 
     /** দেখানোর লেখা: লাইভ ট্রান্সক্রিপ্ট; খালি থাকলে interim। */
     val displayText: String
