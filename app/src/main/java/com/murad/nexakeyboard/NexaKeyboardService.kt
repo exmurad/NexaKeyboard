@@ -491,6 +491,18 @@ class NexaKeyboardService : InputMethodService() {
     // এখন সার্ভিসের নিজের, Live-এর async কলব্যাকের
     // উপর নির্ভর করে না।
     private var voiceFileProcessing = false
+    // v2.9.0 — Gemini Live লাইভ ট্রান্সক্রিপশন: বলার সময়ই
+    // লেখা আসে (interim/final), থামার পর আর অপেক্ষা নেই।
+    // Live ফেল করলে ফাইল-পথ (v2.8.9) ফলব্যাক — ফাইলই
+    // সত্যের উৎস, তাই কোনো শব্দ হারাতে পারে না।
+    private var liveVoice: GeminiLiveVoice? = null
+    private var liveVoiceActive = false
+    private var liveVoiceFailed = false
+    private var voiceLiveText: String? = null
+    private var liveStopLatch: java.util.concurrent.CountDownLatch? = null
+    private var liveStopResult: String? = null
+    private var liveStopFailed = false
+    private var liveStopCompleted = false
     // v2.7.58 — main-থ্রেড হ্যান্ডলার (রেকর্ড-স্টপের পরের
     // UI আপডেট পোস্ট করতে)।
     private val voiceFileHandler = Handler(Looper.getMainLooper())
@@ -6193,6 +6205,17 @@ class NexaKeyboardService : InputMethodService() {
         voiceFileRecorder?.cancel()
         voiceFileRecorder = null
         voiceFileHandler.removeCallbacks(voiceChunkPollRunnable)
+        // v2.9.0 — Live সেশন থাকলে সাথে সাথে থামাও (কোনো
+        // কলব্যাক আসবে না — cancel-এ listener null হয়)।
+        // থামার অপেক্ষায় থাকা থ্রেড থাকলে ল্যাচ খুলে দাও।
+        liveVoice?.cancel()
+        liveVoice = null
+        liveVoiceActive = false
+        liveVoiceFailed = false
+        voiceLiveText = null
+        liveStopCompleted = true
+        liveStopLatch?.countDown()
+        liveStopLatch = null
         voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
@@ -6330,6 +6353,8 @@ class NexaKeyboardService : InputMethodService() {
      * স্ট্রিম নেই, SpeechRecognizer নেই)। শোনা = ফাইল
      * ট্রান্সক্রিপশন (Gemini REST), গোছানো = শুধু Gemini
      * (তিন মোডের প্রম্পট আগের মতোই)।
+     * v2.9.0 — ফাইলের পাশাপাশি Gemini Live স্ট্রিমও চলে
+     * (বলার সময়ই লেখা); Live ফেল করলে ফাইল-পথ ফলব্যাক।
      */
     private fun startVoiceTyping() {
         // v2.4 — BUG FIX: RECORD_AUDIO was declared in the manifest
@@ -6355,11 +6380,12 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /** v2.7.58 — ফাইল-ভিত্তিক ভয়েস রেকর্ড শুরু: মাইক থেকে
-     *  সরাসরি অডিও ফাইলে জমে (VoiceFileRecorder); কোনো
-     *  Live স্ট্রিমিং নয়, কোনো লাইভ ট্রান্সক্রিপ্ট নয় —
-     *  বলার সময় লেখা দেখার দরকার নেই (মুরাদ, ৭ ডিসেম্বর
-     *  ০১:১০)। কী না থাকলে রেকর্ড শুরুই হবে না (শোনাটাই
-     *  Gemini — v2.7.57-এর আচরণ বদল বহাল)। */
+     *  সরাসরি অডিও ফাইলে জমে (VoiceFileRecorder); ফাইলই
+     *  সত্যের উৎস। v2.9.0 — ফাইলের পাশাপাশি Gemini Live
+     *  সেশনও চলে (startLiveVoice): বলার সময়ই লেখা আসে;
+     *  Live ফেল করলে ফাইল-পথ ফলব্যাক। কী না থাকলে রেকর্ড
+     *  শুরুই হবে না (শোনাটাই Gemini — v2.7.57-এর আচরণ
+     *  বদল বহাল)। */
     private fun startFileVoiceTyping() {
         voiceStopping = false
         voiceFileProcessing = false
@@ -6392,8 +6418,103 @@ class NexaKeyboardService : InputMethodService() {
         startMicAnimationListening()
         updateMicIcon()
         voiceDiag("FILE voice record start")
-        // v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল শুরু।
-        voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
+        // v2.9.0 — Live সেশন শুরু (ফাইলের পাশাপাশি): বলার
+        // সময়ই লেখা আসবে। Live না উঠলে ফাইল-পথই চলবে।
+        startLiveVoice(keys)
+        // v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল শুরু
+        // (Live চললে নয় — Live-ই দ্রুত পথ; Live ফেল করলে
+        // পোল আবার শুরু হবে)।
+        if (!liveVoiceActive) voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
+    }
+
+    /** v2.9.0 — Live সেশন শুরু: রেকর্ডারের প্রতি চাঙ্ক Live-এ
+     *  যাবে (feedPcm); আংশিক/চূড়ান্ত লেখা লিসনারে আসবে।
+     *  Live-এর লেখা শুধু Live সফল হলেই বসে — ফেল করলে
+     *  ফাইল-পথ ফলব্যাক (চাঙ্ক-পোল আবার শুরু হয়)। */
+    private fun startLiveVoice(keys: List<String>) {
+        liveVoiceFailed = false
+        liveStopCompleted = false
+        liveStopLatch = null
+        liveStopResult = null
+        liveStopFailed = false
+        voiceLiveText = null
+        val live = GeminiLiveVoice(
+            postToMain = { r -> voiceFileHandler.post(r) },
+            diag = { msg -> voiceDiag(msg) }
+        )
+        liveVoice = live
+        liveVoiceActive = true
+        voiceFileRecorder?.onChunk = { chunk -> live.feedPcm(chunk) }
+        val languageTag = try { SettingsStore.voiceLastLanguage(this) } catch (e: Exception) { "bn-BD" }
+        live.start(keys, languageTag, object : GeminiLiveVoice.Listener {
+            override fun onReady() {
+                voiceDiag("LIVE ready")
+            }
+            override fun onTranscript(displayText: String) {
+                if (liveStopCompleted) return
+                voiceLiveText = displayText
+                updateStripState()
+            }
+            override fun onFinal(text: String) {
+                val latch = liveStopLatch ?: return
+                if (liveStopCompleted) return
+                liveStopResult = text
+                latch.countDown()
+            }
+            override fun onError(reason: String, canFallbackToFile: Boolean) {
+                if (liveStopCompleted) return
+                val latch = liveStopLatch
+                if (latch != null) {
+                    liveStopFailed = true
+                    latch.countDown()
+                    return
+                }
+                // রেকর্ড চলাকালীন Live ফেল — ফাইল-পথে ফিরো:
+                // চাঙ্ক-পোল আবার শুরু (থামার পর পুরো ফাইল নয়,
+                // চাঙ্ক+শেষটুকু দিয়েই শেষ হবে)।
+                liveVoiceFailed = true
+                liveVoiceActive = false
+                liveVoice = null
+                voiceFileRecorder?.onChunk = null
+                voiceLiveText = null
+                voiceDiag("LIVE failed mid-record ($reason) — file path resumes")
+                updateStripState()
+                if (isVoiceListening && !voiceStopping && !voiceFileProcessing) {
+                    voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
+                }
+            }
+            override fun onKeyWorked(key: String) {
+                GeminiClient.onKeySwitched?.invoke(key)
+            }
+        })
+    }
+
+    /** v2.9.0 — থামার সময় Live-এর চূড়ান্ত লেখার অপেক্ষা:
+     *  onFinal/onError এলে ল্যাচ খুলে যায়; ৮ সেকেন্ডে না
+     *  এলে null (ফাইল ফলব্যাক)। */
+    private fun waitForLiveFinal(): String? {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        liveStopLatch = latch
+        liveStopResult = null
+        liveStopFailed = false
+        // Live থামার ঠিক আগে ফেল করলে (latch বানানোর আগেই
+        // onError চলে গেলে) অপেক্ষা নয় — সরাসরি ফাইল ফলব্যাক।
+        if (liveVoiceFailed || liveVoice == null) {
+            liveStopCompleted = true
+            liveStopLatch = null
+            return null
+        }
+        liveVoice?.stop()
+        try {
+            latch.await(8, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            return null
+        } finally {
+            liveStopCompleted = true
+            liveStopLatch = null
+        }
+        if (liveStopFailed) return null
+        return liveStopResult?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     /** v2.7.58 — ফাইল ভয়েস থামানো (২য় মাইক চাপ): রেকর্ড
@@ -6412,8 +6533,9 @@ class NexaKeyboardService : InputMethodService() {
         // মাইক লাল জ্বলে থাকত) — updateMicIcon লাল দেখায়
         // শুধু শুনলে।
         isVoiceListening = false
-        // v2.8.9 (6e) — ধাপের লেখা: আপলোড/ট্রান্সক্রাইব।
-        voicePhaseText = "পাঠানো হচ্ছে…"
+        // v2.8.9 (6e) — ধাপের লেখা: আপলোড/ট্রান্সক্রাইব
+        // (Live চললে নয় — লাইভ লেখাটাই দেখা যাবে)।
+        voicePhaseText = if (liveVoiceActive && !liveVoiceFailed) null else "পাঠানো হচ্ছে…"
         // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ ধাপের লেখা।
         startMicAnimationWriting()
         updateStripState()
@@ -6421,6 +6543,11 @@ class NexaKeyboardService : InputMethodService() {
         voiceFileRecorder = null
         if (recorder == null) {
             // রেকর্ড শুরুই হয়নি — কিছুই জমেনি।
+            // v2.9.0 — Live থাকলে সেটাও থামাও।
+            liveVoice?.cancel()
+            liveVoice = null
+            liveVoiceActive = false
+            voiceLiveText = null
             voiceStopping = false
             voiceFileProcessing = false
             voicePhaseText = null
@@ -6474,6 +6601,26 @@ class NexaKeyboardService : InputMethodService() {
                     stopFileWithError("Gemini API key needed — set it in NexaKeyboard settings")
                 }
                 return@Thread
+            }
+            // v2.9.0 — Live চলছে: চূড়ান্ত লেখার জন্য অপেক্ষা
+            // (সর্বোচ্চ ৮ সেকেন্ড); Live ফেল করলে বা লেখা না
+            // এলে ফাইল-পথ ফলব্যাক — কোনো শব্দ হারাবে না।
+            if (liveVoiceActive && !liveVoiceFailed) {
+                val liveText = waitForLiveFinal()
+                if (commitSessionAtStop != voiceCommitSession) return@Thread
+                if (!liveText.isNullOrBlank()) {
+                    voiceFileHandler.post {
+                        if (commitSessionAtStop != voiceCommitSession) return@post
+                        onFileFinalTranscript(liveText)
+                    }
+                    return@Thread
+                }
+                // Live লেখা এলো না — ফাইল ফলব্যাকে যাও।
+                voiceDiag("LIVE no final text — full-file fallback")
+                voiceFileHandler.post {
+                    voicePhaseText = "পাঠানো হচ্ছে…"
+                    updateStripState()
+                }
             }
             // v2.8.9 (6c) — বলার সময় চাঙ্কে ট্রান্সক্রাইব হয়ে
             // থাকলে থামার পর শুধু শেষটুকু ট্রান্সক্রাইব হয়;
@@ -7784,8 +7931,18 @@ class NexaKeyboardService : InputMethodService() {
             // v2.8.9 (6e) — প্রসেসিংয়ের ধাপ: আপলোড/
             // ট্রান্সক্রাইবের সময় "পাঠানো হচ্ছে…", রিফাইনের
             // সময় "লেখা হচ্ছে" (আগের মতোই)।
-            voiceStatusTextView?.text = voicePhaseText ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            // v2.9.0 — Live চলছে: লাইভ লেখা (শেষের অংশ) দেখাও —
+            // বলার সময়ই লেখা ওঠে, এটাই লাইভের প্রমাণ।
+            voiceStatusTextView?.text = voicePhaseText ?: liveDisplayText() ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
         }
+    }
+
+    /** v2.9.0 — স্ট্রিপে দেখানোর লাইভ লেখা: সেন্টার এক লাইনে
+     *  (~৩৫ অক্ষর ধরে), তাই শেষের অংশ দেখাও। */
+    private fun liveDisplayText(): String? {
+        val t = voiceLiveText?.trim().orEmpty()
+        if (t.isEmpty()) return null
+        return if (t.length > 36) "…${t.takeLast(36)}" else t
     }
 
     /** v2.7.35 (6) — মেনু বাটনের আইকন ভয়েস-সচেতন: ভয়েস চালু

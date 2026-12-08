@@ -244,6 +244,9 @@ class VoiceFileRecorder(
     @Volatile private var recorder: AudioRecord? = null
     private var pcmOut: FileOutputStream? = null
     private var pcmBytes = 0L
+    /** v2.9.0 — Live স্ট্রিমের জন্য চাঙ্ক-কলব্যাক: ক্যাপচার
+     *  থ্রেড থেকে প্রতি 100ms চাঙ্কের কপি পাঠায়। */
+    var onChunk: ((ByteArray) -> Unit)? = null
 
     /** রেকর্ড শুরু — মাইক না পেলে false (সার্ভিস তখন
      *  "Microphone not found" দেখাবে)। */
@@ -378,6 +381,9 @@ class VoiceFileRecorder(
                     pcmBytes += n
                 } catch (e: Exception) {
                 }
+                // v2.9.0 — Live-এর জন্য চাঙ্কের কপি (ফাইলে
+                // লেখার পর; কলব্যাক ভারী কিছু করবে না)।
+                onChunk?.invoke(bytes)
             }
         } catch (e: Exception) {
             diag("FILE capture loop fail: ${e.message}")
