@@ -69,7 +69,7 @@ sealed class UiKey {
 
 enum class SpecialKey {
     SHIFT, DELETE, LANG, SYMBOLS, SYMBOLS_PAGE, ABC, EMOJI, SPACE, ENTER, DOT,
-    MIC, GRAMMAR, TONE, REWRITE, ASKAI, PASTE, COPY, CUT, UNDO, REDO, SELECT_ALL, CLIPBOARD, PHRASES, SETTINGS, DICTIONARY, TRANSLATE,
+    MIC, GRAMMAR, TONE, REWRITE, ASKAI, PASTE, COPY, CUT, UNDO, REDO, SELECT_ALL, CLIPBOARD, PHRASES, SETTINGS, TRANSLATE,
     // v2.7.41 (1) — Mode: AI লেখার মোড (Original / Refine /
     // Professional) কীবোর্ড থেকেই বদলানো — একটা মোড বাটন,
     // চাপলে নিচে মেনু খুলবে (buildModePanel দেখো)।
@@ -80,7 +80,7 @@ enum class SpecialKey {
 }
 
 enum class Mode {
-    BANGLA, ENGLISH, SYMBOLS, EMOJI, CLIPBOARD, PHRASES, DICTIONARY
+    BANGLA, ENGLISH, SYMBOLS, EMOJI, CLIPBOARD, PHRASES
 }
 
 /**
@@ -311,24 +311,6 @@ class NexaKeyboardService : InputMethodService() {
     private val keyViewDefs = mutableMapOf<View, KeyDef>()
     private var predictiveFactors: Map<String, Float> = emptyMap()
 
-    // v2.7.10 (২) — ডিকশনারি প্যানেল (টুলবারে): Add মোড,
-    // Add-এর ভাষা, খসড়া লেখা, ফোকাস করা ফিল্ডের id
-    // (0 = shortcut, 1 = word), ধরে রাখা pre-base চিহ্ন
-    // (ি/ে/ৈ — ব্যঞ্জনবর্ণের আগে টাইপ করলে, commitBangla-ধাঁচে)
-    // আর তার ঘরে বসানো জায়গা (pos)।
-    private var dictAddMode = false
-    // v2.7.12 (2) - Add mode-e ?123 chaple chinner keyboard khola
-    // thakle true (ABC chaple abar akkhore fera jay).
-    private var dictAddSymbols = false
-    private var dictAddLang: Mode = Mode.ENGLISH
-    private var dictDraftShortcut = ""
-    private var dictDraftWord = ""
-    private var dictActiveFieldId = -1
-    private var dictShortcutField: EditText? = null
-    private var dictWordField: EditText? = null
-    private var dictPendingPreBase: String? = null
-    private var dictPendingPreBaseFieldId = -1
-    private var dictPendingPreBasePos = -1
     private var dictionaryExpansion: String? = null
     // v2.7.20 (3) — Learned Dictionary (CleverType-style):
     // tapping a "-marked save candidate saves the whole token
@@ -342,7 +324,6 @@ class NexaKeyboardService : InputMethodService() {
             field = value
             learnedDictWordsSet = value.map { it.lowercase() }.toSet()
         }
-    private var dictTab = 0 // 0 = Dictionary (manual), 1 = Learned Dictionary
     // v2.7.50 (7) — ইমোজি ক্যাটাগরি: বর্তমানে বাছা ক্যাটাগরির সূচক।
     private var emojiCategory = 0
     // v2.7.62 (3) — একটানা স্ক্রলে ট্যাব-ট্যাপ/রিবিল্ডে ফিরতে
@@ -490,6 +471,18 @@ class NexaKeyboardService : InputMethodService() {
     // v2.7.58 — ফাইল-ভিত্তিক ভয়েস রেকর্ডার
     // (VoiceFileRecorder দেখো)।
     private var voiceFileRecorder: VoiceFileRecorder? = null
+    // v2.8.9 (6c) — বলার সময় চাঙ্কে ট্রান্সক্রাইব: রেকর্ড
+    // চলাকালীন ~১০ সেকেন্ডের অডিও জমলেই (বিরতিতে কেটে)
+    // Gemini-তে পাঠানো হয় — থামার পর শুধু শেষটুকু + রিফাইন
+    // বাকি থাকে। ফাইলই সত্যের উৎস; কোনো চাঙ্ক ফেল করলে
+    // থামার সময় পুরো ফাইল দিয়ে ট্রান্সক্রাইব হয় (ফলব্যাক)।
+    private val voiceChunkTexts = mutableListOf<String?>()
+    private var voiceChunkSentBytes = 0L
+    @Volatile private var voiceChunkFailed = false
+    private val voiceChunkPollRunnable = Runnable { pollVoiceChunk() }
+    // v2.8.9 (6e) — প্রসেসিংয়ের ধাপের লেখা ("পাঠানো হচ্ছে…"
+    // -> "লেখা হচ্ছে"); null হলে আগের মতো পর্যায় থেকে বসে।
+    private var voicePhaseText: String? = null
     // v2.7.58 — ফাইল প্রসেসিং চলছে (২য় মাইক চাপের পর থেকে
     // কমিট/নো-ইনপুট পর্যন্ত): এই সময় স্ট্রিপ VOICE-এ
     // থাকে ("লেখা হচ্ছে"), মাইক চাপ উপেক্ষা হয়, ☰→✕
@@ -634,13 +627,6 @@ class NexaKeyboardService : InputMethodService() {
                 clipboardEditMode = false
                 toolbarPanelOpen = false
                 modePanelOpen = false
-                // v2.7.10 (২) — অ্যাপ সুইচে ডিকশনারি Add-এর
-                // খসড়া/অবস্থাও পরিষ্কার।
-                dictAddMode = false
-                dictActiveFieldId = -1
-                dictPendingPreBase = null
-                dictPendingPreBaseFieldId = -1
-                dictPendingPreBasePos = -1
                 appSwitched = true
             }
         }
@@ -656,21 +642,14 @@ class NexaKeyboardService : InputMethodService() {
         if (inputViewWasFinished) {
             inputViewWasFinished = false
             if (toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.EMOJI ||
-                mode == Mode.SYMBOLS || mode == Mode.PHRASES || mode == Mode.DICTIONARY || symbolsPage != 0
+                mode == Mode.SYMBOLS || mode == Mode.PHRASES || symbolsPage != 0
             ) {
                 toolbarPanelOpen = false
                 modePanelOpen = false
                 clipboardEditMode = false
                 symbolsPage = 0
-                // v2.7.10 (২) — হোমে ফেরার সাথে ডিকশনারি Add-এর
-                // খসড়া/অবস্থাও পরিষ্কার।
-                dictAddMode = false
-                dictActiveFieldId = -1
-                dictPendingPreBase = null
-                dictPendingPreBaseFieldId = -1
-                dictPendingPreBasePos = -1
                 if (mode == Mode.CLIPBOARD || mode == Mode.EMOJI ||
-                    mode == Mode.SYMBOLS || mode == Mode.PHRASES || mode == Mode.DICTIONARY
+                    mode == Mode.SYMBOLS || mode == Mode.PHRASES
                 ) {
                     mode = lastLangMode
                 }
@@ -872,7 +851,7 @@ class NexaKeyboardService : InputMethodService() {
     // ভাষা বাছলে সাথে সাথে সেই লেআউট: bn → বাংলা, en →
     // ইংরেজি। কীবোর্ড দেখা অবস্থায় থাকলে ভিউ রিবিল্ড হয়;
     // লুকানো থাকলে পরের onStartInputView-এ sync হয়।
-    // ক্লিপবোর্ড/ইমোজি/ডিকশনারি/সিম্বল মোডে থাকলে mode
+    // ক্লিপবোর্ড/ইমোজি/সিম্বল মোডে থাকলে mode
     // বদলায় না — শুধু lastLangMode আপডেট হয় (সেখান থেকে
     // ফিরলে নতুন ভাষাই আসে)।
     override fun onCurrentInputMethodSubtypeChanged(subtype: InputMethodSubtype) {
@@ -896,7 +875,7 @@ class NexaKeyboardService : InputMethodService() {
                 if (isInputViewShown) refreshKeyboard() else subtypeChangedWhileHidden = true
             }
             Mode.SYMBOLS -> if (isInputViewShown) refreshKeyboard() else subtypeChangedWhileHidden = true
-            else -> { /* ক্লিপবোর্ড/ইমোজি/ডিকশনারি: শুধু lastLangMode বদলেছে */ }
+            else -> { /* ক্লিপবোর্ড/ইমোজি: শুধু lastLangMode বদলেছে */ }
         }
     }
 
@@ -1249,8 +1228,6 @@ class NexaKeyboardService : InputMethodService() {
         clipboardChipDirty = true
         letterKeyViews.clear()
         keyViewDefs.clear()
-        dictShortcutField = null
-        dictWordField = null
         toolbarCenterView = null
         suggestionsContainerView = null
         voiceStatusTextView = null
@@ -1296,13 +1273,12 @@ class NexaKeyboardService : InputMethodService() {
         // স্ট্রিপের পরে।
         // v2.5.19 — SYMBOLS মোডেও (নম্বর প্যাড + চিহ্নের দ্বিতীয়
         // পেজ) একই টুলবার/স্ট্রিপ থাকে — আগে শুধু অক্ষরের মোডে হতো।
-        // v2.7.48 (2a) — টুলবার/স্ট্রিপ CLIPBOARD আর
-        // DICTIONARY মোডেও বানাও: নইলে এই দুটোয় স্ট্রিপ
-        // থাকে না বলে কিবোর্ড ৩২dp ছোট হয়ে যায় (মুরাদ,
-        // 6 Dec 11:45) — অপশন কিবোর্ডের ভেতরেই খুলবে,
-        // সাইজ অপরিবর্তিত থাকবে (Mode প্যানেলের মতো)।
+        // v2.7.48 (2a) — টুলবার/স্ট্রিপ CLIPBOARD মোডেও
+        // বানাও: নইলে স্ট্রিপ থাকে না বলে কিবোর্ড ৩২dp ছোট
+        // হয়ে যায় (মুরাদ, 6 Dec 11:45) — অপশন কিবোর্ডের
+        // ভেতরেই খুলবে, সাইজ অপরিবর্তিত থাকবে (Mode প্যানেলের মতো)।
         if (mode == Mode.BANGLA || mode == Mode.ENGLISH || mode == Mode.SYMBOLS ||
-            mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) {
+            mode == Mode.CLIPBOARD) {
             val toolbar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 // v2.7.23 (৯) — স্ট্রিপ দুই লাইনে বাড়লে মেনু/
@@ -1363,15 +1339,15 @@ class NexaKeyboardService : InputMethodService() {
                     resources.displayMetrics.density
             ).coerceAtLeast(0)
             val menuButton = makeToolbarIconButton(
-                // v2.7.48 (2a) — CLIPBOARD/DICTIONARY মোডেও
-                // প্যানেল খোলা থাকে, তাই মেনু ✕ দেখায়।
-                if (toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) R.drawable.ic_close else R.drawable.ic_menu_hamburger, 4
+                // v2.7.48 (2a) — CLIPBOARD মোডেও প্যানেল
+                // খোলা থাকে, তাই মেনু ✕ দেখায়।
+                if (toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD) R.drawable.ic_close else R.drawable.ic_menu_hamburger, 4
             ) {
                 if (isVoiceListening || micAnimState != 0 || voiceFileProcessing) cancelVoiceTyping()
                 else if (modePanelOpen) closeModePanel()
-                // v2.7.48 (2a) — ✕ চাপলে Clipboard/Dictionary
-                // প্যানেল বন্ধ হয়ে অক্ষরের কীবোর্ডে ফেরে।
-                else if (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) closePanelMode()
+                // v2.7.48 (2a) — ✕ চাপলে Clipboard প্যানেল
+                // বন্ধ হয়ে অক্ষরের কীবোর্ডে ফেরে।
+                else if (mode == Mode.CLIPBOARD) closePanelMode()
                 else toggleToolbarPanel()
             }
             // v2.7.46 (6) — মেনু আইকন বাম কিনারায়: বাটন ৪৮dp, আইকন
@@ -1708,7 +1684,6 @@ class NexaKeyboardService : InputMethodService() {
             Mode.SYMBOLS -> addSymbolRows(rowsContainer)
             Mode.EMOJI -> addEmojiRows(rowsContainer)
             Mode.CLIPBOARD -> addClipboardRows(rowsContainer)
-            Mode.DICTIONARY -> addDictionaryRows(rowsContainer)
             Mode.PHRASES -> addPhraseRows(rowsContainer)
         }
         root.addView(rowsContainer)
@@ -1814,7 +1789,6 @@ class NexaKeyboardService : InputMethodService() {
         return when (item) {
             "mode" -> modePanelOpen
             "clipboard" -> mode == Mode.CLIPBOARD
-            "dictionary" -> mode == Mode.DICTIONARY
             else -> false
         }
     }
@@ -2607,26 +2581,14 @@ class NexaKeyboardService : InputMethodService() {
         return predictiveFactors[def.output.lowercase()] ?: 1f
     }
 
-    private fun dictCurrentWord(): String {
-        val field = dictActiveField() ?: return ""
-        val text = field.text?.toString() ?: return ""
-        val cursor = field.selectionStart.coerceAtLeast(0).coerceAtMost(text.length)
-        val before = text.substring(0, cursor).takeLast(40)
-        return before.split(' ', '\n', '\t', ',', '.', '।', '!', '?').lastOrNull() ?: ""
-    }
-
     private fun refreshPredictiveFactors() {
-        // ডিকশনারি Add মোডে অ্যাপের ফিল্ড নয়, Add-এর ঘরের
-        // চলতি ওয়ার্ড দেখো (সেখানেই টাইপ হচ্ছে)।
-        val word = if (mode == Mode.DICTIONARY && dictAddMode) dictCurrentWord() else currentWord()
+        val word = currentWord()
         val lower = word.lowercase()
         if (lower.isEmpty()) {
             predictiveFactors = emptyMap()
             return
         }
-        val table = if (mode == Mode.BANGLA ||
-            (mode == Mode.DICTIONARY && dictAddLang == Mode.BANGLA)
-        ) bigramBn else bigramEn
+        val table = if (mode == Mode.BANGLA) bigramBn else bigramEn
         // শেষ ২ অক্ষর আগে দেখো, না মিললে শেষ ১ অক্ষর।
         val candidates = table[lower.takeLast(2)] ?: table[lower.takeLast(1)] ?: run {
             predictiveFactors = emptyMap()
@@ -2758,8 +2720,7 @@ class NexaKeyboardService : InputMethodService() {
      *  ফ্রেজ-সহ); সাইজ প্রতিটা স্পেসবারের সাথে ফিট করে
      *  (বাংলা হোম ৩f-এ ১২sp মাপা — আঁটে)। */
     private fun spaceLabelFull(): String {
-        val langMode = if (mode == Mode.DICTIONARY && dictAddMode) dictAddLang
-            else if (mode == Mode.BANGLA || mode == Mode.ENGLISH) mode else lastLangMode
+        val langMode = if (mode == Mode.BANGLA || mode == Mode.ENGLISH) mode else lastLangMode
         return if (langMode == Mode.BANGLA) getString(R.string.subtype_bangla)
             else getString(R.string.subtype_english)
     }
@@ -3039,7 +3000,6 @@ class NexaKeyboardService : InputMethodService() {
         "undo" to "Undo",
         "redo" to "Redo",
         "selectall" to "Select All",
-        "dictionary" to "Dictionary",
         "translate" to "Translate",
         "settings" to "Settings"
     )
@@ -3057,7 +3017,6 @@ class NexaKeyboardService : InputMethodService() {
         "undo" -> SpecialKey.UNDO
         "redo" -> SpecialKey.REDO
         "selectall" -> SpecialKey.SELECT_ALL
-        "dictionary" -> SpecialKey.DICTIONARY
         "translate" -> SpecialKey.TRANSLATE
         "settings" -> SpecialKey.SETTINGS
         else -> null
@@ -3079,7 +3038,6 @@ class NexaKeyboardService : InputMethodService() {
         "undo" -> R.drawable.ic_undo
         "redo" -> R.drawable.ic_redo
         "selectall" -> R.drawable.ic_select_all
-        "dictionary" -> R.drawable.ic_dictionary
         "translate" -> R.drawable.ic_translate
         else -> null
     }
@@ -3297,11 +3255,10 @@ class NexaKeyboardService : InputMethodService() {
         // দুটো প্যানেল একসাথে কখনো খোলে না।
         if (toolbarPanelOpen) modePanelOpen = false
         // v2.7.49 (2) — অটো-ক্লোজ: টুলবার প্যানেল খুললে
-        // Clipboard/Dictionary মোড বন্ধ হয় (মোড letter-এ ফেরত)।
-        if (toolbarPanelOpen && (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY)) {
+        // Clipboard মোড বন্ধ হয় (মোড letter-এ ফেরত)।
+        if (toolbarPanelOpen && (mode == Mode.CLIPBOARD)) {
             mode = lastLangMode
             clipboardEditMode = false
-            dictAddMode = false
         }
         refreshKeyboard()
     }
@@ -3316,7 +3273,7 @@ class NexaKeyboardService : InputMethodService() {
         // মোড প্যানেল আসলেই খোলা থাকলে refreshKeyboard()
         // ডাকো — টুলবার নতুন করে বানায়, ধূসর ওঠে। প্যানেল
         // খোলা না থাকলে রিবিল্ড নয় (প্রতি কি-প্রেসে এই
-        // ফাংশন ডাকা হয়)। CLIPBOARD/DICTIONARY ট্যাপে
+        // ফাংশন ডাকা হয়)। CLIPBOARD ট্যাপে
         // modePanelOpen খোলা থাকলে এখানেও একবার + ওই শাখায়
         // আরেকবার রিবিল্ড হয় — বিরল পথ, শুধু CPU খরচ, একই
         // ফ্রেমে দুটো setInputView বলে ফ্লিকার হয় না।
@@ -3505,12 +3462,11 @@ class NexaKeyboardService : InputMethodService() {
         // দুটো প্যানেল একসাথে কখনো খোলে না।
         if (modePanelOpen) toolbarPanelOpen = false
         // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল খুললে নিচের
-        // Clipboard/Dictionary মোড বন্ধ হয় (মোড letter-এ
-        // ফেরত, Edit/Add অবস্থাও মুছে) — একসাথে একটাই উইন্ডো।
-        if (modePanelOpen && (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY)) {
+        // Clipboard মোড বন্ধ হয় (মোড letter-এ ফেরত) —
+        // একসাথে একটাই উইন্ডো।
+        if (modePanelOpen && (mode == Mode.CLIPBOARD)) {
             mode = lastLangMode
             clipboardEditMode = false
-            dictAddMode = false
         }
         // v2.7.47 (1) — প্যানেল বন্ধ হলে টাইপিং অ্যানিমেশন থামে।
         if (!modePanelOpen) {
@@ -3535,14 +3491,12 @@ class NexaKeyboardService : InputMethodService() {
         refreshKeyboard()
     }
 
-    // v2.7.48 (2a) — Clipboard/Dictionary প্যানেল বন্ধ করে
-    // অক্ষরের কীবোর্ডে ফেরো (প্যানেলের ✕ বাটনের মতোই)।
-    // Add মোডে থাকলে তালিকায় ফেরে (dictAddMode false)।
+    // v2.7.48 (2a) — Clipboard প্যানেল বন্ধ করে অক্ষরের
+    // কীবোর্ডে ফেরো (প্যানেলের ✕ বাটনের মতোই)।
     private fun closePanelMode() {
         mode = lastLangMode
         toolbarPanelOpen = false
         clipboardEditMode = false
-        dictAddMode = false
         refreshKeyboard()
     }
 
@@ -4041,9 +3995,7 @@ class NexaKeyboardService : InputMethodService() {
      *  / ABC , !?# ০ = . Enter), পেজ ১ = বাকি চিহ্ন।
      *  ভাষা অনুযায়ী নম্বর: বাংলায় ১২৩, ইংরেজিতে 123। */
     private fun addSymbolRows(root: LinearLayout) {
-        // v2.7.12 (২) — ডিকশনারি Add মোডে চিহ্নের কীবোর্ড
-        // Add-এর ভাষায় (dictAddLang) খুলবে, অ্যাপের ভাষায় নয়।
-        val isBangla = if (mode == Mode.DICTIONARY && dictAddMode) dictAddLang == Mode.BANGLA else lastLangMode == Mode.BANGLA
+        val isBangla = lastLangMode == Mode.BANGLA
         if (symbolsPage == 1) {
             // চিহ্নের পেজ: বাকি চিহ্নগুলো, আগের সারিগুলোই।
             // v2.7.42 (3) — চিহ্নের পেজের ৪ সারি + নিচের সারি =
@@ -4470,477 +4422,6 @@ class NexaKeyboardService : InputMethodService() {
      *  Save/Cancel-এ আগের সাইজে ফেরে। ডেটা আগের মতোই
      *  SharedPreferences `dictionary_entries` (JSON) —
      *  আগে সেভ করা এন্ট্রি হারায় না। */
-    private fun addDictionaryRows(root: LinearLayout) {
-        val rowsPx = (if (showNumberRow) 5 else 4) * (dp(keyHeightDp) + 2 * dp(keyVerticalMarginDp))
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            // v2.7.48 (2b) — Add মোডেও মোট উচ্চতা rowsPx
-            // (WRAP_CONTENT বাদ): ছোট উইন্ডো নয়, কিবোর্ডের
-            // উচ্চতার সমান — লিস্ট মোডের মতোই।
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                rowsPx
-            )
-        }
-        if (dictAddMode) addDictionaryAddRows(panel) else addDictionaryListRows(panel)
-        root.addView(panel)
-    }
-
-    private fun addDictionaryListRows(panel: LinearLayout) {
-        // ---- Header (v2.7.32 (3)): ব্যাক তীর নেই — টাইটেল বামে,
-        // "+ Add" মাঝখানে (সেন্টার)। v2.7.49 (1) — ডানের ✕ তোলা
-        // হলো; বন্ধ শুধু বামের ☰→✕ দিয়ে।
-        val header = FrameLayout(this).apply {
-            setPadding(dp(8), dp(2), dp(8), dp(6))
-            // v2.7.53 — হেডার উচ্চতা ৫৬dp ফিক্সড (৪৮dp কনটেন্ট
-            // + ২/৬dp প্যাডিং — Clipboard হেডারের সমান): লেখা
-            // আর "+ Add" সেন্টারে বসে, সব হেডারের লেখা একই
-            // লাইনে (২৬dp) থাকে। v2.7.53-HEADER-HEIGHT
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(56)
-            )
-        }
-        // v2.7.32 (3) — ব্যাক তীর (←) তোলা হলো।
-        header.addView(TextView(this).apply {
-            text = "Dictionary"
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textColor())
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.START or Gravity.CENTER_VERTICAL
-            )
-        })
-        // "+ Add" only on the manual tab (Learned entries are
-        // saved from the suggestion strip, not typed here).
-        if (dictTab == 0) {
-            header.addView(TextView(this).apply {
-                text = "+ Add"
-                textSize = 15f
-                setTextColor(textColor())
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                // v2.7.34 (5) — চাপলে ধূসর ট্যাপ-ব্যাকগ্রাউন্ড।
-                background = toolbarRippleBg()
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
-                setOnClickListener {
-                    dictAddMode = true
-                    dictAddSymbols = false
-                    dictDraftShortcut = ""
-                    dictDraftWord = ""
-                    dictActiveFieldId = 0
-                    dictPendingPreBase = null
-                    dictPendingPreBaseFieldId = -1
-                    dictPendingPreBasePos = -1
-                    refreshKeyboard()
-                }
-            })
-        }
-        panel.addView(header)
-        // v2.7.20 (3) — dictionary tabs: "Dictionary" (manual,
-        // as before) and "Learned Dictionary" (saved emails /
-        // phones / addresses). v2.8.7 — Delete removed from the
-        // keyboard panel (Murad, 7 Dec): view only here, Edit +
-        // Delete live in the app.
-        val tabsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(0), dp(8), dp(4))
-        }
-        fun addDictTab(label: String, selected: Boolean, onTap: () -> Unit) {
-            tabsRow.addView(TextView(this).apply {
-                text = label
-                textSize = 15f
-                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(textColor())
-                alpha = if (selected) 1f else 0.6f
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setOnClickListener { onTap() }
-            })
-        }
-        addDictTab("Dictionary", dictTab == 0) { if (dictTab != 0) { dictTab = 0; refreshKeyboard() } }
-        addDictTab("Learned Dictionary", dictTab == 1) { if (dictTab != 1) { dictTab = 1; refreshKeyboard() } }
-        panel.addView(tabsRow)
-
-        if (dictTab == 1) {
-            addLearnedDictionaryRows(panel)
-            return
-        }
-        val entries = SettingsStore.dictionaryEntries(this)
-        if (entries.isEmpty()) {
-            panel.addView(TextView(this).apply {
-                text = "No shortcuts yet — tap + Add to save one"
-                textSize = 15f
-                setTextColor(textColor())
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(16), dp(8), dp(16))
-            })
-            return
-        }
-        // আইটেমের এরিয়া: বাকি জায়গা ভরা ScrollView (weight 1) —
-        // প্যানেলের মোট উচ্চতা নির্দিষ্ট বলে কীবোর্ড ছোট হয় না।
-        val listScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-        }
-        val listCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(8))
-        }
-        for (entry in entries) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-            }
-            row.addView(TextView(this).apply {
-                text = entry.shortcut + " → " + entry.word
-                // v2.8.8-SINGLE-LINE — এক লাইন + ডট ডট (Murad, 8 Dec)
-                isSingleLine = true
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                textSize = 16f
-                setTextColor(textColor())
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            listCol.addView(row)
-        }
-        listScroll.addView(listCol)
-        panel.addView(listScroll)
-    }
-
-    /** v2.7.20 (3) — Learned Dictionary tab: the saved items.
-     *  v2.8.7 — Delete removed (Murad, 7 Dec). Empty state
-     *  explains how to save. */
-    private fun addLearnedDictionaryRows(panel: LinearLayout) {
-        val entries = SettingsStore.learnedDictionaryEntries(this)
-        if (entries.isEmpty()) {
-            panel.addView(TextView(this).apply {
-                text = "Nothing saved yet — type an email or phone number, then tap its \"-marked suggestion to save it here"
-                textSize = 15f
-                setTextColor(textColor())
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(16), dp(8), dp(16))
-            })
-            return
-        }
-        val listScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-        }
-        val listCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(8))
-        }
-        // v2.8.7 — দুই কলাম (Murad, 7 Dec): Delete নেই বলে
-        // দুই পাশে শব্দ বসে; এক সারিতে দুটো এন্ট্রি। বিজোড়
-        // হলে শেষ সারিতে ফাঁকা জায়গা (কলাম মিলিয়ে)।
-        for (pair in entries.chunked(2)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-            }
-            for (entry in pair) {
-                row.addView(TextView(this).apply {
-                    text = entry
-                    textSize = 16f
-                    setTextColor(textColor())
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-            }
-            if (pair.size == 1) {
-                row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-            }
-            listCol.addView(row)
-        }
-        listScroll.addView(listCol)
-        panel.addView(listScroll)
-    }
-
-    private fun addDictionaryAddRows(panel: LinearLayout) {
-        // ---- Header: title + Cancel (v2.7.36 (5) — বামের ←
-        // তীর বাদ; ডানের Cancel-ই Add মোড থেকে তালিকায় ফেরে) ----
-        // v2.7.53 — হেডার উচ্চতা ৫৬dp ফিক্সড (অন্য হেডারের
-        // সমান): লেখা সেন্টারে বসে, সব হেডারের লেখা একই লাইনে
-        // (২৬dp) থাকে। v2.7.53-HEADER-HEIGHT
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(56)
-            )
-        }
-        header.addView(TextView(this).apply {
-            text = "Add shortcut"
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textColor())
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(this).apply {
-            text = "Cancel"
-            textSize = 15f
-            setTextColor(textColor())
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnClickListener {
-                dictAddMode = false
-                dictDraftShortcut = ""
-                dictDraftWord = ""
-                dictActiveFieldId = -1
-                dictFlushPendingPreBase()
-                refreshKeyboard()
-            }
-        })
-        panel.addView(header)
-
-        // ---- Fields: shortcut + word + Save (এক সারিতে) ----
-        val fieldsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(2), dp(8), dp(6))
-        }
-        dictShortcutField = makeDictField("Shortcut", dictDraftShortcut, 0, 1f)
-        dictWordField = makeDictField("Word", dictDraftWord, 1, 1.5f)
-        fieldsRow.addView(dictShortcutField)
-        fieldsRow.addView(dictWordField)
-        fieldsRow.addView(TextView(this).apply {
-            text = "Save"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textColor())
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { dictSaveEntry() }
-        })
-        panel.addView(fieldsRow)
-
-        // ---- Letter rows (Add-এর ভাষায়) / symbol rows (?123):
-        // v2.7.12 (২) — Add মোডে ?123 চাপলে চিহ্নের কীবোর্ড
-        // (addSymbolRows — নম্বর প্যাড / বাকি চিহ্ন) খুলবে;
-        // চিহ্নের কি-গুলো dictCommitChar পথে Add-এর ঘরেই বসে।
-        // mode সাময়িকভাবে Add-এর ভাষায় বদলে অক্ষরের সারি
-        // বানাও, তারপর ফেরাও।
-        if (dictAddSymbols) {
-            addSymbolRows(panel)
-        } else {
-            val savedMode = mode
-            val savedLangMode = lastLangMode
-            mode = dictAddLang
-            addLetterRows(panel)
-            mode = savedMode
-            lastLangMode = savedLangMode
-        }
-        // ফোকাস করা ঘরে কার্সর ফেরাও (রিবিল্ডে হারিয়ে যায়)।
-        val active = dictActiveField()
-        active?.post {
-            active.requestFocus()
-            val len = active.text?.length ?: 0
-            active.setSelection(len)
-        }
-    }
-
-    private fun makeDictField(hint: String, draft: String, fieldId: Int, weight: Float): EditText {
-        return EditText(this).apply {
-            this.hint = hint
-            setText(draft)
-            textSize = 16f
-            setTextColor(textColor())
-            setHintTextColor(Color.parseColor("#80868B"))
-            // কীবোর্ডের ভেতরের ঘর — ট্যাপে সিস্টেম কীবোর্ড
-            // দেখানোর চেষ্টা করবে না।
-            showSoftInputOnFocus = false
-            isSingleLine = true
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
-                setMargins(dp(2), 0, dp(2), 0)
-            }
-            setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus) {
-                    dictActiveFieldId = fieldId
-                    dictFlushPendingPreBase()
-                }
-            }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    if (fieldId == 0) dictDraftShortcut = s?.toString() ?: ""
-                    else dictDraftWord = s?.toString() ?: ""
-                }
-            })
-        }
-    }
-
-    private fun dictActiveField(): EditText? = when (dictActiveFieldId) {
-        0 -> dictShortcutField
-        1 -> dictWordField
-        else -> null
-    }
-
-    private fun dictAppend(field: EditText, text: String) {
-        val start = field.selectionStart.coerceAtLeast(0)
-        val end = field.selectionEnd.coerceAtLeast(start)
-        field.text?.replace(start, end, text)
-        // খসড়া আপডেট করো (রিবিল্ডে যাতে না হারায়)।
-        if (field === dictShortcutField) dictDraftShortcut = field.text.toString()
-        else if (field === dictWordField) dictDraftWord = field.text.toString()
-    }
-
-    private fun dictCommitChar(def: KeyDef) {
-        val field = dictActiveField() ?: return
-        // Add মোডে অটো-শিফট নয় — শুধু হাতে চাপা Shift/ক্যাপস লক
-        // (অ্যাপের ফিল্ড বাক্যের শুরুতে থাকলেও প্রথম অক্ষর ছোট
-        // হাতেরই বসবে); নম্বর কি-তে Shift নয় (v2.7.7-এর নিয়ম)।
-        val effShift = (capsLock || shift) && !isDigitKey(def)
-        val out = if (effShift) def.shiftOutput ?: def.output else def.output
-        val outIsConsonant = if (effShift) def.shiftIsConsonant else def.isConsonant
-        val outIsPreBase = if (effShift) def.shiftIsPreBase else def.isPreBase
-        if (dictAddLang == Mode.BANGLA) {
-            dictCommitBangla(field, out, outIsConsonant, outIsPreBase)
-        } else {
-            dictFlushPendingPreBase()
-            dictAppend(field, out)
-        }
-        if (effShift && !capsLock) {
-            shift = false
-            if (dictAddLang == Mode.BANGLA) requestRowsRefresh() else refreshShiftVisual()
-        }
-        updateSuggestions()
-    }
-
-    /** commitBangla-ধাঁচে, কিন্তু অ্যাপের ফিল্ডের বদলে Add-এর
-     *  ঘরে: pre-base চিহ্ন (ি/ে/ৈ) কার্সরের আগের অক্ষর ব্যঞ্জনবর্ণ
-     *  হলে তাতেই জুড়ে বসে; নইলে ধরে রাখা হয় (ঘরে দেখিয়ে) —
-     *  পরের ব্যঞ্জনবর্ণে জুড়ে বসে, অন্য অক্ষরে চিহ্নের পরেই বসে। */
-    private fun dictCommitBangla(field: EditText, out: String, isConsonant: Boolean, isPreBase: Boolean) {
-        if (isPreBase) {
-            dictFlushPendingPreBase()
-            val cursor = field.selectionStart.coerceAtLeast(0)
-            val before = field.text?.toString()?.getOrNull(cursor - 1)
-            if (before != null && isBengaliConsonant(before)) {
-                dictAppend(field, out)
-            } else {
-                dictPendingPreBase = out
-                dictPendingPreBaseFieldId = dictActiveFieldId
-                dictPendingPreBasePos = cursor
-                dictAppend(field, out)
-            }
-        } else if (dictPendingPreBase != null && dictPendingPreBaseFieldId == dictActiveFieldId) {
-            val pending = dictPendingPreBase!!
-            dictPendingPreBase = null
-            dictPendingPreBaseFieldId = -1
-            val pos = dictPendingPreBasePos
-            dictPendingPreBasePos = -1
-            val atPos = field.text?.toString()?.getOrNull(pos)
-            if (isConsonant && pos >= 0 && atPos?.toString() == pending) {
-                // ধরে রাখা চিহ্নটা মুছে ব্যঞ্জনবর্ণ+চিহ্ন বসাও।
-                field.text?.delete(pos, (pos + 1).coerceAtMost(field.text?.length ?: 0))
-                field.text?.insert(pos, out + pending)
-                field.setSelection((pos + out.length + pending.length).coerceAtMost(field.text?.length ?: 0))
-                if (field === dictShortcutField) dictDraftShortcut = field.text.toString()
-                else if (field === dictWordField) dictDraftWord = field.text.toString()
-            } else {
-                dictAppend(field, out)
-            }
-        } else {
-            dictAppend(field, out)
-        }
-    }
-
-    private fun dictCommitAlt(alt: String) {
-        val field = dictActiveField() ?: return
-        if (dictAddLang == Mode.BANGLA) {
-            val ch = alt.firstOrNull()
-            dictCommitBangla(
-                field, alt,
-                isConsonant = ch != null && isBengaliConsonant(ch),
-                isPreBase = alt == "ি" || alt == "ে" || alt == "ৈ"
-            )
-        } else {
-            dictFlushPendingPreBase()
-            dictAppend(field, alt)
-        }
-        updateSuggestions()
-    }
-
-    private fun dictCommitText(text: String) {
-        val field = dictActiveField() ?: return
-        dictFlushPendingPreBase()
-        dictAppend(field, text)
-        updateSuggestions()
-    }
-
-    private fun dictDeleteChar() {
-        val field = dictActiveField() ?: return
-        if (dictPendingPreBase != null && dictPendingPreBaseFieldId == dictActiveFieldId) {
-            // ধরে রাখা pre-base চিহ্নটাই মুছে ফেলো।
-            val pos = dictPendingPreBasePos
-            dictPendingPreBase = null
-            dictPendingPreBaseFieldId = -1
-            dictPendingPreBasePos = -1
-            if (pos >= 0) {
-                field.text?.delete(pos, (pos + 1).coerceAtMost(field.text?.length ?: 0))
-                field.setSelection(pos.coerceAtMost(field.text?.length ?: 0))
-                if (field === dictShortcutField) dictDraftShortcut = field.text.toString()
-                else if (field === dictWordField) dictDraftWord = field.text.toString()
-            }
-            return
-        }
-        val start = field.selectionStart.coerceAtLeast(0)
-        val end = field.selectionEnd.coerceAtLeast(start)
-        if (start != end) {
-            field.text?.delete(start, end)
-        } else if (start > 0) {
-            field.text?.delete(start - 1, start)
-        }
-        if (field === dictShortcutField) dictDraftShortcut = field.text.toString()
-        else if (field === dictWordField) dictDraftWord = field.text.toString()
-    }
-
-    private fun dictFlushPendingPreBase() {
-        // চিহ্নটা ঘরে আগেই বসানো আছে — শুধু ধরে রাখা অবস্থাটা
-        // ছাড়ো (commitBangla-র flush-এর সমতুল্য)।
-        dictPendingPreBase = null
-        dictPendingPreBaseFieldId = -1
-        dictPendingPreBasePos = -1
-    }
-
-    private fun dictSaveEntry() {
-        val shortcut = dictDraftShortcut.trim()
-        val word = dictDraftWord.trim()
-        if (shortcut.isEmpty() || word.isEmpty()) {
-            toast("Enter both a shortcut and a word")
-            return
-        }
-        // v2.8.7 — ডুপ্লিকেট শর্টকাটে সেভ নয় (Murad, 7 Dec):
-        // কীবোর্ডে Edit নেই, তাই পপ-আপে জানাও — "সেভ করা আছে,
-        // অ্যাপ থেকে এডিট অথবা ডিলিট করুন।" Add মোডেই থাকবে।
-        if (SettingsStore.dictionaryEntries(this).any { it.shortcut.equals(shortcut, ignoreCase = true) }) {
-            showNoticeBanner("সেভ করা আছে, অ্যাপ থেকে এডিট অথবা ডিলিট করুন।")
-            return
-        }
-        val updated = SettingsStore.dictionaryEntries(this).toMutableList()
-        updated.removeAll { it.shortcut == shortcut }
-        updated.add(0, SettingsStore.DictionaryEntry(shortcut, word))
-        SettingsStore.saveDictionaryEntries(this, updated)
-        dictionaryEntries = updated
-        dictAddMode = false
-        dictDraftShortcut = ""
-        dictDraftWord = ""
-        dictActiveFieldId = -1
-        dictFlushPendingPreBase()
-        refreshKeyboard()
-    }
-
     private fun addClipboardRows(root: LinearLayout) {
         // Pick up whatever is on the system clipboard right now
         // (belt & braces — the listener already saves every copy,
@@ -5537,12 +5018,6 @@ class NexaKeyboardService : InputMethodService() {
      *  direct layout has no Latin alternates). */
     private fun commitAlt(alt: String) {
         if (mode == Mode.BANGLA && alt.length == 1 && alt[0] in 'a'..'z') return
-        // v2.7.10 (২) — ডিকশনারি Add মোডে লং-প্রেস/ডট
-        // পপআপের চিহ্নও Add-এর ঘরে বসে (অ্যাপের ফিল্ডে নয়)।
-        if (mode == Mode.DICTIONARY && dictAddMode) {
-            dictCommitAlt(alt)
-            return
-        }
         pushUndoSnapshot()
         if (mode == Mode.BANGLA) {
             val ch = alt.firstOrNull()
@@ -5956,14 +5431,9 @@ class NexaKeyboardService : InputMethodService() {
      *  জায়গাতেই লেবেল বদলানোর সময় — দুটোতেই হুবহু একই
      *  লেবেল আসবে (নম্বর কি-তে Shift নয়, বাংলায় Shift-সারি,
      *  ইংরেজিতে শিফট থাকলে বড় হাতের, না থাকলে ছোট হাতের)। */
-    /** v2.7.10 (২) — ডিকশনারি Add মোডে অক্ষরের লেবেল
-     *  অ্যাপের ফিল্ডের অটো-শিফট নয়, শুধু হাতে চাপা Shift/
-     *  ক্যাপস লক দেখায় — Add-এর ঘরে প্রথম অক্ষর যাতে বড়
-     *  হাতের না হয়ে যায়; বাকি সব মোডে effectiveShift()।
-     *  (mode == dictAddLang শাখাটা Add-এর সারি বানানোর সময়
-     *  temp-switch-এর জন্য — তখনো অ্যাপের অটো-শিফট নয়।) */
-    private fun labelShiftActive(): Boolean =
-        if (dictAddMode && (mode == Mode.DICTIONARY || mode == dictAddLang)) (shift || capsLock) else effectiveShift()
+    // v2.8.9 — Dictionary কীবোর্ড থেকে বাদ: লেবেল শিফট
+    // সব মোডে effectiveShift()-ই।
+    private fun labelShiftActive(): Boolean = effectiveShift()
 
     // v2.7.31 — লেবেলের মানটা কলার থেকে আসে (refreshShiftVisual
     // একই মুহূর্তের একই হিসাব পাঠায়); সারি বানানোর সময়
@@ -6021,7 +5491,6 @@ class NexaKeyboardService : InputMethodService() {
             Mode.SYMBOLS -> addSymbolRows(container)
             Mode.EMOJI -> addEmojiRows(container)
             Mode.CLIPBOARD -> addClipboardRows(container)
-            Mode.DICTIONARY -> addDictionaryRows(container)
             Mode.PHRASES -> addPhraseRows(container)
         }
         // v2.7.31 — নতুন ভিউয়ে তীর বসাও (লেবেল বিল্ডের সময়েই
@@ -6033,13 +5502,6 @@ class NexaKeyboardService : InputMethodService() {
     private fun onCharKey(def: KeyDef) {
         closeToolbarPanel()
         dismissAltPopup()
-        // v2.7.10 (২) — ডিকশনারি Add মোডে অক্ষর অ্যাপের
-        // ফিল্ডে নয়, Add-এর ফোকাস করা ঘরে বসে (কীবোর্ডের
-        // ভেতরে) — অ্যাপের input connection লাগে না।
-        if (mode == Mode.DICTIONARY && dictAddMode) {
-            dictCommitChar(def)
-            return
-        }
         val ic = currentInputConnection ?: return
         // v2.7.18 — স্ট্রিপ নিয়ম: অক্ষর টাইপ শুরু হলেই
         // স্ট্রিপ সাজেশন অবস্থায় যায় (টুলবার ফেরে শুধু স্পেসে)।
@@ -6163,14 +5625,14 @@ class NexaKeyboardService : InputMethodService() {
         }
         closeToolbarPanel()
         // v2.7.62 (2) — অ্যাকশন বাটনে খোলা প্যানেল বন্ধ:
-        // Clipboard/Dictionary মোডে (আইকন ধূসর) Translate/
+        // Clipboard মোডে (আইকন ধূসর) Translate/
         // Rewrite/Tone/Copy/Paste/... চাপলে প্যানেল বন্ধ হয়ে
         // ধূসর যাবে (মুরাদ, ০৩:০২) — নইলে ধূসর আটকে থাকত।
         // মোড প্যানেলের কেসটা closeToolbarPanel()-ই সামলায়
         // (ফিক্স ৪: প্যানেল খোলা থাকলে রিফ্রেশ করে); এখানে
-        // শুধু CLIPBOARD/DICTIONARY মোড বন্ধ করা হলো।
+        // শুধু CLIPBOARD মোড বন্ধ করা হলো।
         // উইন্ডো/মোড-বদলের কি (SHIFT/LANG/SYMBOLS/ABC/EMOJI/
-        // CLIPBOARD/DICTIONARY/PHRASES/MIC/MODE) এখানে পড়ে না।
+        // CLIPBOARD/PHRASES/MIC/MODE) এখানে পড়ে না।
         if (type == SpecialKey.GRAMMAR || type == SpecialKey.TONE ||
             type == SpecialKey.REWRITE || type == SpecialKey.ASKAI ||
             type == SpecialKey.TRANSLATE || type == SpecialKey.COPY ||
@@ -6178,83 +5640,12 @@ class NexaKeyboardService : InputMethodService() {
             type == SpecialKey.UNDO || type == SpecialKey.REDO ||
             type == SpecialKey.SELECT_ALL || type == SpecialKey.SETTINGS
         ) {
-            if (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) {
+            if (mode == Mode.CLIPBOARD) {
                 closePanelMode()
             }
         }
         dismissAltPopup()
         val ic = currentInputConnection
-        // v2.7.10 (২) — ডিকশনারি Add মোডে বিশেষ কি-গুলো
-        // অ্যাপের ফিল্ডে নয়, Add-এর ঘরে কাজ করে: LANG = Add-এর
-        // ভাষা বদলায়; SYMBOLS = চিহ্নের কীবোর্ড খোলে (v2.7.12);
-        // EMOJI যাওয়া যাবে না (আগে Save/Cancel করতে হবে);
-        // ENTER = Save; SPACE/DOT = ঘরে বসে;
-        // DELETE = ঘরের লেখা মোছে। SHIFT এই শাখায় পড়ে না —
-        // আগের মতোই টগল হয়; ABC = চিহ্নের কীবোর্ড থেকে অক্ষরে ফেরে।
-        if (mode == Mode.DICTIONARY && dictAddMode) {
-            when (type) {
-                SpecialKey.LANG -> {
-                    dictFlushPendingPreBase()
-                    dictAddLang = if (dictAddLang == Mode.BANGLA) Mode.ENGLISH else Mode.BANGLA
-                    shift = false
-                    capsLock = false
-                    autoShiftSuppressed = false
-                    requestRowsRefresh()
-                    return
-                }
-                SpecialKey.SYMBOLS -> {
-                    // v2.7.12 (২) — Add মোডেও ?123 চাপলে
-                    // চিহ্নের কীবোর্ড (সিম্বল পেজ / নম্বর প্যাড)
-                    // খুলবে — চিহ্নের কি-গুলো Add-এর সক্রিয়
-                    // ঘরেই বসবে (dictCommitChar পথে); ABC-তে
-                    // অক্ষরে ফেরা যায়।
-                    dictAddSymbols = true
-                    symbolsPage = 0
-                    requestRowsRefresh()
-                    return
-                }
-                SpecialKey.EMOJI -> {
-                    toast("Save or cancel the dictionary entry first")
-                    return
-                }
-                SpecialKey.ABC -> {
-                    // v2.7.12 (২) — চিহ্নের কীবোর্ড খোলা
-                    // থাকলে ABC চাপলে অক্ষরে ফেরা যায়
-                    // (ডিকশনারি থেকে বের হয় না)।
-                    if (dictAddSymbols) {
-                        dictAddSymbols = false
-                        requestRowsRefresh()
-                        return
-                    }
-                }
-                SpecialKey.SYMBOLS_PAGE -> {
-                    // v2.7.12 (২) — চিহ্নের দুই পেজের মধ্যে
-                    // টগল (নম্বর প্যাড ↔ বাকি চিহ্ন)।
-                    if (dictAddSymbols) {
-                        symbolsPage = 1 - symbolsPage
-                        requestRowsRefresh()
-                        return
-                    }
-                }
-                SpecialKey.ENTER -> {
-                    dictSaveEntry()
-                    return
-                }
-                SpecialKey.SPACE -> {
-                    dictCommitText(" ")
-                    return
-                }
-                SpecialKey.DOT -> {
-                    dictCommitText(if (dictAddLang == Mode.BANGLA) "।" else ".")
-                    return
-                }
-                SpecialKey.DELETE -> {
-                    dictDeleteChar()
-                    return
-                }
-                else -> {}
-            }
-        }
         // v2.7.18 — স্ট্রিপ নিয়ম: টুলবার ফেরে শুধু স্পেসে।
         if (type == SpecialKey.SPACE) stripTypingActive = false
         // v2.7.18 (৫) — কার-রো/বাতিল-ফ্ল্যাগ: স্পেস/ডট/
@@ -6271,13 +5662,13 @@ class NexaKeyboardService : InputMethodService() {
         }
         // v2.7.18 (৫) — শিফট/ভাষা/মোড-বদল নিজেই সারি
         // রিবিল্ড করে — কার-রো/বাতিল-ফ্ল্যাগ শুধু সাফ করলেই
-        // হবে। মোড-বদলে (সিম্বল/ইমোজি/ক্লিপবোর্ড/ডিকশনারি/
+        // হবে। মোড-বদলে (সিম্বল/ইমোজি/ক্লিপবোর্ড/
         // ABC) স্ট্রিপ-টাইপিং অবস্থাও সাফ হয় (ফিরে এলে
         // টুলবার দেখাবে) — শিফট/ভাষা বদলে স্ট্রিপ অক্ষত থাকে।
         if (type == SpecialKey.SHIFT || type == SpecialKey.LANG ||
             type == SpecialKey.SYMBOLS || type == SpecialKey.SYMBOLS_PAGE ||
             type == SpecialKey.ABC || type == SpecialKey.EMOJI ||
-            type == SpecialKey.CLIPBOARD || type == SpecialKey.DICTIONARY ||
+            type == SpecialKey.CLIPBOARD ||
             type == SpecialKey.PHRASES
         ) {
             karRowConsonant = null
@@ -6285,7 +5676,7 @@ class NexaKeyboardService : InputMethodService() {
         }
         if (type == SpecialKey.SYMBOLS || type == SpecialKey.SYMBOLS_PAGE ||
             type == SpecialKey.ABC || type == SpecialKey.EMOJI ||
-            type == SpecialKey.CLIPBOARD || type == SpecialKey.DICTIONARY ||
+            type == SpecialKey.CLIPBOARD ||
             type == SpecialKey.PHRASES
         ) {
             stripTypingActive = false
@@ -6402,22 +5793,6 @@ class NexaKeyboardService : InputMethodService() {
                 } else {
                     flushPending()
                     mode = Mode.CLIPBOARD
-                    // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
-                    modePanelOpen = false
-                    toolbarPanelOpen = false
-                    refreshKeyboard()
-                }
-            }
-            SpecialKey.DICTIONARY -> {
-                // v2.7.62 (1) — টগল: Dictionary খোলা থাকলে
-                // দ্বিতীয় ক্লিকে বন্ধ হবে (মোডের মতো — মুরাদ,
-                // ০৩:০৬)। Add মোডে থাকলেও পুরো উইন্ডো বন্ধ হয়।
-                if (mode == Mode.DICTIONARY) {
-                    flushPending()
-                    closePanelMode()
-                } else {
-                    flushPending()
-                    mode = Mode.DICTIONARY
                     // v2.7.49 (2) — অটো-ক্লোজ: Mode প্যানেল বন্ধ।
                     modePanelOpen = false
                     toolbarPanelOpen = false
@@ -6817,6 +6192,8 @@ class NexaKeyboardService : InputMethodService() {
         // রেকর্ডিং/শোনা থামাও — কমিট ছাড়াই।
         voiceFileRecorder?.cancel()
         voiceFileRecorder = null
+        voiceFileHandler.removeCallbacks(voiceChunkPollRunnable)
+        voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -6989,6 +6366,12 @@ class NexaKeyboardService : InputMethodService() {
         clearVoiceNoInput()
         voiceNoInputAllowed = true
         voiceSegments.clear()
+        // v2.8.9 (6c/6e) — নতুন সেশন: চাঙ্কের অবস্থা আর
+        // ধাপের লেখা সাফ।
+        voiceChunkTexts.clear()
+        voiceChunkSentBytes = 0
+        voiceChunkFailed = false
+        voicePhaseText = null
         // কী (active প্রথম, তারপর বাকি) — ফাইল
         // ট্রান্সক্রিপশনের failover-এর জন্য (429-এ)।
         val entries = SettingsStore.apiKeys(this)
@@ -7009,6 +6392,8 @@ class NexaKeyboardService : InputMethodService() {
         startMicAnimationListening()
         updateMicIcon()
         voiceDiag("FILE voice record start")
+        // v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল শুরু।
+        voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
     }
 
     /** v2.7.58 — ফাইল ভয়েস থামানো (২য় মাইক চাপ): রেকর্ড
@@ -7021,7 +6406,15 @@ class NexaKeyboardService : InputMethodService() {
         if (voiceStopping) return
         voiceStopping = true
         voiceFileProcessing = true
-        // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ "লেখা হচ্ছে"।
+        voiceFileHandler.removeCallbacks(voiceChunkPollRunnable)
+        // v2.8.9 (6a) — থামামাত্র মাইক ধূসর: isVoiceListening
+        // এখনই false (আগে ট্রান্সক্রিপশন ফেরার পর হতো বলে
+        // মাইক লাল জ্বলে থাকত) — updateMicIcon লাল দেখায়
+        // শুধু শুনলে।
+        isVoiceListening = false
+        // v2.8.9 (6e) — ধাপের লেখা: আপলোড/ট্রান্সক্রাইব।
+        voicePhaseText = "পাঠানো হচ্ছে…"
+        // প্রসেসিং অবস্থা সবার আগে — স্ট্রিপ ধাপের লেখা।
         startMicAnimationWriting()
         updateStripState()
         val recorder = voiceFileRecorder
@@ -7030,6 +6423,7 @@ class NexaKeyboardService : InputMethodService() {
             // রেকর্ড শুরুই হয়নি — কিছুই জমেনি।
             voiceStopping = false
             voiceFileProcessing = false
+            voicePhaseText = null
             isVoiceListening = false
             setVoiceBeepsMuted(false)
             updateMicIcon()
@@ -7063,7 +6457,7 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.60 (1) — নীরবতা-গেট: স্থায়ী কথা চাই (MAX-উইন্ডো
             // নয়) — মিনিমাম একটা ওয়ার্ড (পরপর ৩টা ১০০ms উইন্ডো)।
             // ৫০ms ভাইব্রেশন বাজ/টোকা/পপ একটাই উইন্ডো জোরালো করে,
-            // তাই গেট পার হয় না — সরাসরি "কোনো ভয়েস পাওয়া যায়নি"।
+            // তাই গেট পার হয় না — সরাসরি "কোনো ভয়েস ইনপুট পাওয়া যায়নি।"।
             if (!pcmHasSpeech(pcm)) {
                 voiceDiag("FILE silence gate: speechRun=${pcmSpeechRun(pcm)} -> NO-INPUT")
                 voiceFileHandler.post {
@@ -7073,10 +6467,6 @@ class NexaKeyboardService : InputMethodService() {
                 return@Thread
             }
             voiceDiag("FILE speech gate: speechRun=${pcmSpeechRun(pcm)} maxRms=${pcmMaxWindowRms(pcm).toInt()} baseline=${pcmBaselineRms(pcm).toInt()} threshold=${pcmSpeechThreshold(pcm).toInt()} -> transcribe")
-            val wavB64 = android.util.Base64.encodeToString(
-                LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
-            )
-            voiceDiag("FILE transcribe: ${pcm.size} bytes PCM -> REST")
             val key = SettingsStore.geminiKey(this)
             if (key.isBlank()) {
                 voiceFileHandler.post {
@@ -7085,29 +6475,162 @@ class NexaKeyboardService : InputMethodService() {
                 }
                 return@Thread
             }
-            GeminiClient.transcribeAudioWavDetailed(wavB64, key) { result ->
-                if (commitSessionAtStop != voiceCommitSession) return@transcribeAudioWavDetailed
-                when (result) {
-                    is GeminiClient.GeminiResult.Ok -> {
-                        voiceDiag("FILE transcribe ok words=${countWords(result.text)}")
-                        onFileFinalTranscript(result.text)
+            // v2.8.9 (6c) — বলার সময় চাঙ্কে ট্রান্সক্রাইব হয়ে
+            // থাকলে থামার পর শুধু শেষটুকু ট্রান্সক্রাইব হয়;
+            // চাঙ্ক ফেল করলে বা চাঙ্ক না থাকলে পুরো ফাইল।
+            val chunkHead = waitForVoiceChunks()
+            if (chunkHead != null) {
+                val from = voiceChunkSentBytes.toInt().coerceAtMost(pcm.size)
+                val tail = pcm.copyOfRange(from, pcm.size)
+                if (tail.size >= 16000 && pcmHasSpeech(tail)) {
+                    val tailB64 = android.util.Base64.encodeToString(
+                        LiveWav.pcmToWav(tail), android.util.Base64.NO_WRAP
+                    )
+                    voiceDiag("FILE tail transcribe: ${tail.size} bytes PCM -> REST")
+                    GeminiClient.transcribeAudioWavDetailed(tailB64, key) { result ->
+                        if (commitSessionAtStop != voiceCommitSession) return@transcribeAudioWavDetailed
+                        when (result) {
+                            is GeminiClient.GeminiResult.Ok -> {
+                                voiceDiag("FILE tail transcribe ok words=${countWords(result.text)}")
+                                val combined = listOf(chunkHead, result.text.trim())
+                                    .filter { it.isNotBlank() }.joinToString(" ")
+                                onFileFinalTranscript(combined)
+                            }
+                            is GeminiClient.GeminiResult.Fail -> {
+                                voiceDiag("FILE tail transcribe FAIL (${result.reason}) -> full-file fallback")
+                                transcribeWholeVoiceFile(pcm, key, commitSessionAtStop)
+                            }
+                        }
                     }
-                    is GeminiClient.GeminiResult.Fail -> {
-                        voiceDiag("FILE transcribe FAIL (${result.reason})")
-                        stopFileWithError("Voice typing failed — try again")
+                } else {
+                    voiceFileHandler.post {
+                        if (commitSessionAtStop != voiceCommitSession) return@post
+                        onFileFinalTranscript(chunkHead)
                     }
                 }
+                return@Thread
             }
+            transcribeWholeVoiceFile(pcm, key, commitSessionAtStop)
         }.start()
+    }
+
+    /** v2.8.9 (6c) — পুরো ফাইল একবারে ট্রান্সক্রাইব (আগের পথ +
+     *  চাঙ্ক-ফলব্যাক): উত্তর এলে onFileFinalTranscript, ফেল
+     *  করলে stopFileWithError। */
+    private fun transcribeWholeVoiceFile(pcm: ByteArray, key: String, commitSessionAtStop: Int) {
+        val wavB64 = android.util.Base64.encodeToString(
+            LiveWav.pcmToWav(pcm), android.util.Base64.NO_WRAP
+        )
+        voiceDiag("FILE transcribe: ${pcm.size} bytes PCM -> REST")
+        GeminiClient.transcribeAudioWavDetailed(wavB64, key) { result ->
+            if (commitSessionAtStop != voiceCommitSession) return@transcribeAudioWavDetailed
+            when (result) {
+                is GeminiClient.GeminiResult.Ok -> {
+                    voiceDiag("FILE transcribe ok words=${countWords(result.text)}")
+                    onFileFinalTranscript(result.text)
+                }
+                is GeminiClient.GeminiResult.Fail -> {
+                    voiceDiag("FILE transcribe FAIL (${result.reason})")
+                    stopFileWithError("Voice typing failed — try again")
+                }
+            }
+        }
+    }
+
+    /** v2.8.9 (6c) — থামার সময় চাঙ্কগুলোর উত্তর আসার অপেক্ষা:
+     *  সব চাঙ্কের লেখা এলে জোড়া লেখা ফেরত দাও; কোনো চাঙ্ক
+     *  ফেল করলে বা ২০ সেকেন্ডে উত্তর না এলে null (থামার সময়
+     *  পুরো ফাইল দিয়ে ট্রান্সক্রাইব হবে — কোনো শব্দ হারাবে না)। */
+    private fun waitForVoiceChunks(): String? {
+        if (voiceChunkFailed || voiceChunkTexts.isEmpty()) return null
+        var waitedMs = 0
+        while (waitedMs < 20000) {
+            val ready = synchronized(voiceChunkTexts) { voiceChunkTexts.all { it != null } }
+            if (ready) return synchronized(voiceChunkTexts) { voiceChunkTexts.filterNotNull().joinToString(" ") }
+            if (voiceChunkFailed) return null
+            try { Thread.sleep(200) } catch (e: InterruptedException) { return null }
+            waitedMs += 200
+        }
+        return null
+    }
+
+    /** v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল: ৫ সেকেন্ড
+     *  পরপর ফাইলে নতুন অডিও দেখো; জমলে চাঙ্ক পাঠাও। */
+    private fun pollVoiceChunk() {
+        if (!isVoiceListening || voiceStopping || voiceFileProcessing) return
+        tryDispatchVoiceChunk()
+        voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
+    }
+
+    /** v2.8.9 (6c) — একটা চাঙ্ক পাঠানোর চেষ্টা: নতুন অডিও
+     *  ~১০ সেকেন্ড হলে শেষ বিরতিতে কেটে Gemini-তে পাঠাও।
+     *  বিরতি না মিললে অপেক্ষা করো; বিরতি ছাড়া টানা ২০
+     *  সেকেন্ড কথা চললে চাঙ্ক পাঠিয়ো না — ফলব্যাক-চিহ্ন
+     *  দাও (থামার সময় পুরো ফাইল দিয়ে ট্রান্সক্রাইব হবে,
+     *  সীমানায় শব্দ কাটা পড়বে না)। */
+    private fun tryDispatchVoiceChunk() {
+        val recorder = voiceFileRecorder ?: return
+        val key = SettingsStore.geminiKey(this)
+        if (key.isBlank()) return
+        val file = recorder.audioFile
+        val len = try { file.length() } catch (e: Exception) { return }
+        // শেষ ৩২০০ বাইট (একটা ক্যাপচার-রাইট) এখনো লেখা হতে
+        // পারে — সেটা ছুঁয়ো না, যাতে আধা-লেখা বাইট না যায়।
+        val safeLen = (len - VoiceFileRecorder.CHUNK_BYTES).coerceAtLeast(0)
+        val available = safeLen - voiceChunkSentBytes
+        if (available < 160_000) return // এখনো ১০ সেকেন্ড হয়নি
+        val pcm = try {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                raf.seek(voiceChunkSentBytes)
+                val n = (safeLen - voiceChunkSentBytes).toInt()
+                ByteArray(n).also { raf.readFully(it) }
+            }
+        } catch (e: Exception) { return }
+        val evenLen = pcm.size and 1.inv()
+        val pcmEven = if (evenLen == pcm.size) pcm else pcm.copyOf(evenLen)
+        val cut = pcmLastPauseEnd(pcmEven)
+        if (cut < 160_000) {
+            val continuous = available - maxOf(cut, 0)
+            if (continuous >= 320_000) {
+                voiceChunkFailed = true
+                voiceDiag("FILE chunk: 20s continuous speech, no pause -> full-file fallback at stop")
+            }
+            return
+        }
+        val chunkPcm = pcmEven.copyOf(cut)
+        voiceChunkSentBytes += cut
+        val slot = voiceChunkTexts.size
+        voiceChunkTexts.add(null)
+        val wavB64 = android.util.Base64.encodeToString(
+            LiveWav.pcmToWav(chunkPcm), android.util.Base64.NO_WRAP
+        )
+        voiceDiag("FILE chunk $slot: ${chunkPcm.size} bytes -> REST")
+        val sessionAtDispatch = voiceCommitSession
+        GeminiClient.transcribeAudioWavDetailed(wavB64, key) { result ->
+            if (sessionAtDispatch != voiceCommitSession) return@transcribeAudioWavDetailed
+            when (result) {
+                is GeminiClient.GeminiResult.Ok -> {
+                    synchronized(voiceChunkTexts) { voiceChunkTexts[slot] = result.text.trim() }
+                    voiceDiag("FILE chunk $slot ok words=${countWords(result.text)}")
+                }
+                is GeminiClient.GeminiResult.Fail -> {
+                    voiceChunkFailed = true
+                    voiceDiag("FILE chunk $slot FAIL (${result.reason}) -> full-file fallback at stop")
+                }
+            }
+        }
     }
 
     /** v2.7.58 — ফাইলের ট্রান্সক্রিপশন এলো (খালি হলেও):
      *  আগের মতোই commitVoiceBuffer-এ মোডের প্রম্পটে
-     *  refine হয়ে বসবে; খালি হলে "কোনো ভয়েস পাওয়া
-     *  যায়নি" দেখাবে। */
+     *  refine হয়ে বসবে; খালি হলে "কোনো ভয়েস ইনপুট
+     *  পাওয়া যায়নি।" দেখাবে। */
     private fun onFileFinalTranscript(raw: String) {
         voiceStopping = false
         voiceFileProcessing = false
+        // v2.8.9 (6e) — ট্রান্সক্রিপশন এলো: রিফাইনের সময়
+        // ধাপের লেখা আর নয় — "লেখা হচ্ছে" (আগের মতোই)।
+        voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -7125,6 +6648,7 @@ class NexaKeyboardService : InputMethodService() {
     private fun stopFileWithError(reason: String) {
         voiceStopping = false
         voiceFileProcessing = false
+        voicePhaseText = null
         isVoiceListening = false
         setVoiceBeepsMuted(false)
         updateMicIcon()
@@ -7207,6 +6731,22 @@ class NexaKeyboardService : InputMethodService() {
             updateSuggestions()
             return
         }
+        // v2.8.9 (6b) — Original মোডে রিফাইন বাদ: ট্রান্সক্রিপশনের
+        // কাঁচা লেখাই সরাসরি বসে — দ্বিতীয় Gemini কল নয়।
+        // Refine/Professional আগের মতোই refine-এ যাবে। শোনা
+        // এখনো Gemini-ই করে (SpeechRecognizer নয় — তাতে শব্দ
+        // হারানোর পুরনো সমস্যা ফিরত)।
+        if (SettingsStore.tone(this) == "Original") {
+            if (commitSessionAtEntry != voiceCommitSession) {
+                stopMicAnimation()
+                return
+            }
+            pushUndoSnapshot()
+            ic.commitText("${segments.joinToString(" ").trim()} ", 1)
+            stopMicAnimation()
+            updateSuggestions()
+            return
+        }
         // v2.7.3 — Gemini কাজ করছে — মাইক বাটন "লিখছে"
         // অ্যানিমেশনে যায়, যাতে বোঝা যায় আটকে যায়নি।
         startMicAnimationWriting()
@@ -7224,52 +6764,56 @@ class NexaKeyboardService : InputMethodService() {
             refineAndCommitVoice(chunks.first(), key, isBanglaSpoken(chunks.first().joinToString(" ")))
             return
         }
-        val refinedParts = mutableListOf<String>()
+        // v2.8.9 (6d) — লম্বা লেখার রিফাইন সমান্তরাল: ভাগগুলো
+        // একসাথে পাঠানো হয়, ক্রম ঠিক রেখে জোড়া লাগে (আগে
+        // একের পর এক সিরিয়াল হতো)।
+        val refinedParts = MutableList<String?>(chunks.size) { null }
         var anyRefineFailed = false
-        fun refineNext(index: Int) {
-            if (index >= chunks.size) {
-                // সব ভাগ শেষ — জোড়া দিয়ে একবারে বসাও।
-                // v2.7.20 (1) — session guard on the final commit
-                // too (it had none — only the chunk callbacks
-                // were guarded).
-                if (commitSession != voiceCommitSession) return
-                if (!isVoiceListening) stopMicAnimation()
-                val target = currentInputConnection ?: return
-                pushUndoSnapshot()
-                target.commitText("${refinedParts.joinToString(" ")} ", 1)
-                if (anyRefineFailed) {
-                    toast("Part of AI refine failed — the original text was kept for that part")
-                }
-                updateSuggestions()
-                return
+        var refineCompleted = 0
+        fun finishRefineIfDone() {
+            if (refineCompleted < chunks.size) return
+            // সব ভাগ শেষ — জোড়া দিয়ে একবারে বসাও।
+            // v2.7.20 (1) — session guard on the final commit
+            // too (it had none — only the chunk callbacks
+            // were guarded).
+            if (commitSession != voiceCommitSession) return
+            if (!isVoiceListening) stopMicAnimation()
+            val target = currentInputConnection ?: return
+            pushUndoSnapshot()
+            target.commitText("${refinedParts.filterNotNull().joinToString(" ")} ", 1)
+            if (anyRefineFailed) {
+                toast("Part of AI refine failed — the original text was kept for that part")
             }
-            refineVoiceChunk(chunks[index].joinToString(" ").trim(), key) { result ->
+            updateSuggestions()
+        }
+        for (index in chunks.indices) {
+            val rawChunkText = chunks[index].joinToString(" ").trim()
+            refineVoiceChunk(rawChunkText, key) { result ->
                 if (commitSession != voiceCommitSession) return@refineVoiceChunk
                 when (result) {
                     is GeminiClient.GeminiResult.Ok -> {
                         // v2.7.54 (P4-11) — শব্দ-গণনা গার্ড (ভাগেও):
                         // refined-এ ১৫%-এর বেশি শব্দ কমলে এই
                         // ভাগের কাঁচা লেখাই বসবে।
-                        val rawChunkText = chunks[index].joinToString(" ").trim()
                         if (voiceRefinedTooShort(rawChunkText, result.text)) {
                             voiceDiag("GUARD chunk $index raw=${countWords(rawChunkText)} refined=${countWords(result.text)} — using raw")
                             anyRefineFailed = true
-                            refinedParts.add(punctuateVoiceBuffer(chunks[index], isBanglaSpoken(chunks[index].joinToString(" "))))
+                            refinedParts[index] = punctuateVoiceBuffer(chunks[index], isBanglaSpoken(chunks[index].joinToString(" ")))
                         } else {
                             voiceDiag("GEMINI chunk $index in=${countWords(rawChunkText)} out=${countWords(result.text)}")
-                            refinedParts.add(result.text)
+                            refinedParts[index] = result.text
                         }
                     }
                     is GeminiClient.GeminiResult.Fail -> {
                         voiceDiag("GEMINI chunk $index FAIL (${result.reason})")
                         anyRefineFailed = true
-                        refinedParts.add(punctuateVoiceBuffer(chunks[index], isBanglaSpoken(chunks[index].joinToString(" "))))
+                        refinedParts[index] = punctuateVoiceBuffer(chunks[index], isBanglaSpoken(chunks[index].joinToString(" ")))
                     }
                 }
-                refineNext(index + 1)
+                refineCompleted++
+                finishRefineIfDone()
             }
         }
-        refineNext(0)
     }
 
     /** v2.7.4 — ভয়েস রিফাইনের এক জায়গা: Tone = Professional
@@ -7332,7 +6876,7 @@ class NexaKeyboardService : InputMethodService() {
                     // উত্তর দিলে কাঁচা লেখাটা নীরব অডিওর
                     // হ্যালুসিনেশন হতে পারে ("তুমি কি কিছু বলতে
                     // চাও"-ধরনের মনগড়া লেখা) — তাই কাঁচা লেখা
-                    // না বসিয়ে "কোনো ভয়েস পাওয়া যায়নি" দেখাও।
+                    // না বসিয়ে "কোনো ভয়েস ইনপুট পাওয়া যায়নি।" দেখাও।
                     // নেটওয়ার্ক/কোটা-জাতীয় ব্যর্থতায় আগের মতোই
                     // কাঁচা লেখা বসে (আসল কথা হারানো যাবে না)।
                     if (result.reason.contains("empty reply") ||
@@ -8169,10 +7713,10 @@ class NexaKeyboardService : InputMethodService() {
         // দেখানোর সময়ও স্ট্রিপ VOICE অবস্থায় থাকে (স্ট্যাটাস
         // ভিউটা দেখায়), তারপর মেনু ফিরে আসে।
         if (voiceNoInputActive) return StripState.VOICE
-        // v2.7.48 (2a) — Clipboard/Dictionary মোডে স্ট্রিপে
+        // v2.7.48 (2a) — Clipboard মোডে স্ট্রিপে
         // সবসময় টুলবার (MENUS): টাইপিং/সাজেশন/চিপ নয় —
         // নইলে পুরনো সাজেশন বা কপি-চিপ টুল লুকিয়ে ফেলত।
-        if (mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY) return StripState.MENUS
+        if (mode == Mode.CLIPBOARD) return StripState.MENUS
         // v2.7.25 (F4) — শব্দ খালি + ফিল্ড অপঠনযোগ্য হলে
         // stale ভিউ-টেক্সট দেখে SUGGESTIONS-এ যেও না —
         // সরাসরি MENUS (voice-চেকগুলো আগেই হয়ে গেছে)।
@@ -8237,7 +7781,10 @@ class NexaKeyboardService : InputMethodService() {
         // নিজে বসায় (updateStripState-এর পরে), তাই এখানে
         // সেটা ছোঁয়া হয় না।
         if (state == StripState.VOICE && !voiceNoInputActive) {
-            voiceStatusTextView?.text = if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            // v2.8.9 (6e) — প্রসেসিংয়ের ধাপ: আপলোড/
+            // ট্রান্সক্রাইবের সময় "পাঠানো হচ্ছে…", রিফাইনের
+            // সময় "লেখা হচ্ছে" (আগের মতোই)।
+            voiceStatusTextView?.text = voicePhaseText ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
         }
     }
 
@@ -8252,9 +7799,9 @@ class NexaKeyboardService : InputMethodService() {
         button.setImageResource(
             when {
                 isVoiceListening || micAnimState != 0 || voiceFileProcessing -> R.drawable.ic_close
-                // v2.7.49 (1) — Clipboard/Dictionary মোডেও ✕
+                // v2.7.49 (1) — Clipboard মোডেও ✕
                 // (একটাই ✕, বামে — মেনু বাটন)।
-                toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD || mode == Mode.DICTIONARY -> R.drawable.ic_close
+                toolbarPanelOpen || modePanelOpen || mode == Mode.CLIPBOARD -> R.drawable.ic_close
                 else -> R.drawable.ic_menu_hamburger
             }
         )
@@ -8288,16 +7835,16 @@ class NexaKeyboardService : InputMethodService() {
         voiceNoInputAllowed = false
         // v2.7.35 (7) — লেখাটা এখন center-এর voiceNoInputView-এ
         // (ভয়েস ইউনিটে নয়): এক লাইনে, মাঝখানে; তিন ডট বাদ
-        // গেল ("কোনো ভয়েস পাওয়া যায়নি"), সাইজ 16sp
+        // গেল ("কোনো ভয়েস ইনপুট পাওয়া যায়নি।"), সাইজ 16sp
         // ফিক্সড (v2.7.37 (4)(5)) — "এখনই বলুন"/"লেখা হচ্ছে"-র
         // সমান। ছোট লেখাটা ৩৬০dp ফোনের সেন্টারে (২৪০dp)
         // 16sp-তে ধরে (মাপা: ~১৭৩–১৮৫dp); ৩২০dp ফোনে (২১৩dp)-ও
         // ধরে।
-        showStripVoiceMessage("কোনো ভয়েস পাওয়া যায়নি")
+        showStripVoiceMessage("কোনো ভয়েস ইনপুট পাওয়া যায়নি।")
     }
 
     /** v2.7.38 (4) — স্ট্রিপের সেন্টারে সংক্ষিপ্ত বার্তা
-     *  (২ সেকেন্ড): নো-ইনপুট ("কোনো ভয়েস পাওয়া যায়নি")
+     *  (২ সেকেন্ড): নো-ইনপুট ("কোনো ভয়েস ইনপুট পাওয়া যায়নি।")
      *  আর ক্যানসেল ("বাতিল করা হয়েছে") — দুটোই একই ভিউতে
      *  (voiceNoInputView), ১৬sp নরমাল, সেন্টার, তারপর
      *  মেনুতে ফেরা। উপরের নোটিশ-ব্যানার নয় — মুরাদের

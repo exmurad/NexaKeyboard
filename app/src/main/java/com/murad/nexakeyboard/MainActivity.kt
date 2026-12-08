@@ -383,7 +383,11 @@ class MainActivity : AppCompatActivity() {
     private fun refreshWordBank() {
         val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
         dictContainer.removeAllViews()
+        // v2.8.9 — অক্ষর অনুযায়ী সাজানো (Murad, 8 Dec): আগের
+        // অক্ষর প্রথমে, পরের অক্ষর শেষে (case-insensitive;
+        // সংখ্যা অক্ষরের আগে)। শুধু দেখানো ক্রম — স্টোরেজ বদলায় না।
         val entries = SettingsStore.dictionaryEntries(this)
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.shortcut })
         if (entries.isEmpty()) {
             dictContainer.addView(wordBankEmptyText("No shortcuts yet."))
         } else {
@@ -403,6 +407,7 @@ class MainActivity : AppCompatActivity() {
         val learnedContainer = findViewById<LinearLayout>(R.id.layout_wordbank_learned)
         learnedContainer.removeAllViews()
         val learned = SettingsStore.learnedDictionaryEntries(this)
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
         if (learned.isEmpty()) {
             learnedContainer.addView(wordBankEmptyText(
                 "No learned words yet — long-press a suggestion in the strip to save one."
@@ -497,6 +502,10 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.findViewById<TextView>(R.id.text_wb_dialog_title).text =
             if (existing != null) "Edit shortcut" else "Add word"
+        // v2.8.9 — ডায়ালগের মেসেজ ডায়ালগের ভেতরেই (Murad, 8 Dec):
+        // সিস্টেম Toast কীবোর্ড খোলা থাকলে কীবোর্ডের নিচে চাপা
+        // পড়ে — এই TextView-ই নোটিশের ফিক্সড জায়গা।
+        val dialogMsg = dialog.findViewById<TextView>(R.id.text_wb_dialog_msg)
         val shortcutInput = dialog.findViewById<EditText>(R.id.input_wb_shortcut)
         val wordInput = dialog.findViewById<EditText>(R.id.input_wb_word)
         if (existing != null) {
@@ -507,7 +516,9 @@ class MainActivity : AppCompatActivity() {
             val s = shortcutInput.text.toString().trim()
             val w = wordInput.text.toString().trim()
             if (s.isEmpty() || w.isEmpty()) {
-                Toast.makeText(this, "Enter both a shortcut and a word", Toast.LENGTH_SHORT).show()
+                dialogMsg.text = "Enter both a shortcut and a word"
+                dialogMsg.setTextColor(Color.parseColor("#FF8A80"))
+                dialogMsg.visibility = View.VISIBLE
                 return@setOnClickListener
             }
             val entries = SettingsStore.dictionaryEntries(this)
@@ -516,7 +527,9 @@ class MainActivity : AppCompatActivity() {
                     !(existing != null && it.shortcut == existing.shortcut && it.word == existing.word)
             }
             if (clash) {
-                Toast.makeText(this, "অলরেডি আগে এই কোডে সেভ করা আছে।", Toast.LENGTH_SHORT).show()
+                dialogMsg.text = "অলরেডি আগে এই কোডে সেভ করা আছে।"
+                dialogMsg.setTextColor(Color.parseColor("#FF8A80"))
+                dialogMsg.visibility = View.VISIBLE
                 return@setOnClickListener
             }
             val updated = if (existing != null) {
@@ -527,8 +540,11 @@ class MainActivity : AppCompatActivity() {
             }
             SettingsStore.saveDictionaryEntries(this, updated)
             refreshWordBank()
-            dialog.dismiss()
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+            // v2.8.9 — "Saved"-ও ডায়ালগের ভেতরেই দেখিয়ে তারপর বন্ধ করো।
+            dialogMsg.text = "Saved"
+            dialogMsg.setTextColor(Color.parseColor("#81C784"))
+            dialogMsg.visibility = View.VISIBLE
+            Handler(Looper.getMainLooper()).postDelayed({ if (dialog.isShowing) dialog.dismiss() }, 900)
         }
         dialog.show()
     }
@@ -1033,9 +1049,10 @@ class MainActivity : AppCompatActivity() {
         refreshSettingsRows()
     }
 
-    // refreshDictionaryList — v2.7.10 (২)-এ তোলা: ডিকশনারি এখন
-    // কীবোর্ডের ভেতরের টুলবার প্যানেলে (addDictionaryRows) দেখা/
-    // যোগ/মোছা যায়; SettingsStore.dictionaryEntries ডেটা অক্ষত।
+    // refreshDictionaryList — v2.7.10 (২)-এ তোলা। v2.8.9: কীবোর্ডের
+    // Dictionary প্যানেল বাদ গেছে — ডিকশনারি এখন শুধু অ্যাপের
+    // Dictionary ট্যাবে দেখা/যোগ/মোছা যায়;
+    // SettingsStore.dictionaryEntries ডেটা অক্ষত।
 
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
@@ -1184,23 +1201,39 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(entry?.key ?: "")
         }
+        // v2.8.9 — ডায়ালগের মেসেজ ডায়ালগের ভেতরেই (Murad, 8 Dec):
+        // সিস্টেম Toast কীবোর্ড খোলা থাকলে কীবোর্ডের নিচে চাপা পড়ে।
+        val keyMsgView = TextView(this).apply {
+            visibility = View.GONE
+            setPadding(0, 16, 0, 0)
+            textSize = 14f
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 32, 48, 16)
             addView(nameInput)
             addView(keyInput)
+            addView(keyMsgView)
         }
-        AlertDialog.Builder(this)
+        // v2.8.9 — Positive বাটনের ডিফল্ট dismiss আটকানো: খালি
+        // কী-তে ডায়ালগ খোলা থাকবে, মেসেজ ভেতরেই দেখাবে।
+        val keyDialog = AlertDialog.Builder(this)
             .setTitle(if (entry == null) "Add new key" else "Edit key")
             .setView(layout)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        keyDialog.show()
+        keyDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val name = nameInput.text.toString().trim().ifBlank {
                     "API Key ${keys.size + 1}"
                 }
                 val key = keyInput.text.toString().trim()
                 if (key.isEmpty()) {
-                    Toast.makeText(this, "API key is empty — enter a key first", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+                    keyMsgView.text = "API key is empty — enter a key first"
+                    keyMsgView.setTextColor(Color.parseColor("#FF8A80"))
+                    keyMsgView.visibility = View.VISIBLE
+                    return@setOnClickListener
                 }
                 val updated = keys.toMutableList()
                 if (entry == null) {
@@ -1212,21 +1245,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 SettingsStore.saveApiKeys(this, updated)
                 refreshApiKeyList()
-                // v2.5.14 — feedback is Toast-only, no persistent
-                // status line.
-                Toast.makeText(
-                    this, "Saved",
-                    Toast.LENGTH_SHORT
-                ).show()
+                // v2.8.9 — "Saved"/সতর্কতা ডায়ালগের ভেতরেই দেখিয়ে
+                // তারপর বন্ধ করো (v2.5.14-এর Toast-only ফিডব্যাক তোলা)।
                 if (!SettingsStore.isGeminiKeyFormat(key)) {
-                    Toast.makeText(
-                        this,
-                        "Warning: this doesn't look like a Gemini API key — it must start with 'AIza' or 'AQ.'",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    keyMsgView.text = "Warning: this doesn't look like a Gemini API key — it must start with 'AIza' or 'AQ.'"
+                    keyMsgView.setTextColor(Color.parseColor("#FFB74D"))
+                    keyMsgView.visibility = View.VISIBLE
+                    Handler(Looper.getMainLooper()).postDelayed({ if (keyDialog.isShowing) keyDialog.dismiss() }, 1800)
+                } else {
+                    keyMsgView.text = "Saved"
+                    keyMsgView.setTextColor(Color.parseColor("#81C784"))
+                    keyMsgView.visibility = View.VISIBLE
+                    Handler(Looper.getMainLooper()).postDelayed({ if (keyDialog.isShowing) keyDialog.dismiss() }, 900)
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 }

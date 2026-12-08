@@ -1092,6 +1092,69 @@ Check your internet connection — voice typing needs it."
                                 android:src="@drawable/ic_chevron_right"
                                 android:tint="#FFFFFF" />
                         </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <!-- v2.8.5 — AI Writing Mode (Murad, 7 Dec):
+                             same choice as the keyboard's Mode panel
+                             (Original / Refine / Professional), in the
+                             AI section of Settings (moved from Keyboard, v2.8.9).
+                             The keyboard itself is untouched. -->
+                        <LinearLayout
+                            android:id="@+id/row_ai_writing_mode"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="AI Writing Mode"
+                                android:src="@drawable/ic_tone"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="AI Writing Mode"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_ai_writing_mode"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Refine"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Keyboard -->
@@ -1451,68 +1514,7 @@ Check your internet connection — voice typing needs it."
                                 android:trackTint="@color/switch_track_tint" />
                         </LinearLayout>
 
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="#253C4A" />
 
-                        <!-- v2.8.5 — AI Writing Mode (Murad, 7 Dec):
-                             same choice as the keyboard's Mode panel
-                             (Original / Refine / Professional), in the
-                             Keyboard section of Settings. The keyboard
-                             itself is untouched. -->
-                        <LinearLayout
-                            android:id="@+id/row_ai_writing_mode"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:background="?attr/selectableItemBackground"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
-                            android:paddingStart="16dp"
-                            android:paddingEnd="16dp">
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="AI Writing Mode"
-                                android:src="@drawable/ic_tone"
-                                android:tint="#FFFFFF" />
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="AI Writing Mode"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="16sp" />
-
-                                <TextView
-                                    android:id="@+id/text_sub_ai_writing_mode"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:text="Refine"
-                                    android:textColor="#97A8B4"
-                                    android:textSize="14sp" />
-                            </LinearLayout>
-
-                            <ImageView
-                                android:layout_width="24dp"
-                                android:layout_height="24dp"
-                                android:contentDescription="Open"
-                                android:src="@drawable/ic_chevron_right"
-                                android:tint="#FFFFFF" />
-                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Theme -->

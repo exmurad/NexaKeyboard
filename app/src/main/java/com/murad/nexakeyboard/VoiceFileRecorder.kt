@@ -145,6 +145,30 @@ fun pcmHasSpeech(pcm: ByteArray): Boolean {
     return pcmSpeechRun(pcm) >= VoiceFileRecorder.SPEECH_MIN_CONSEC_WINDOWS
 }
 
+/** v2.8.9 (6c) — চাঙ্ক-কাটার জন্য শেষ বিরতির শেষ: PCM-এ পরপর
+ *  minQuietWindows (ডিফল্ট ৩ = ৩০০ms) থ্রেশহোল্ডের নিচের
+ *  উইন্ডোর শেষ রান যেখানে শেষ হয়েছে, সেই বাইট অফসেট; এমন
+ *  রান না থাকলে -1। চাঙ্কের সীমানা বিরতিতে পড়লে মাঝ-শব্দে
+ *  কাটা পড়ে না। */
+fun pcmLastPauseEnd(pcm: ByteArray, minQuietWindows: Int = 3): Int {
+    val threshold = pcmSpeechThreshold(pcm)
+    var run = 0
+    var lastEnd = -1
+    var w = 0
+    forEachWindowRms(pcm) { rms ->
+        if (rms < threshold) {
+            run++
+            if (run >= minQuietWindows) {
+                lastEnd = minOf((w + 1) * 1600, pcm.size / 2) * 2
+            }
+        } else {
+            run = 0
+        }
+        w++
+    }
+    return lastEnd
+}
+
 // ---------------------------------------------------------------------------
 // FileVoiceToggle — মাইক টগলের অবস্থা (pure, টেস্টযোগ্য)।
 // সার্ভিসের আসল টগল (toggleVoiceTyping + voiceFileProcessing)

@@ -61,7 +61,7 @@ object SettingsStore {
     // বাদ পড়বে। quick_phrases ডেটা অক্ষত (শুধু টুলবার থেকে সরানো)।
     val TOOLBAR_ITEMS = listOf(
         "mode", "grammar", "tone", "askai", "rewrite", "translate", "clipboard",
-        "paste", "copy", "cut", "undo", "redo", "selectall", "dictionary", "settings"
+        "paste", "copy", "cut", "undo", "redo", "selectall", "settings"
     )
     /** v2.7.13 (৬) — টুলবারে সর্বোচ্চ ৫টা টুল (মেনু বাটন ☰ আর
      *  মাইক ফিক্সড — এই গণনায় আসে না, সরানোও যায় না)। ৫টার
@@ -256,7 +256,8 @@ object SettingsStore {
     /** একবারের মাইগ্রেশন (v2.7.11): পুরনো সেভ করা অর্ডারে
      *  নতুন ফিচারগুলো তাদের ডিফল্ট জায়গায় বসাও — v2-এর
      *  paste/undo/redo-শুধু তালিকা, askai/rewrite,
-     *  translate, selectall, dictionary। */
+     *  translate, selectall। v2.8.9 — dictionary তোলা
+     *  (Murad, 8 Dec): কীবোর্ড থেকে Dictionary পুরো বাদ। */
     private fun migrateToolbarOrder(ordered: List<String>): List<String> {
         val oldOnly = ordered.all { it in listOf("paste", "undo", "redo") }
         val withNew = if (oldOnly) {
@@ -283,11 +284,6 @@ object SettingsStore {
             val afterRewrite = result.indexOf("rewrite")
             if (afterRewrite >= 0) result.add(afterRewrite + 1, "selectall")
             else result.add("selectall")
-        }
-        if ("dictionary" !in result) {
-            val afterClipboard = result.indexOf("clipboard")
-            if (afterClipboard >= 0) result.add(afterClipboard + 1, "dictionary")
-            else result.add("dictionary")
         }
         return result
     }

@@ -44,6 +44,17 @@
         android:textColorHint="#A3B4C2"
         android:textSize="15sp" />
 
+    <!-- v2.8.9 — ডায়ালগের মেসেজের ফিক্সড জায়গা (Toast নয়) -->
+    <TextView
+        android:id="@+id/text_wb_dialog_msg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text=""
+        android:textColor="#FF8A80"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <Button
         android:id="@+id/btn_wb_add"
         android:layout_width="match_parent"
