@@ -27,18 +27,29 @@ object LiveModelDiscovery {
     private const val KEY_CACHED_AT = "cached_at"
     private const val MAX_MODELS = 2
 
-    fun discover(apiKey: String, context: Context?): List<String> {
+    // v2.9.8-diag — diag দিলে ডিসকভারির উৎস লগে যায়
+    // (ক্যাশ/তাজা/বিল্ট-ইন + কোন key দিয়ে — মাস্ক করা;
+    // key-র মান কখনো লগ হয় না)।
+    fun discover(apiKey: String, context: Context?, diag: ((String) -> Unit)? = null): List<String> {
         if (context != null) {
-            readCache(context)?.let { return it }
+            readCache(context)?.let {
+                diag?.invoke("LIVE discovery cache models=$it key=${SettingsStore.maskApiKey(apiKey)}")
+                return it
+            }
         }
         val found = try {
             fetchModels(apiKey)
         } catch (e: Exception) {
+            diag?.invoke("LIVE discovery fetch fail: ${e.message}")
             emptyList()
         }
         val ranked = filterAndRank(found)
-        if (ranked.isEmpty()) return BUILTIN_MODELS
+        if (ranked.isEmpty()) {
+            diag?.invoke("LIVE discovery builtin models=$BUILTIN_MODELS key=${SettingsStore.maskApiKey(apiKey)}")
+            return BUILTIN_MODELS
+        }
         if (context != null) saveCache(context, ranked)
+        diag?.invoke("LIVE discovery fresh models=$ranked key=${SettingsStore.maskApiKey(apiKey)}")
         return ranked
     }
 

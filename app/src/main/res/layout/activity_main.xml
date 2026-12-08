@@ -1155,6 +1155,65 @@ Check your internet connection — voice typing needs it."
                                 android:src="@drawable/ic_chevron_right"
                                 android:tint="#FFFFFF" />
                         </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <!-- v2.9.8-diag — Voice diagnostics log শেয়ার
+                             (Live তদন্ত): ট্যাপ করলে voice-diag.log
+                             শেয়ার-চুজারে যায়। -->
+                        <LinearLayout
+                            android:id="@+id/row_share_voice_log"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Share voice log"
+                                android:src="@drawable/ic_text_fields"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Share voice log"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Send voice-diag.log for Live diagnostics"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Share"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Keyboard -->

@@ -45,6 +45,19 @@
                 android:resource="@xml/method" />
         </service>
 
+        <!-- v2.9.8-diag — voice-diag.log শেয়ারের জন্য
+             FileProvider (লগ filesDir-এ প্রাইভেট;
+             content:// URI ছাড়া অন্য অ্যাপ পড়তে পারে না)। -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.murad.nexakeyboard.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
     </application>
 
 </manifest>

@@ -37,6 +37,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.widget.NestedScrollView
 
 /**
@@ -727,6 +728,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_ai_writing_mode).setOnClickListener {
             openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
         }
+        // v2.9.8-diag — Voice diagnostics log শেয়ার (Live
+        // তদন্ত): filesDir-এর voice-diag.log FileProvider
+        // দিয়ে শেয়ার-চুজারে যায় (WhatsApp-এ সাকিনকে
+        // পাঠানো যাবে)।
+        findViewById<LinearLayout>(R.id.row_share_voice_log).setOnClickListener {
+            shareVoiceDiagLog()
+        }
         findViewById<LinearLayout>(R.id.btn_settings_back).setOnClickListener {
             closeSettingsSub()
         }
@@ -1182,6 +1190,36 @@ class MainActivity : AppCompatActivity() {
             card.layoutParams = params
         }
         refreshSettingsRows()
+    }
+
+    /**
+     * v2.9.8-diag — voice-diag.log শেয়ার (Live তদন্তের
+     * জন্য): লগ filesDir-এ প্রাইভেট — FileProvider দিয়ে
+     * content:// URI বানিয়ে ACTION_SEND চুজার খোলা হয়।
+     * লগে key-র মান নেই (voiceDiag শুধু ডায়াগ লাইন লেখে,
+     * key শুধু masked/ইনডেক্স হিসেবে আসে) — তবু শেয়ারের
+     * আগে ফাইলটা থাকলেই শেয়ার হয়, না থাকলে ডায়ালগে
+     * জানানো হয়।
+     */
+    private fun shareVoiceDiagLog() {
+        val logFile = java.io.File(filesDir, "voice-diag.log")
+        if (!logFile.exists() || logFile.length() == 0L) {
+            AlertDialog.Builder(this)
+                .setTitle("Voice log")
+                .setMessage("No voice log yet \u2014 use voice typing once, then share the log.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(
+            this, "$packageName.fileprovider", logFile
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Share voice log"))
     }
 
     /**

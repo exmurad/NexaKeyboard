@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.9.8-diag — voice-diag.log শেয়ারের জন্য FileProvider পাথ।
+     files-path path="." পুরো filesDir দেখায়, কিন্তু শেয়ার-ইনটেন্টে
+     শুধু লগ ফাইলের URI-তেই পড়ার অনুমতি দেওয়া হয়। -->
+<paths>
+    <files-path name="voice-log" path="." />
+</paths>

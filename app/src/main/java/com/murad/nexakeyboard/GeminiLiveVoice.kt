@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 
 /**
  * v2.9.0 — Gemini Live লাইভ ট্রান্সক্রিপশন (v2.7.57-এর
@@ -289,6 +290,10 @@ class LiveWebSocket {
     private var ws: WebSocket? = null
     private var client: OkHttpClient? = null
     private val inbound = LinkedBlockingQueue<Any>()
+    // v2.9.8-diag - প্রতিটা ইনবাউন্ড ফ্রেমের লগ (opcode +
+    // বাইট-সংখ্যা + প্রথম ২০০ অক্ষর): GeminiLiveVoice-র
+    // runSession-এ বসানো হয়।
+    var frameDiag: ((binary: Boolean, byteCount: Int, text: String) -> Unit)? = null
     private val openLatch = CountDownLatch(1)
 
     @Volatile private var openResult = 0
@@ -331,6 +336,18 @@ class LiveWebSocket {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                frameDiag?.invoke(false, text.toByteArray(Charsets.UTF_8).size, text)
+                inbound.offer(text)
+            }
+
+            // v2.9.8-diag - বাইনারি ফ্রেমও ধরো (SVW
+            // RealWebSocket.d): সার্ভার setupComplete
+            // বাইনারিতে পাঠালে টেক্সট-ওভাররাইড সেটা
+            // দেখতেই পায় না - নীরবে হারায়। বাইট UTF-8-এ
+            // বদলে একই inbound কিউয়ে দাও।
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                val text = bytes.utf8()
+                frameDiag?.invoke(true, bytes.size, text)
                 inbound.offer(text)
             }
 
@@ -631,6 +648,14 @@ class GeminiLiveVoice(
         failDetail = detail?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
     }
 
+    // v2.9.8-diag — প্রতিটা ইনবাউন্ড ফ্রেম লগে: opcode
+    // (TXT/BIN) + বাইট-সংখ্যা + প্রথম ২০০ অক্ষর (এক লাইনে;
+    // পুরো মেসেজ বা অডিও লগ করা হয় না)।
+    private fun logLiveFrame(binary: Boolean, byteCount: Int, text: String) {
+        val head = text.replace('\n', ' ').replace('\r', ' ').take(200)
+        diag("LIVE frame ${if (binary) "BIN" else "TXT"} bytes=$byteCount head=$head")
+    }
+
     /** v2.9.3 — ট্রান্সপোর্ট ব্যর্থতার কোড: সার্ভার নিজে
      *  close ফ্রেম পাঠালে DROPPED ("সংযোগ ছিন্ন"), না হলে
      *  NETWORK। detail দুই ক্ষেত্রেই রাখা হয়। */
@@ -788,7 +813,7 @@ class GeminiLiveVoice(
         // v2.9.6 — মডেল ডিসকভারি (SVW hd0.java): রানটাইমে
         // সেরা ২টা Live মডেল; ফেল করলে বিল্ট-ইন ক্রম
         // (৩.১ আগে)। হার্ডকোড প্রাইমারি বাদ।
-        val models = LiveModelDiscovery.discover(keys.firstOrNull() ?: "", appContext)
+        val models = LiveModelDiscovery.discover(keys.firstOrNull() ?: "", appContext, diag)
         val planner = LiveSessionPlanner(keys.size, models.size)
         var attempt: LiveAttempt? = planner.first()
         var ready = false
@@ -800,7 +825,9 @@ class GeminiLiveVoice(
             state = LiveState.CONNECTING
             failDetail = null
             val socket = LiveWebSocket()
+            socket.frameDiag = { binary, byteCount, text -> logLiveFrame(binary, byteCount, text) }
             val url = "wss://$HOST$WS_PATH?key=$key"
+            val connectStartMs = System.currentTimeMillis()
             val status = try {
                 socket.connect(url)
             } catch (e: Exception) {
@@ -814,6 +841,12 @@ class GeminiLiveVoice(
                 val setupJson = LiveSetupBuilder.buildSetupJson(model, languageTag, attempt.setupLiveTranscript, attempt.setupLangHint)
                 try {
                     socket.sendText(setupJson)
+                    // v2.9.8-diag — setup পাঠানো: মডেল +
+                    // বাইট-সংখ্যা + কানেক্ট-শুরু থেকে setup
+                    // পর্যন্ত মিলিসেকেন্ড (১০-সেকেন্ড জানালা
+                    // যাচাইয়ের জন্য)।
+                    val setupMs = System.currentTimeMillis() - connectStartMs
+                    diag("LIVE setup sent model=$model bytes=${setupJson.toByteArray(Charsets.UTF_8).size} connectMs=$setupMs")
                 } catch (e: Exception) {
                     diag("LIVE setup send fail: ${e.message}")
                     failCode = transportFail(socket, e.message)
