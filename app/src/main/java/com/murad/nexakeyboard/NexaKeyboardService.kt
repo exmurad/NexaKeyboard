@@ -6462,6 +6462,12 @@ class NexaKeyboardService : InputMethodService() {
         live.start(keys, languageTag, object : GeminiLiveVoice.Listener {
             override fun onReady() {
                 liveReadySeen = true
+                // v2.9.4 — আগের চেষ্টার ফেল-লেখা থাকলে সরাও —
+                // Live এখন চলছে, লাইভ লেখাই দেখাবে।
+                if (liveFailReason != null) {
+                    liveFailReason = null
+                    updateStripState()
+                }
                 voiceDiag("LIVE ready")
             }
             override fun onTranscript(displayText: String) {
@@ -6505,6 +6511,16 @@ class NexaKeyboardService : InputMethodService() {
                 if (isVoiceListening && !voiceStopping && !voiceFileProcessing) {
                     voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
                 }
+            }
+            override fun onFirstFailure(reason: String) {
+                // v2.9.4 — প্রথম ব্যর্থতার কারণ সাথে সাথে
+                // স্ট্রিপে দেখাও (ল্যাডার চলতে থাকে — Live
+                // বন্ধ করো না, liveVoiceFailed বসিও না)।
+                if (liveStopCompleted) return
+                if (liveReadySeen) return
+                liveFailReason = liveFailReasonBn(reason)
+                voiceDiag("LIVE first failure shown ($reason)")
+                updateStripState()
             }
             override fun onKeyWorked(key: String) {
                 GeminiClient.onKeySwitched?.invoke(key)
@@ -8000,6 +8016,10 @@ class NexaKeyboardService : InputMethodService() {
             "AUTH" -> "কী-র সমস্যা"
             "NETWORK" -> "নেট নেই"
             "TIMEOUT" -> "সময় শেষ"
+            // v2.9.4 — টাইমআউট কোথায়: কানেক্ট/হ্যান্ডশেকে
+            // নাকি সেটআপের উত্তরে।
+            "TIMEOUT_CONNECT" -> "কানেক্টে সময় শেষ"
+            "TIMEOUT_SETUP" -> "সেটআপে সময় শেষ"
             "SETUP" -> "সেটআপ ভুল"
             "DROPPED" -> "সংযোগ ছিন্ন"
             "NO_FINAL" -> "লেখা এলো না"

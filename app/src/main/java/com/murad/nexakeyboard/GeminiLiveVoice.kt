@@ -253,6 +253,10 @@ class LiveWebSocket {
     // এক লাইনে পাওয়া যায়, failCode-এর detail হিসেবে।
     @Volatile var closeCode: Int = -1
         private set
+    // v2.9.4 — কানেক্ট ল্যাচ টাইমআউট হয়েছিল কিনা (খোলা
+    // হয়নি, onFailure-ও আসেনি) — TIMEOUT_CONNECT চেনার জন্য।
+    @Volatile var connectTimedOut: Boolean = false
+        private set
     @Volatile var closeReason: String? = null
         private set
     @Volatile var failureClass: String? = null
@@ -265,7 +269,7 @@ class LiveWebSocket {
     /** WebSocket কানেক্ট (OkHttp)। ফেরত: HTTP স্ট্যাটাস —
      *  101 = সফল; 401/403/429 = কী/কোটা; অন্য স্ট্যাটাস বা
      *  0 = ট্রান্সপোর্ট ব্যর্থতা। */
-    fun connect(url: String, connectTimeoutMs: Int = 30000): Int {
+    fun connect(url: String, connectTimeoutMs: Int = 10000): Int {
         val httpClient = OkHttpClient.Builder()
             .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS) // স্ট্রিমিং — রিড টাইমআউট নেই
@@ -312,11 +316,16 @@ class LiveWebSocket {
                 inbound.offer(Eof)
             }
         })
-        val opened = try {
-            openLatch.await(connectTimeoutMs.toLong() + 2000L, TimeUnit.MILLISECONDS)
+        var opened = false
+        var interrupted = false
+        try {
+            opened = openLatch.await(connectTimeoutMs.toLong() + 2000L, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
-            false
+            interrupted = true
         }
+        // v2.9.4 — ল্যাচ টাইমআউট (খোলাও হয়নি, ব্যর্থতাও
+        // আসেনি) — কানেক্ট-ফেজের টাইমআউট।
+        if (!opened && !interrupted) connectTimedOut = true
         return if (opened) openResult else 0
     }
 
@@ -416,6 +425,13 @@ object LiveSetupBuilder {
         return sb.toString()
     }
 
+    /** v2.9.4 — মিনিমাল সেটআপ: শুধু model + generationConfig
+     *  TEXT + খালি inputAudioTranscription। সার্ভার পুরো
+     *  সেটআপ প্রত্যাখ্যান করলে একই মডেলে এটা দিয়ে আবার
+     *  চেষ্টা — ফিল্ডের সন্দেহ একই সেশনে যাচাই হয়। */
+    fun buildMinimalSetupJson(model: String): String =
+        "{\"setup\":{\"model\":\"models/$model\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"]},\"inputAudioTranscription\":{}}}"
+
     // v2.9.1 — থামার সময় audioStreamEnd (Hybrid VAD): সার্ভার
     // একে immediate turn finalization বলে গণ্য করে — ডিফল্ট
     // সাইলেন্স অপেক্ষা বাদ যায়। activityStart/activityEnd আর
@@ -437,7 +453,9 @@ enum class LiveAttemptOutcome { READY, AUTH_ERROR, SETUP_ERROR, MODEL_ERROR, TRA
 data class LiveAttempt(
     val keyIndex: Int,
     val modelIndex: Int,
-    val transportTry: Int
+    val transportTry: Int,
+    // v2.9.4 — মিনিমাল-সেটআপ চেষ্টা কিনা।
+    val setupMinimal: Boolean = false
 )
 
 class LiveSessionPlanner(val keyCount: Int, val modelCount: Int = LiveSetupBuilder.MODELS.size) {
@@ -453,11 +471,16 @@ class LiveSessionPlanner(val keyCount: Int, val modelCount: Int = LiveSetupBuild
                 else null
             }
             LiveAttemptOutcome.MODEL_ERROR, LiveAttemptOutcome.SETUP_ERROR -> {
-                // মডেলের নাম/সেটআপ ভুল — পরের মডেল; মডেল শেষে পরের কী।
-                if (current.modelIndex + 1 < modelCount)
-                    LiveAttempt(current.keyIndex, current.modelIndex + 1, 1)
+                // v2.9.4 — সেটআপ প্রত্যাখ্যান: প্রথমে একই
+                // মডেলে মিনিমাল সেটআপ দিয়ে আবার চেষ্টা;
+                // মিনিমালও ফেল করলে পরের মডেল; মডেল শেষে
+                // পরের কী।
+                if (!current.setupMinimal)
+                    LiveAttempt(current.keyIndex, current.modelIndex, 1, true)
+                else if (current.modelIndex + 1 < modelCount)
+                    LiveAttempt(current.keyIndex, current.modelIndex + 1, 1, false)
                 else if (current.keyIndex + 1 < keyCount)
-                    LiveAttempt(current.keyIndex + 1, 0, 1)
+                    LiveAttempt(current.keyIndex + 1, 0, 1, false)
                 else null
             }
             LiveAttemptOutcome.TIMEOUT, LiveAttemptOutcome.TRANSPORT_ERROR -> {
@@ -502,6 +525,10 @@ class GeminiLiveVoice(
         // TIMEOUT/SETUP/DROPPED/NO_FINAL (service স্ট্রিপে বাংলা
         // কারণ দেখায়)।
         fun onError(reason: String, canFallbackToFile: Boolean)
+        // v2.9.4 — প্রথম ব্যর্থতার কারণ সাথে সাথে (পুরো
+        // ল্যাডার শেষ হওয়ার অপেক্ষা নয়) — service শুধু
+        // স্ট্রিপে দেখায়, ল্যাডার চলতে থাকে।
+        fun onFirstFailure(reason: String)
         fun onKeyWorked(key: String)
     }
 
@@ -529,12 +556,17 @@ class GeminiLiveVoice(
     // exception মেসেজ) — failSession-এ failCode-এর সাথে
     // "CODE|detail" হিসেবে onError-এ যায়।
     @Volatile private var failDetail: String? = null
+    // v2.9.4 — প্রথম ব্যর্থতা স্ট্রিপে দেখানো হয়েছে কিনা
+    // (এক সেশনে একবারই)।
+    @Volatile private var firstFailureShown = false
 
     private fun outcomeToFailCode(outcome: LiveAttemptOutcome): String = when (outcome) {
         LiveAttemptOutcome.MODEL_ERROR -> "MODEL"
         LiveAttemptOutcome.AUTH_ERROR -> "AUTH"
         LiveAttemptOutcome.SETUP_ERROR -> "SETUP"
-        LiveAttemptOutcome.TIMEOUT -> "TIMEOUT"
+        // v2.9.4 — waitForSetup-এর টাইমআউট: সেটআপ পাঠানোর
+        // পর setupComplete-এর উত্তরে আটকেছে।
+        LiveAttemptOutcome.TIMEOUT -> "TIMEOUT_SETUP"
         LiveAttemptOutcome.TRANSPORT_ERROR -> "NETWORK"
         LiveAttemptOutcome.READY -> "FAILED"
     }
@@ -551,6 +583,20 @@ class GeminiLiveVoice(
         val d = socket.closeDetail() ?: fallbackDetail?.trim()?.take(80)
         setFailDetail(d)
         return if (socket.closeCode >= 0) "DROPPED" else "NETWORK"
+    }
+
+    /** v2.9.4 — প্রথম ব্যর্থতার কারণ সাথে সাথে স্ট্রিপে
+     *  পাঠাও (পুরো ল্যাডার শেষ হওয়ার অপেক্ষা নয়)।
+     *  failCode/failDetail ওই চেষ্টারটাই হতে হবে — কলার
+     *  সেট করে তারপর ডাকে। */
+    private fun reportFirstFailure() {
+        if (firstFailureShown) return
+        firstFailureShown = true
+        val code = failCode
+        val detail = failDetail
+        val reason = if (detail != null) "$code|$detail" else code
+        diag("LIVE first failure: $reason")
+        postToMain { listener?.onFirstFailure(reason) }
     }
     @Volatile private var turnCompleteSeen = false
     @Volatile private var goAwaySeen = false
@@ -570,6 +616,7 @@ class GeminiLiveVoice(
         stopping = false
         streamError = null
         failDetail = null
+        firstFailureShown = false
         setupOutcome = null
         turnCompleteSeen = false
         goAwaySeen = false
@@ -687,7 +734,7 @@ class GeminiLiveVoice(
             val key = keys[attempt.keyIndex]
             val model = LiveSetupBuilder.MODELS[attempt.modelIndex]
             currentKey = key
-            diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry}")
+            diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry} minimal=${attempt.setupMinimal}")
             state = LiveState.CONNECTING
             failDetail = null
             val socket = LiveWebSocket()
@@ -700,11 +747,15 @@ class GeminiLiveVoice(
             }
             if (status == 101) {
                 ws = socket
+                // v2.9.4 — মিনিমাল-সেটআপ চেষ্টায় শুধু model +
+                // generationConfig TEXT + খালি inputAudioTranscription।
+                val setupJson = if (attempt.setupMinimal) LiveSetupBuilder.buildMinimalSetupJson(model) else LiveSetupBuilder.buildSetupJson(model, languageTag)
                 try {
-                    socket.sendText(LiveSetupBuilder.buildSetupJson(model, languageTag))
+                    socket.sendText(setupJson)
                 } catch (e: Exception) {
                     diag("LIVE setup send fail: ${e.message}")
                     failCode = transportFail(socket, e.message)
+                    reportFirstFailure()
                     attempt = planner.next(attempt, LiveAttemptOutcome.TRANSPORT_ERROR)
                     closeSocket(socket)
                     continue
@@ -714,18 +765,32 @@ class GeminiLiveVoice(
                     LiveAttemptOutcome.READY -> { ready = true; break }
                     else -> {
                         failCode = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR) transportFail(socket) else outcomeToFailCode(outcome)
-                        attempt = planner.next(attempt, outcome)
+                        reportFirstFailure()
+                        // v2.9.4 — সেটআপ পাঠানোর পর সার্ভার
+                        // কানেকশন বন্ধ করলে (close ফ্রেম) সেটা
+                        // সেটআপ-প্রত্যাখ্যান হিসেবে ধরো — একই
+                        // মডেলে মিনিমাল সেটআপ দিয়ে আবার চেষ্টা
+                        // হবে। নেটওয়ার্কে ছিঁড়লে (close ফ্রেম
+                        // নেই) আগের মতো ট্রান্সপোর্ট রিট্রাই।
+                        val ladderOutcome = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR && socket.closeCode >= 0) LiveAttemptOutcome.SETUP_ERROR else outcome
+                        attempt = planner.next(attempt, ladderOutcome)
                         closeSocket(socket)
                     }
                 }
             } else if (status == 401 || status == 403 || status == 429) {
                 diag("LIVE connect HTTP $status key#${attempt.keyIndex}")
                 failCode = "AUTH"
+                setFailDetail("HTTP $status")
+                reportFirstFailure()
                 attempt = planner.next(attempt, LiveAttemptOutcome.AUTH_ERROR)
                 closeSocket(socket)
             } else {
-                diag("LIVE connect status=$status detail=${socket.closeDetail()}")
-                failCode = transportFail(socket, if (status != 0) "HTTP $status" else "connect timeout")
+                diag("LIVE connect status=$status detail=${socket.closeDetail()} timedOut=${socket.connectTimedOut}")
+                // v2.9.4 — কানেক্ট ল্যাচ টাইমআউট: "কানেক্টে
+                // সময় শেষ" — onFailure/HTTP এরর নয়।
+                failCode = if (status == 0 && socket.connectTimedOut) "TIMEOUT_CONNECT"
+                    else transportFail(socket, if (status != 0) "HTTP $status" else "connect timeout")
+                reportFirstFailure()
                 if (attempt.transportTry < 2) {
                     try { Thread.sleep(500L * attempt.transportTry) } catch (e: InterruptedException) { break }
                     attempt = attempt.copy(transportTry = attempt.transportTry + 1)
@@ -888,6 +953,9 @@ class GeminiLiveVoice(
             val code = (MiniJson.getPath(errObj, "code") as? Double)?.toInt() ?: 0
             val msg = MiniJson.getPath(errObj, "message") as? String ?: ""
             diag("LIVE server error code=$code msg=${msg.take(120)}")
+            // v2.9.4 — সার্ভারের এরর-লেখাটা detail-এ রাখো —
+            // প্রথম ব্যর্থতার স্ট্রিপে আসল কারণ দেখাবে।
+            if (msg.isNotBlank()) setFailDetail(msg)
             val outcome = classifySetupError(code, msg)
             setupOutcome = outcome
             if (state == LiveState.STREAMING) {
