@@ -54,6 +54,16 @@ import okhttp3.WebSocketListener
  * SSLSocket+RFC 6455 কোড কখনো Google-এর আসল সার্ভারের
  * বিরুদ্ধে যাচাই হয়নি — সেটাই Live না-চলার প্রধান
  * সন্দেহ ছিল। JSON হাতে লেখা ছোট পার্সার (MiniJson)।
+ *
+ * v2.9.3 — (ক) সেটআপ ai.google.dev/api/live মিলিয়ে যাচাই:
+ *  languageCodes/customVocabulary/mode VERBATIM/
+ *  responseModalities TEXT/systemInstruction — সব ডক-বৈধ,
+ *  ফিল্ড বদলায়নি; audioStreamEnd ডকমতো boolean true হলো
+ *  (আগে {} ছিল)। (খ) সার্ভারের close কারণ আর দেখা যায়:
+ *  onClosing/onClosed-এর code+reason আর onFailure-এর
+ *  exception ধরে রাখা হয়, failCode-এর সাথে "CODE|detail"
+ *  হিসেবে service-এ যায় — "নেট নেই"-এর আড়ালে আসল কারণ
+ *  আর হারায় না। (গ) কানেক্ট টাইমআউট 10s → 30s।
  */
 
 // ---------------------------------------------------------------------------
@@ -238,13 +248,24 @@ class LiveWebSocket {
         private set
     @Volatile var failureMessage: String? = null
         private set
+    // v2.9.3 — সার্ভারের close কারণ (onClosing/onClosed-এর
+    // code+reason) আর ব্যর্থতার ধরণ — closeDetail() দিয়ে
+    // এক লাইনে পাওয়া যায়, failCode-এর detail হিসেবে।
+    @Volatile var closeCode: Int = -1
+        private set
+    @Volatile var closeReason: String? = null
+        private set
+    @Volatile var failureClass: String? = null
+        private set
+    @Volatile var httpFailureCode: Int = 0
+        private set
 
     private object Eof
 
     /** WebSocket কানেক্ট (OkHttp)। ফেরত: HTTP স্ট্যাটাস —
      *  101 = সফল; 401/403/429 = কী/কোটা; অন্য স্ট্যাটাস বা
      *  0 = ট্রান্সপোর্ট ব্যর্থতা। */
-    fun connect(url: String, connectTimeoutMs: Int = 10000): Int {
+    fun connect(url: String, connectTimeoutMs: Int = 30000): Int {
         val httpClient = OkHttpClient.Builder()
             .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS) // স্ট্রিমিং — রিড টাইমআউট নেই
@@ -262,10 +283,15 @@ class LiveWebSocket {
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // v2.9.3 — সার্ভারের close কারণ ধরে রাখো
+                // (আগে ফেলে দেওয়া হতো — তাই সব ব্যর্থতাই
+                // "নেট নেই" দেখাত)।
+                if (closeCode < 0) { closeCode = code; closeReason = reason }
                 closedByServer = true
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (closeCode < 0) { closeCode = code; closeReason = reason }
                 closedByServer = true
                 inbound.offer(Eof)
             }
@@ -276,6 +302,8 @@ class LiveWebSocket {
                 // হলে শুধু EOF সংকেত — openResult আর ছোঁয়া
                 // হয় না (101-ই থাকে)।
                 failureMessage = t.message
+                failureClass = t.javaClass.simpleName
+                if (response != null) httpFailureCode = response.code
                 if (openLatch.count > 0 && response != null) {
                     openResult = response.code
                 }
@@ -313,6 +341,25 @@ class LiveWebSocket {
         } ?: throw SocketTimeoutException("ws read timeout")
         if (item === Eof) return null
         return item as String
+    }
+
+    /** v2.9.3 — সার্ভার বন্ধ/ব্যর্থতার আসল কারণ, এক লাইনে:
+     *  "1007: API key not valid" / "SSLException: …" /
+     *  "HTTP 400" — স্ট্রিপে দেখানোর মতো। closeCode >= 0
+     *  মানে সার্ভার নিজে close ফ্রেম পাঠিয়েছে; না হলে
+     *  ট্রান্সপোর্ট ব্যর্থতা (exception/HTTP স্ট্যাটাস)। */
+    fun closeDetail(): String? {
+        val cr = closeReason?.trim().orEmpty()
+        if (closeCode >= 0) {
+            return if (cr.isNotEmpty()) "$closeCode: $cr" else "close $closeCode"
+        }
+        val fm = failureMessage?.trim().orEmpty()
+        if (fm.isNotEmpty()) {
+            val cls = failureClass?.takeIf { it.isNotEmpty() }.orEmpty()
+            return if (cls.isNotEmpty()) "$cls: $fm" else fm
+        }
+        if (httpFailureCode != 0) return "HTTP $httpFailureCode"
+        return null
     }
 
     fun close() {
@@ -373,7 +420,7 @@ object LiveSetupBuilder {
     // একে immediate turn finalization বলে গণ্য করে — ডিফল্ট
     // সাইলেন্স অপেক্ষা বাদ যায়। activityStart/activityEnd আর
     // নেই (অটো VAD)।
-    fun buildAudioStreamEndJson(): String = "{\"realtimeInput\":{\"audioStreamEnd\":{}}}" 
+    fun buildAudioStreamEndJson(): String = "{\"realtimeInput\":{\"audioStreamEnd\":true}}" 
 
     fun buildAudioJson(base64Pcm: String): String =
         "{\"realtimeInput\":{\"audio\":{\"data\":\"$base64Pcm\",\"mimeType\":\"audio/pcm;rate=16000\"}}}"
@@ -478,6 +525,10 @@ class GeminiLiveVoice(
     // স্ট্রিপে বাংলা কারণ দেখায়): MODEL/AUTH/NETWORK/TIMEOUT/
     // SETUP/DROPPED/NO_FINAL।
     @Volatile private var failCode: String = "FAILED"
+    // v2.9.3 — শেষ ব্যর্থতার detail (সার্ভারের close কারণ /
+    // exception মেসেজ) — failSession-এ failCode-এর সাথে
+    // "CODE|detail" হিসেবে onError-এ যায়।
+    @Volatile private var failDetail: String? = null
 
     private fun outcomeToFailCode(outcome: LiveAttemptOutcome): String = when (outcome) {
         LiveAttemptOutcome.MODEL_ERROR -> "MODEL"
@@ -486,6 +537,20 @@ class GeminiLiveVoice(
         LiveAttemptOutcome.TIMEOUT -> "TIMEOUT"
         LiveAttemptOutcome.TRANSPORT_ERROR -> "NETWORK"
         LiveAttemptOutcome.READY -> "FAILED"
+    }
+
+    /** v2.9.3 — ব্যর্থতার detail রাখো (৮০ অক্ষরে ছাঁটা)। */
+    private fun setFailDetail(detail: String?) {
+        failDetail = detail?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** v2.9.3 — ট্রান্সপোর্ট ব্যর্থতার কোড: সার্ভার নিজে
+     *  close ফ্রেম পাঠালে DROPPED ("সংযোগ ছিন্ন"), না হলে
+     *  NETWORK। detail দুই ক্ষেত্রেই রাখা হয়। */
+    private fun transportFail(socket: LiveWebSocket, fallbackDetail: String? = null): String {
+        val d = socket.closeDetail() ?: fallbackDetail?.trim()?.take(80)
+        setFailDetail(d)
+        return if (socket.closeCode >= 0) "DROPPED" else "NETWORK"
     }
     @Volatile private var turnCompleteSeen = false
     @Volatile private var goAwaySeen = false
@@ -504,6 +569,7 @@ class GeminiLiveVoice(
         running = true
         stopping = false
         streamError = null
+        failDetail = null
         setupOutcome = null
         turnCompleteSeen = false
         goAwaySeen = false
@@ -623,6 +689,7 @@ class GeminiLiveVoice(
             currentKey = key
             diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry}")
             state = LiveState.CONNECTING
+            failDetail = null
             val socket = LiveWebSocket()
             val url = "wss://$HOST$WS_PATH?key=$key"
             val status = try {
@@ -637,7 +704,7 @@ class GeminiLiveVoice(
                     socket.sendText(LiveSetupBuilder.buildSetupJson(model, languageTag))
                 } catch (e: Exception) {
                     diag("LIVE setup send fail: ${e.message}")
-                    failCode = "NETWORK"
+                    failCode = transportFail(socket, e.message)
                     attempt = planner.next(attempt, LiveAttemptOutcome.TRANSPORT_ERROR)
                     closeSocket(socket)
                     continue
@@ -646,7 +713,7 @@ class GeminiLiveVoice(
                 when (outcome) {
                     LiveAttemptOutcome.READY -> { ready = true; break }
                     else -> {
-                        failCode = outcomeToFailCode(outcome)
+                        failCode = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR) transportFail(socket) else outcomeToFailCode(outcome)
                         attempt = planner.next(attempt, outcome)
                         closeSocket(socket)
                     }
@@ -657,8 +724,8 @@ class GeminiLiveVoice(
                 attempt = planner.next(attempt, LiveAttemptOutcome.AUTH_ERROR)
                 closeSocket(socket)
             } else {
-                diag("LIVE connect status=$status")
-                failCode = "NETWORK" 
+                diag("LIVE connect status=$status detail=${socket.closeDetail()}")
+                failCode = transportFail(socket, if (status != 0) "HTTP $status" else "connect timeout")
                 if (attempt.transportTry < 2) {
                     try { Thread.sleep(500L * attempt.transportTry) } catch (e: InterruptedException) { break }
                     attempt = attempt.copy(transportTry = attempt.transportTry + 1)
@@ -687,6 +754,9 @@ class GeminiLiveVoice(
             // v2.9.1 — সার্ভার-এরর এলে handleMessage failCode
             // বসিয়েছে; না বসালে DROPPED (সংযোগ ছিন্ন)।
             if (failCode == "FAILED") failCode = "DROPPED"
+            // v2.9.3 — ছিন্ন সংযোগের আসল কারণ (close ফ্রেম /
+            // exception) থাকলে detail-ও যাবে।
+            ws?.closeDetail()?.let { setFailDetail(it) }
             failSession(canFallback = true)
         }
     }
@@ -791,8 +861,10 @@ class GeminiLiveVoice(
         try { ws?.close() } catch (e: Exception) { }
         ws = null
         val code = failCode
-        diag("LIVE fail: $code fallback=$canFallback")
-        postToMain { listener?.onError(code, canFallback) }
+        val detail = failDetail
+        diag("LIVE fail: $code detail=$detail fallback=$canFallback")
+        val reason = if (detail != null) "$code|$detail" else code
+        postToMain { listener?.onError(reason, canFallback) }
     }
 
     /** সার্ভারের একটা মেসেজ হ্যান্ডল করা (setup / error /

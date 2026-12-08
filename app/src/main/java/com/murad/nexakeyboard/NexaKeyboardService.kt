@@ -498,6 +498,10 @@ class NexaKeyboardService : InputMethodService() {
     private var liveVoice: GeminiLiveVoice? = null
     private var liveVoiceActive = false
     private var liveVoiceFailed = false
+    // v2.9.3 — Live কখনো READY হয়েছে কিনা (onReady এসেছে):
+    // না হলে থামার সময় waitForLiveFinal বাদ — Live কানেক্টে
+    // আটকে থাকলে ৫ সেকেন্ড অপেক্ষা শুধু দেরি বাড়ায়।
+    @Volatile private var liveReadySeen = false
     private var voiceLiveText: String? = null
     // v2.9.1 — Live ফেলের বাংলা কারণ (স্ট্রিপে দেখায়):
     // liveFailReasonBn(code) থেকে আসে; null = ফেল হয়নি।
@@ -6215,6 +6219,7 @@ class NexaKeyboardService : InputMethodService() {
         liveVoice = null
         liveVoiceActive = false
         liveVoiceFailed = false
+        liveReadySeen = false
         voiceLiveText = null
         liveFailReason = null
         liveStopCompleted = true
@@ -6425,10 +6430,12 @@ class NexaKeyboardService : InputMethodService() {
         // v2.9.0 — Live সেশন শুরু (ফাইলের পাশাপাশি): বলার
         // সময়ই লেখা আসবে। Live না উঠলে ফাইল-পথই চলবে।
         startLiveVoice(keys)
-        // v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল শুরু
-        // (Live চললে নয় — Live-ই দ্রুত পথ; Live ফেল করলে
-        // পোল আবার শুরু হবে)।
-        if (!liveVoiceActive) voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
+        // v2.8.9 (6c) — রেকর্ড চলাকালীন চাঙ্ক-পোল শুরু।
+        // v2.9.3 — Live চলাকালীনও চলে (গেট তোলা): Live
+        // ফেল করলে থামার সময় চাঙ্ক তৈরি থাকে, পুরো ফাইল
+        // একবারে পাঠাতে হয় না। চাঙ্ক-পোল স্ট্রিপ/Live
+        // ছোঁয় না — শুধু ফাইলের কাজ এগিয়ে রাখে।
+        voiceFileHandler.postDelayed(voiceChunkPollRunnable, 5000)
     }
 
     /** v2.9.0 — Live সেশন শুরু: রেকর্ডারের প্রতি চাঙ্ক Live-এ
@@ -6437,6 +6444,7 @@ class NexaKeyboardService : InputMethodService() {
      *  ফাইল-পথ ফলব্যাক (চাঙ্ক-পোল আবার শুরু হয়)। */
     private fun startLiveVoice(keys: List<String>) {
         liveVoiceFailed = false
+        liveReadySeen = false
         liveStopCompleted = false
         liveStopLatch = null
         liveStopResult = null
@@ -6453,6 +6461,7 @@ class NexaKeyboardService : InputMethodService() {
         val languageTag = try { SettingsStore.voiceLastLanguage(this) } catch (e: Exception) { "bn-BD" }
         live.start(keys, languageTag, object : GeminiLiveVoice.Listener {
             override fun onReady() {
+                liveReadySeen = true
                 voiceDiag("LIVE ready")
             }
             override fun onTranscript(displayText: String) {
@@ -6620,7 +6629,10 @@ class NexaKeyboardService : InputMethodService() {
             // v2.9.0 — Live চলছে: চূড়ান্ত লেখার জন্য অপেক্ষা
             // (সর্বোচ্চ ৫ সেকেন্ড); Live ফেল করলে বা লেখা না
             // এলে ফাইল-পথ ফলব্যাক — কোনো শব্দ হারাবে না।
-            if (liveVoiceActive && !liveVoiceFailed) {
+            // v2.9.3 — Live কখনো READY না হলে (কানেক্টে আটকে
+            // থাকলে) থামার সময় ৫ সেকেন্ড অপেক্ষা নয় — সরাসরি
+            // ফাইল পথে যাও।
+            if (liveVoiceActive && !liveVoiceFailed && liveReadySeen) {
                 val liveText = waitForLiveFinal()
                 if (commitSessionAtStop != voiceCommitSession) return@Thread
                 if (!liveText.isNullOrBlank()) {
@@ -7972,16 +7984,28 @@ class NexaKeyboardService : InputMethodService() {
         return "Live ফেল: $r — ফাইল পথে চলছে"
     }
 
-    /** v2.9.1 — Live fail কোড → বাংলা ছোট কারণ। */
-    private fun liveFailReasonBn(code: String): String = when (code) {
-        "MODEL" -> "মডেল নেই"
-        "AUTH" -> "কী-র সমস্যা"
-        "NETWORK" -> "নেট নেই"
-        "TIMEOUT" -> "সময় শেষ"
-        "SETUP" -> "সেটআপ ভুল"
-        "DROPPED" -> "সংযোগ ছিন্ন"
-        "NO_FINAL" -> "লেখা এলো না"
-        else -> "চালু হয়নি"
+    /** v2.9.1 — Live fail কোড → বাংলা ছোট কারণ।
+     *  v2.9.3 — reason-এ detail থাকতে পারে ("CODE|detail"):
+     *  সার্ভারের আসল কারণ বন্ধনীতে দেখাও — "নেট নেই
+     *  (1007: API key not valid)"। চাবি/URL কখনো দেখাবে
+     *  না (detail-এ key= থাকলে মুছে ফেলো)। */
+    private fun liveFailReasonBn(reason: String): String {
+        val code = reason.substringBefore("|")
+        val rawDetail = reason.substringAfter("|", "").trim()
+        val detail = rawDetail
+            .replace(Regex("key=[^\\s&]*"), "key=…")
+            .take(48).trim()
+        val base = when (code) {
+            "MODEL" -> "মডেল নেই"
+            "AUTH" -> "কী-র সমস্যা"
+            "NETWORK" -> "নেট নেই"
+            "TIMEOUT" -> "সময় শেষ"
+            "SETUP" -> "সেটআপ ভুল"
+            "DROPPED" -> "সংযোগ ছিন্ন"
+            "NO_FINAL" -> "লেখা এলো না"
+            else -> "চালু হয়নি"
+        }
+        return if (detail.isEmpty()) base else "$base ($detail)"
     }
 
     /** v2.7.35 (6) — মেনু বাটনের আইকন ভয়েস-সচেতন: ভয়েস চালু
