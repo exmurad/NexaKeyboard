@@ -1,5 +1,6 @@
 package com.murad.nexakeyboard
 
+import android.content.Context
 import android.util.Base64
 import java.net.SocketTimeoutException
 import java.util.concurrent.ArrayBlockingQueue
@@ -24,13 +25,15 @@ import okhttp3.WebSocketListener
  *     v1beta) — অডিও base64 PCM চাঙ্ক হিসেবে যায়; সার্ভার
  *     বলার সময়ই আংশিক (interim) লেখা দেয়, থামলে চূড়ান্ত
  *     (final) লেখা দেয়। লাইভ লেখা বলার সময়ই স্ট্রিপে দেখায়।
- *  3. মডেল (v2.9.2 — SVW-র APK ভেঙে যাচাই করা):
- *     প্রাইমারি gemini-3.8-live, ফলব্যাক
- *     gemini-3.1-flash-live-preview — SVW-র dex-এ এই
- *     দুটোই আছে; gemini-3.5-transcribe-live কোথাও নেই।
+ *  3. মডেল (v2.9.6 — SVW-র ডিসকভারি, hd0.java/jh4.java):
+ *     রানটাইমে REST GET /v1beta/models ডেকে
+ *     bidiGenerateContent সমর্থন করে এমন মডেল স্কোর করে
+ *     সেরা ২টা নেওয়া হয় (৬ ঘণ্টা ক্যাশ); ফেল করলে
+ *     বিল্ট-ইন ক্রম gemini-3.1-flash-live-preview →
+ *     gemini-3.8-live (৩.১ আগে)। হার্ডকোড প্রাইমারি নেই।
  *     দুটোতেই responseModalities TEXT + inputAudio-
- *     Transcription (VERBATIM) — মডেল কোনো উত্তর দেয়
- *     না, শুধু ট্রান্সক্রাইব করে।
+ *     Transcription — মডেল কোনো উত্তর দেয় না, শুধু
+ *     ট্রান্সক্রাইব করে।
  *  4. ফাইল ফলব্যাক — Live মাঝপথে ফেল/ডিসকানেক্ট হলে, বা
  *     থামার পর চূড়ান্ত লেখা না এলে, সার্ভিস আগের
  *     ফাইল-ভিত্তিক পুরো ট্রান্সক্রিপশন (v2.8.9 পথ) দিয়ে
@@ -384,59 +387,58 @@ class LiveWebSocket {
 // Live setup মেসেজ বানানো (JSON স্ট্রিং)।
 // ---------------------------------------------------------------------------
 object LiveSetupBuilder {
-    // v2.9.2 — SVW-র dex থেকে নেওয়া: প্রাইমারি
-    // gemini-3.8-live, ফলব্যাক gemini-3.1-flash-live-preview।
-    const val MODEL_PRIMARY = "gemini-3.8-live"
-    const val MODEL_FALLBACK = "gemini-3.1-flash-live-preview"
-    val MODELS = listOf(MODEL_PRIMARY, MODEL_FALLBACK)
+    // v2.9.6 — মডেলের ক্রম আর হার্ডকোড নয়: রানটাইম ডিসকভারি
+    // (LiveModelDiscovery দেখো) সেরা ২টা মডেল দেয়; ফেল করলে
+    // বিল্ট-ইন ক্রম gemini-3.1-flash-live-preview →
+    // gemini-3.8-live (SVW jh4.java — ৩.১ আগে)।
 
-    // ফলব্যাক (কনভারসেশনাল) মডেলের জন্য নির্দেশনা
-    // (প্রাইমারি মডেলে systemInstruction নেই — সেখানে
-    // ভাষার নিয়ম শুধু languageCodes + customVocabulary
-    // দিয়ে)। v2.9.2 — v2.7.57-এর "3.1-flash-live-preview
-    // বন্ধ হয়ে গেছে" ধারণাটা ভুল ছিল: SVW-র APK-তে ওটাই
-    // ফলব্যাক হিসেবে আছে।
+    // সব মডেলের জন্য একই নির্দেশনা (SVW se1.java — প্রাইমারি
+    // সহ সবসময় systemInstruction; temperature 0.3 সবসময়)।
     private const val INSTRUCTION_GENERIC =
         "You are a strict transcription engine. Transcribe the spoken audio exactly, word for word, in the language spoken. Bengali words in Bengali script, English words in English script. Never translate. Output only the transcript, nothing else."
 
-    /** setup JSON — মডেল অনুযায়ী: ট্রান্সক্রিপশন মডেলে
-     *  temperature/systemInstruction নেই; কনভারসেশনাল
-     *  মডেলে দুটোই আছে। ভাষা: শুধু বাংলা+ইংরেজি
-     *  (languageCodes bias — হার্ড ফিল্টার নয়)।
-     *  v2.9.1 — অটো VAD: realtimeInputConfig আর নেই (সার্ভার
-     *  ডিফল্টে নিজে কথা শোনে) — অফিসিয়াল কুইকস্টার্টের মতো। */
-    fun buildSetupJson(model: String, languageTag: String): String {
-        val langs = if (languageTag == "en-US") "\"en-US\",\"bn-BD\"" else "\"bn-BD\",\"en-US\""
+    /** setup JSON — হুবহু SVW-র আকৃতি (se1.java):
+     *  temperature 0.3 সবসময়; systemInstruction সবসময়;
+     *  realtimeInputConfig automaticActivityDetection
+     *  disabled=true (অটো VAD নয় — activityStart/
+     *  activityEnd-এ টার্ন চলে); inputAudioTranscription শুধু
+     *  এক ভাষা (লেআউটের ভাষা) — liveTranscript চাইলে আর
+     *  languageHint থাকলে languageCodes, নইলে খালি {}।
+     *  mode/customVocabulary নেই। */
+    fun buildSetupJson(
+        model: String,
+        languageTag: String,
+        liveTranscript: Boolean = true,
+        languageHint: Boolean = true
+    ): String {
         val sb = StringBuilder()
         sb.append("{\"setup\":{\"model\":\"models/")
         sb.append(model)
-        if (model == MODEL_PRIMARY) {
-            sb.append("\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"]},")
+        sb.append("\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"],\"temperature\":0.3},")
+        sb.append("\"systemInstruction\":{\"parts\":[{\"text\":\"")
+        sb.append(MiniJson.escape(INSTRUCTION_GENERIC))
+        sb.append("\"}]},")
+        sb.append("\"realtimeInputConfig\":{\"automaticActivityDetection\":{\"disabled\":true}},")
+        if (liveTranscript && languageHint) {
+            sb.append("\"inputAudioTranscription\":{\"languageCodes\":[\"")
+            sb.append(languageTag)
+            sb.append("\"]}")
         } else {
-            sb.append("\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"],\"temperature\":0.3},")
-            sb.append("\"systemInstruction\":{\"parts\":[{\"text\":\"")
-            sb.append(MiniJson.escape(INSTRUCTION_GENERIC))
-            sb.append("\"}]},")
+            sb.append("\"inputAudioTranscription\":{}")
         }
-        sb.append("\"inputAudioTranscription\":{\"languageCodes\":[")
-        sb.append(langs)
-        sb.append("],\"mode\":\"VERBATIM\",\"customVocabulary\":[\"NexaKeyboard\",\"Gboard\"]}")
         sb.append("}}")
         return sb.toString()
     }
 
-    /** v2.9.4 — মিনিমাল সেটআপ: শুধু model + generationConfig
-     *  TEXT + খালি inputAudioTranscription। সার্ভার পুরো
-     *  সেটআপ প্রত্যাখ্যান করলে একই মডেলে এটা দিয়ে আবার
-     *  চেষ্টা — ফিল্ডের সন্দেহ একই সেশনে যাচাই হয়। */
-    fun buildMinimalSetupJson(model: String): String =
-        "{\"setup\":{\"model\":\"models/$model\",\"generationConfig\":{\"responseModalities\":[\"TEXT\"]},\"inputAudioTranscription\":{}}}"
-
-    // v2.9.1 — থামার সময় audioStreamEnd (Hybrid VAD): সার্ভার
-    // একে immediate turn finalization বলে গণ্য করে — ডিফল্ট
-    // সাইলেন্স অপেক্ষা বাদ যায়। activityStart/activityEnd আর
-    // নেই (অটো VAD)।
-    fun buildAudioStreamEndJson(): String = "{\"realtimeInput\":{\"audioStreamEnd\":true}}" 
+    // v2.9.6 — টার্নের সীমানা (SVW we1.java): setupComplete-র
+    // পর activityStart, থামার সময় activityEnd (audioStreamEnd
+    // নয় — আগের v2.9.1-এর Hybrid VAD ধারণা ভুল ছিল)।
+    fun buildActivityStartJson(): String = "{\"realtimeInput\":{\"activityStart\":{}}}"
+    fun buildActivityEndJson(): String = "{\"realtimeInput\":{\"activityEnd\":{}}}"
+    // v2.9.6 — নাজ (SVW ye1.a): activityEnd-এর পরেও টার্ন শেষ
+    // না হলে সার্ভারকে এখনই ট্রান্সক্রিপশন দিতে বলা।
+    fun buildNudgeJson(): String =
+        "{\"clientContent\":{\"turns\":[{\"role\":\"user\",\"parts\":[{\"text\":\"The audio has ended. Output the transcription now.\"}]}],\"turnComplete\":true}}"
 
     fun buildAudioJson(base64Pcm: String): String =
         "{\"realtimeInput\":{\"audio\":{\"data\":\"$base64Pcm\",\"mimeType\":\"audio/pcm;rate=16000\"}}}"
@@ -454,11 +456,14 @@ data class LiveAttempt(
     val keyIndex: Int,
     val modelIndex: Int,
     val transportTry: Int,
-    // v2.9.4 — মিনিমাল-সেটআপ চেষ্টা কিনা।
-    val setupMinimal: Boolean = false
+    // v2.9.6 — SVW-র সহজ-সেটআপ ল্যাডার (se1/we1): প্রথমে পুরো
+    // সেটআপ, ফেল করলে language hint বাদ, তারপর live
+    // transcript বাদ, তারপর পরের মডেল।
+    val setupLangHint: Boolean = true,
+    val setupLiveTranscript: Boolean = true
 )
 
-class LiveSessionPlanner(val keyCount: Int, val modelCount: Int = LiveSetupBuilder.MODELS.size) {
+class LiveSessionPlanner(val keyCount: Int, val modelCount: Int) {
     fun first(): LiveAttempt = LiveAttempt(0, 0, 1)
 
     fun next(current: LiveAttempt, outcome: LiveAttemptOutcome): LiveAttempt? {
@@ -470,20 +475,22 @@ class LiveSessionPlanner(val keyCount: Int, val modelCount: Int = LiveSetupBuild
                     LiveAttempt(current.keyIndex + 1, 0, 1)
                 else null
             }
-            LiveAttemptOutcome.MODEL_ERROR, LiveAttemptOutcome.SETUP_ERROR -> {
-                // v2.9.4 — সেটআপ প্রত্যাখ্যান: প্রথমে একই
-                // মডেলে মিনিমাল সেটআপ দিয়ে আবার চেষ্টা;
-                // মিনিমালও ফেল করলে পরের মডেল; মডেল শেষে
-                // পরের কী।
-                if (!current.setupMinimal)
-                    LiveAttempt(current.keyIndex, current.modelIndex, 1, true)
+            LiveAttemptOutcome.MODEL_ERROR, LiveAttemptOutcome.SETUP_ERROR, LiveAttemptOutcome.TIMEOUT -> {
+                // সেটআপ-পর্যায়ের ব্যর্থতা (প্রত্যাখ্যান বা
+                // উত্তর না আসা): একই মডেলে সহজ সেটআপে
+                // আবার — language hint বাদ, তারপর live
+                // transcript বাদ; তারপর পরের মডেল/কী।
+                if (current.setupLangHint)
+                    current.copy(setupLangHint = false)
+                else if (current.setupLiveTranscript)
+                    current.copy(setupLiveTranscript = false)
                 else if (current.modelIndex + 1 < modelCount)
-                    LiveAttempt(current.keyIndex, current.modelIndex + 1, 1, false)
+                    LiveAttempt(current.keyIndex, current.modelIndex + 1, 1, true, true)
                 else if (current.keyIndex + 1 < keyCount)
-                    LiveAttempt(current.keyIndex + 1, 0, 1, false)
+                    LiveAttempt(current.keyIndex + 1, 0, 1, true, true)
                 else null
             }
-            LiveAttemptOutcome.TIMEOUT, LiveAttemptOutcome.TRANSPORT_ERROR -> {
+            LiveAttemptOutcome.TRANSPORT_ERROR -> {
                 // নেটওয়ার্ক/সকেট — একই চেষ্টা আরেকবার (সর্বোচ্চ ২),
                 // তারপর পরের কী।
                 if (current.transportTry < 2) current.copy(transportTry = current.transportTry + 1)
@@ -540,11 +547,12 @@ class GeminiLiveVoice(
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
         const val SETUP_WAIT_MS = 8000L
-        // v2.9.5 - মিনিমাল-সেটআপ চেষ্টায় সেটআপের উত্তরের অপেক্ষা
-        // ২০ সেকেন্ড (সার্ভার ধীর/কোল্ড স্টার্ট হলেও উত্তর আসতে
-        // পারে)। ফুল-সেটআপ চেষ্টায় ৮ সেকেন্ডই থাকবে।
-        const val MINIMAL_SETUP_WAIT_MS = 20000L
-        const val TURN_WAIT_MS = 3000L // audioStreamEnd -> turnComplete/final
+        // v2.9.6 - সহজ-সেটআপ চেষ্টায় (language hint বা live
+        // transcript বাদ) সেটআপের উত্তরের অপেক্ষা ২০ সেকেন্ড
+        // (সার্ভার ধীর/কোল্ড স্টার্ট হলেও উত্তর আসতে পারে)।
+        // পুরো-সেটআপ চেষ্টায় ৮ সেকেন্ডই থাকবে।
+        const val REDUCED_SETUP_WAIT_MS = 20000L
+        const val TURN_WAIT_MS = 3000L // activityEnd -> turnComplete/final
     }
 
     @Volatile private var state = LiveState.IDLE
@@ -606,6 +614,8 @@ class GeminiLiveVoice(
     @Volatile private var goAwaySeen = false
 
     private var listener: Listener? = null
+    // v2.9.6 — মডেল ডিসকভারির ক্যাশের জন্য (SharedPreferences)।
+    private var appContext: Context? = null
     private var workerThread: Thread? = null
     private var senderThread: Thread? = null
     private var ws: LiveWebSocket? = null
@@ -613,9 +623,10 @@ class GeminiLiveVoice(
     private val audioQueue = ArrayBlockingQueue<ByteArray>(100)
     private var currentKey = ""
 
-    fun start(keys: List<String>, languageTag: String, listener: Listener) {
+    fun start(keys: List<String>, languageTag: String, listener: Listener, appContext: Context? = null) {
         if (running) return
         this.listener = listener
+        this.appContext = appContext
         running = true
         stopping = false
         streamError = null
@@ -646,7 +657,7 @@ class GeminiLiveVoice(
     }
 
     /** থামা (graceful): শুধু stopping ফ্ল্যাগ — সেন্ডার কিউ
-     *  খালি করে audioStreamEnd পাঠাবে, ওয়ার্কার ENDING পর্যায়ে
+     *  খালি করে activityEnd পাঠাবে, ওয়ার্কার ENDING পর্যায়ে
      *  চূড়ান্ত লেখা নিয়ে onFinal ডাকবে। */
     fun stop() {
         if (!running) return
@@ -670,11 +681,11 @@ class GeminiLiveVoice(
 
     // ------------------------------------------------------------------
     // সেন্ডার থ্রেড — কিউয়ের অডিও চাঙ্ক Live-এ পাঠানো (STREAMING
-    // হলেই)। থামলে কিউ খালি করে তারপর audioStreamEnd পাঠায় —
+    // হলেই)। থামলে কিউ খালি করে তারপর activityEnd পাঠায় —
     // শেষের শব্দ না পৌঁছে ফাইনাল হওয়ার সুযোগ নেই।
     // ------------------------------------------------------------------
     private fun senderLoop() {
-        var streamEndSent = false
+        var activityEndSent = false
         while (running) {
             val chunk = try {
                 audioQueue.poll(100, TimeUnit.MILLISECONDS)
@@ -685,16 +696,16 @@ class GeminiLiveVoice(
             }
             if (chunk == null) {
                 if (stopping && audioQueue.isEmpty()) {
-                    if (!streamEndSent &&
+                    if (!activityEndSent &&
                         (state == LiveState.STREAMING || state == LiveState.READY)
                     ) {
                         try {
-                            ws?.sendText(LiveSetupBuilder.buildAudioStreamEndJson())
-                            diag("LIVE audioStreamEnd sent after drain")
+                            ws?.sendText(LiveSetupBuilder.buildActivityEndJson())
+                            diag("LIVE activityEnd sent after drain")
                         } catch (e: Exception) {
-                            diag("LIVE audioStreamEnd send fail: ${e.message}")
+                            diag("LIVE activityEnd send fail: ${e.message}")
                         }
-                        streamEndSent = true
+                        activityEndSent = true
                     }
                     break
                 }
@@ -731,14 +742,18 @@ class GeminiLiveVoice(
     // থামলে ENDING (চূড়ান্ত ট্রান্সক্রিপ্ট)।
     // ------------------------------------------------------------------
     private fun runSession(keys: List<String>, languageTag: String) {
-        val planner = LiveSessionPlanner(keys.size)
+        // v2.9.6 — মডেল ডিসকভারি (SVW hd0.java): রানটাইমে
+        // সেরা ২টা Live মডেল; ফেল করলে বিল্ট-ইন ক্রম
+        // (৩.১ আগে)। হার্ডকোড প্রাইমারি বাদ।
+        val models = LiveModelDiscovery.discover(keys.firstOrNull() ?: "", appContext)
+        val planner = LiveSessionPlanner(keys.size, models.size)
         var attempt: LiveAttempt? = planner.first()
         var ready = false
         while (attempt != null && running && !stopping) {
             val key = keys[attempt.keyIndex]
-            val model = LiveSetupBuilder.MODELS[attempt.modelIndex]
+            val model = models[attempt.modelIndex]
             currentKey = key
-            diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry} minimal=${attempt.setupMinimal}")
+            diag("LIVE attempt key#${attempt.keyIndex} model=$model try=${attempt.transportTry} langHint=${attempt.setupLangHint} liveTx=${attempt.setupLiveTranscript}")
             state = LiveState.CONNECTING
             failDetail = null
             val socket = LiveWebSocket()
@@ -751,9 +766,9 @@ class GeminiLiveVoice(
             }
             if (status == 101) {
                 ws = socket
-                // v2.9.4 — মিনিমাল-সেটআপ চেষ্টায় শুধু model +
-                // generationConfig TEXT + খালি inputAudioTranscription।
-                val setupJson = if (attempt.setupMinimal) LiveSetupBuilder.buildMinimalSetupJson(model) else LiveSetupBuilder.buildSetupJson(model, languageTag)
+                // v2.9.6 — হুবহু SVW-র সেটআপ (se1.java): পুরো
+                // সেটআপ, বা ল্যাডার অনুযায়ী সহজ সেটআপ।
+                val setupJson = LiveSetupBuilder.buildSetupJson(model, languageTag, attempt.setupLiveTranscript, attempt.setupLangHint)
                 try {
                     socket.sendText(setupJson)
                 } catch (e: Exception) {
@@ -764,25 +779,21 @@ class GeminiLiveVoice(
                     closeSocket(socket)
                     continue
                 }
-                // v2.9.5 - মিনিমাল চেষ্টায় সেটআপ-অপেক্ষা ২০ সেকেন্ড।
-                val outcome = waitForSetup(socket, if (attempt.setupMinimal) MINIMAL_SETUP_WAIT_MS else SETUP_WAIT_MS)
+                // v2.9.6 - সহজ-সেটআপ চেষ্টায় সেটআপ-অপেক্ষা ২০ সেকেন্ড।
+                val outcome = waitForSetup(socket, if (attempt.setupLangHint && attempt.setupLiveTranscript) SETUP_WAIT_MS else REDUCED_SETUP_WAIT_MS)
                 when (outcome) {
                     LiveAttemptOutcome.READY -> { ready = true; break }
                     else -> {
                         failCode = if (outcome == LiveAttemptOutcome.TRANSPORT_ERROR) transportFail(socket) else outcomeToFailCode(outcome)
                         reportFirstFailure()
-                        // v2.9.4 — সেটআপ পাঠানোর পর সার্ভার
-                        // কানেকশন বন্ধ করলে (close ফ্রেম) সেটা
+                        // v2.9.6 — সেটআপ পাঠানোর পর সার্ভার
+                        // কানেকশন বন্ধ করলে (close ফ্রেম) বা
+                        // সেটআপের উত্তর না আসলে (TIMEOUT) সেটা
                         // সেটআপ-প্রত্যাখ্যান হিসেবে ধরো — একই
-                        // মডেলে মিনিমাল সেটআপ দিয়ে আবার চেষ্টা
-                        // হবে। নেটওয়ার্কে ছিঁড়লে (close ফ্রেম
-                        // নেই) আগের মতো ট্রান্সপোর্ট রিট্রাই।
-                        // v2.9.5 - সেটআপ TIMEOUT-ও সেটআপ-প্রত্যাখ্যান
-                        // হিসেবে ধরো: v2.9.4-এ মিনিমাল রিট্রাই শুধু
-                        // SETUP_ERROR-এ চলত, TIMEOUT-এ চলত না - তাই
-                        // ফোনের টেস্টে মিনিমাল সেটআপ একবারও চেষ্টা
-                        // হয়নি। TIMEOUT হলে একই মডেলে মিনিমাল
-                        // সেটআপ দিয়ে আবার চেষ্টা হবে।
+                        // মডেলে সহজ সেটআপে আবার চেষ্টা হবে
+                        // (SVW-র ল্যাডার)। নেটওয়ার্কে ছিঁড়লে
+                        // (close ফ্রেম নেই) আগের মতো ট্রান্সপোর্ট
+                        // রিট্রাই।
                         val ladderOutcome = when {
                             outcome == LiveAttemptOutcome.TRANSPORT_ERROR && socket.closeCode >= 0 -> LiveAttemptOutcome.SETUP_ERROR
                             outcome == LiveAttemptOutcome.TIMEOUT -> LiveAttemptOutcome.SETUP_ERROR
@@ -819,13 +830,22 @@ class GeminiLiveVoice(
             failSession(canFallback = true)
             return
         }
-        // READY — v2.9.1 অটো VAD: activityStart আর নেই; সার্ভার
-        // নিজে কথা শোনে। সরাসরি STREAMING।
+        // READY — v2.9.6 (SVW we1.java): setupComplete-র পর
+        // activityStart পাঠাও (automaticActivityDetection
+        // disabled — সার্ভার নিজে টার্ন ধরবে না), তারপর
+        // STREAMING — সেন্ডার activityStart-এর পরেই অডিও
+        // পাঠাবে (STREAMING হওয়ার আগে চাঙ্ক আটকে থাকে)।
         state = LiveState.READY
         val workedKey = currentKey
         postToMain { listener?.onReady() }
         postToMain { listener?.onKeyWorked(workedKey) }
         diag("LIVE ready key worked")
+        try {
+            ws?.sendText(LiveSetupBuilder.buildActivityStartJson())
+            diag("LIVE activityStart sent")
+        } catch (e: Exception) {
+            diag("LIVE activityStart send fail: ${e.message}")
+        }
         state = LiveState.STREAMING
         streamLoop()
         if (stopping) {
@@ -887,7 +907,10 @@ class GeminiLiveVoice(
 
     /** থামার পরের ENDING পর্যায়: turnComplete/generationComplete-
      *  এর জন্য অপেক্ষা; চূড়ান্ত লেখা না এলে ফাইল ফলব্যাক
-     *  (interim দিয়ে কমিট নয় — interim অনুমান, চূড়ান্ত নয়)। */
+     *  (interim দিয়ে কমিট নয় — interim অনুমান, চূড়ান্ত নয়)।
+     *  v2.9.6 — activityEnd-এর পরেও টার্ন শেষ না হলে একবার
+     *  নাজ পাঠাও (SVW ye1.a) — সার্ভারকে এখনই ট্রান্সক্রিপশন
+     *  দিতে বলা। */
     private fun endSessionGracefully() {
         state = LiveState.ENDING
         turnCompleteSeen = false
@@ -906,10 +929,32 @@ class GeminiLiveVoice(
                     break
                 }
             }
+            // v2.9.6 — টার্ন শেষ হয়নি, চূড়ান্ত লেখাও নেই:
+            // নাজ পাঠিয়ে আরেকটু অপেক্ষা করো।
+            if (!turnCompleteSeen && transcript.finalText.isBlank()) {
+                try {
+                    socket.sendText(LiveSetupBuilder.buildNudgeJson())
+                    diag("LIVE nudge sent")
+                } catch (e: Exception) {
+                    diag("LIVE nudge send fail: ${e.message}")
+                }
+                val nudgeDeadline = System.currentTimeMillis() + 5000
+                while (running && System.currentTimeMillis() < nudgeDeadline && !turnCompleteSeen) {
+                    try {
+                        val msg = socket.readTextMessage() ?: break
+                        handleMessage(msg)
+                        if (turnCompleteSeen) break
+                    } catch (e: SocketTimeoutException) {
+                        continue
+                    } catch (e: Exception) {
+                        break
+                    }
+                }
+            }
             finalText = transcript.finalText
         }
         if (finalText.isBlank()) {
-            diag("LIVE no final text after audioStreamEnd — file fallback")
+            diag("LIVE no final text after activityEnd — file fallback")
             failCode = "NO_FINAL"
             failSession(canFallback = true)
             return
