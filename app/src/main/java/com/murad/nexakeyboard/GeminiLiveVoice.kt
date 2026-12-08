@@ -41,9 +41,15 @@ import javax.net.ssl.SSLSocketFactory
  *  5. VERBATIM মোড — প্রতিটা final শুধু ওই অংশের লেখা,
  *     append করতে হয় (SMART মোড cumulative হতো — সেটা
  *     নেওয়া হয়নি)। interim শুধু দেখানোর জন্য, কমিট নয়।
- *  6. থামলে সেন্ডার কিউ খালি করে (সব চাঙ্ক পাঠিয়ে) তারপর
- *     activityEnd পাঠায় — শেষের শব্দ Live-এ না পৌঁছে
- *     ফাইনাল হওয়ার সুযোগ নেই।
+ *  6. v2.9.1 — অটো VAD (অফিসিয়াল কুইকস্টার্টের মতো): সেটআপে আর
+ *     realtimeInputConfig নেই — সার্ভার নিজে কথা শোনে; থামলে
+ *     সেন্ডার কিউ খালি করে (সব চাঙ্ক পাঠিয়ে) তারপর
+ *     audioStreamEnd পাঠায় (Hybrid VAD — সার্ভার একে immediate
+ *     turn finalization বলে গণ্য করে)।
+ *  7. v2.9.1 — Live ফেল হলে কারণ কোড হিসেবে যায়: onError(code,
+ *     canFallbackToFile) — code ∈ {MODEL, AUTH, NETWORK,
+ *     TIMEOUT, SETUP, DROPPED, NO_FINAL}। service কোডটাকে
+ *     বাংলায় স্ট্রিপে দেখায় ("Live ফেল — ফাইল পথে চলছে")।
  *
  * কোনো OkHttp নির্ভরতা নেই (প্রজেক্টে OkHttp নেই) — WebSocket
  * RFC 6455 হাতে লেখা (SSLSocket + HTTP upgrade + ফ্রেম
@@ -456,7 +462,9 @@ object LiveSetupBuilder {
     /** setup JSON — মডেল অনুযায়ী: ট্রান্সক্রিপশন মডেলে
      *  temperature/systemInstruction নেই; কনভারসেশনাল
      *  মডেলে দুটোই আছে। ভাষা: শুধু বাংলা+ইংরেজি
-     *  (languageCodes bias — হার্ড ফিল্টার নয়)। */
+     *  (languageCodes bias — হার্ড ফিল্টার নয়)।
+     *  v2.9.1 — অটো VAD: realtimeInputConfig আর নেই (সার্ভার
+     *  ডিফল্টে নিজে কথা শোনে) — অফিসিয়াল কুইকস্টার্টের মতো। */
     fun buildSetupJson(model: String, languageTag: String): String {
         val langs = if (languageTag == "en-US") "\"en-US\",\"bn-BD\"" else "\"bn-BD\",\"en-US\""
         val sb = StringBuilder()
@@ -472,13 +480,16 @@ object LiveSetupBuilder {
         }
         sb.append("\"inputAudioTranscription\":{\"languageCodes\":[")
         sb.append(langs)
-        sb.append("],\"mode\":\"VERBATIM\",\"customVocabulary\":[\"NexaKeyboard\",\"Gboard\"]},")
-        sb.append("\"realtimeInputConfig\":{\"automaticActivityDetection\":{\"disabled\":true}}}}")
+        sb.append("],\"mode\":\"VERBATIM\",\"customVocabulary\":[\"NexaKeyboard\",\"Gboard\"]}")
+        sb.append("}}")
         return sb.toString()
     }
 
-    fun buildActivityStartJson(): String = "{\"realtimeInput\":{\"activityStart\":{}}}"
-    fun buildActivityEndJson(): String = "{\"realtimeInput\":{\"activityEnd\":{}}}"
+    // v2.9.1 — থামার সময় audioStreamEnd (Hybrid VAD): সার্ভার
+    // একে immediate turn finalization বলে গণ্য করে — ডিফল্ট
+    // সাইলেন্স অপেক্ষা বাদ যায়। activityStart/activityEnd আর
+    // নেই (অটো VAD)।
+    fun buildAudioStreamEndJson(): String = "{\"realtimeInput\":{\"audioStreamEnd\":{}}}" 
 
     fun buildAudioJson(base64Pcm: String): String =
         "{\"realtimeInput\":{\"audio\":{\"data\":\"$base64Pcm\",\"mimeType\":\"audio/pcm;rate=16000\"}}}"
@@ -556,6 +567,9 @@ class GeminiLiveVoice(
         fun onReady()
         fun onTranscript(displayText: String)
         fun onFinal(text: String)
+        // v2.9.1 — reason এখন fail কোড: MODEL/AUTH/NETWORK/
+        // TIMEOUT/SETUP/DROPPED/NO_FINAL (service স্ট্রিপে বাংলা
+        // কারণ দেখায়)।
         fun onError(reason: String, canFallbackToFile: Boolean)
         fun onKeyWorked(key: String)
     }
@@ -568,7 +582,7 @@ class GeminiLiveVoice(
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = 3200 // 100ms @ 16kHz 16-bit mono
         const val SETUP_WAIT_MS = 8000L
-        const val TURN_WAIT_MS = 3000L // activityEnd -> turnComplete/final
+        const val TURN_WAIT_MS = 3000L // audioStreamEnd -> turnComplete/final
     }
 
     @Volatile private var state = LiveState.IDLE
@@ -576,6 +590,19 @@ class GeminiLiveVoice(
     @Volatile private var stopping = false
     @Volatile private var streamError: String? = null
     @Volatile private var setupOutcome: LiveAttemptOutcome? = null
+    // v2.9.1 — শেষ Live ব্যর্থতার কোড (onError-এ যায়, service
+    // স্ট্রিপে বাংলা কারণ দেখায়): MODEL/AUTH/NETWORK/TIMEOUT/
+    // SETUP/DROPPED/NO_FINAL।
+    @Volatile private var failCode: String = "FAILED"
+
+    private fun outcomeToFailCode(outcome: LiveAttemptOutcome): String = when (outcome) {
+        LiveAttemptOutcome.MODEL_ERROR -> "MODEL"
+        LiveAttemptOutcome.AUTH_ERROR -> "AUTH"
+        LiveAttemptOutcome.SETUP_ERROR -> "SETUP"
+        LiveAttemptOutcome.TIMEOUT -> "TIMEOUT"
+        LiveAttemptOutcome.TRANSPORT_ERROR -> "NETWORK"
+        LiveAttemptOutcome.READY -> "FAILED"
+    }
     @Volatile private var turnCompleteSeen = false
     @Volatile private var goAwaySeen = false
 
@@ -618,7 +645,7 @@ class GeminiLiveVoice(
     }
 
     /** থামা (graceful): শুধু stopping ফ্ল্যাগ — সেন্ডার কিউ
-     *  খালি করে activityEnd পাঠাবে, ওয়ার্কার ENDING পর্যায়ে
+     *  খালি করে audioStreamEnd পাঠাবে, ওয়ার্কার ENDING পর্যায়ে
      *  চূড়ান্ত লেখা নিয়ে onFinal ডাকবে। */
     fun stop() {
         if (!running) return
@@ -642,11 +669,11 @@ class GeminiLiveVoice(
 
     // ------------------------------------------------------------------
     // সেন্ডার থ্রেড — কিউয়ের অডিও চাঙ্ক Live-এ পাঠানো (STREAMING
-    // হলেই)। থামলে কিউ খালি করে তারপর activityEnd পাঠায় — শেষের
-    // শব্দ না পৌঁছে ফাইনাল হওয়ার সুযোগ নেই।
+    // হলেই)। থামলে কিউ খালি করে তারপর audioStreamEnd পাঠায় —
+    // শেষের শব্দ না পৌঁছে ফাইনাল হওয়ার সুযোগ নেই।
     // ------------------------------------------------------------------
     private fun senderLoop() {
-        var activityEndSent = false
+        var streamEndSent = false
         while (running) {
             val chunk = try {
                 audioQueue.poll(100, TimeUnit.MILLISECONDS)
@@ -657,16 +684,16 @@ class GeminiLiveVoice(
             }
             if (chunk == null) {
                 if (stopping && audioQueue.isEmpty()) {
-                    if (!activityEndSent &&
+                    if (!streamEndSent &&
                         (state == LiveState.STREAMING || state == LiveState.READY)
                     ) {
                         try {
-                            ws?.sendText(LiveSetupBuilder.buildActivityEndJson())
-                            diag("LIVE activityEnd sent after drain")
+                            ws?.sendText(LiveSetupBuilder.buildAudioStreamEndJson())
+                            diag("LIVE audioStreamEnd sent after drain")
                         } catch (e: Exception) {
-                            diag("LIVE activityEnd send fail: ${e.message}")
+                            diag("LIVE audioStreamEnd send fail: ${e.message}")
                         }
-                        activityEndSent = true
+                        streamEndSent = true
                     }
                     break
                 }
@@ -726,6 +753,7 @@ class GeminiLiveVoice(
                     socket.sendText(LiveSetupBuilder.buildSetupJson(model, languageTag))
                 } catch (e: Exception) {
                     diag("LIVE setup send fail: ${e.message}")
+                    failCode = "NETWORK"
                     attempt = planner.next(attempt, LiveAttemptOutcome.TRANSPORT_ERROR)
                     closeSocket(socket)
                     continue
@@ -734,16 +762,19 @@ class GeminiLiveVoice(
                 when (outcome) {
                     LiveAttemptOutcome.READY -> { ready = true; break }
                     else -> {
+                        failCode = outcomeToFailCode(outcome)
                         attempt = planner.next(attempt, outcome)
                         closeSocket(socket)
                     }
                 }
             } else if (status == 401 || status == 403 || status == 429) {
                 diag("LIVE connect HTTP $status key#${attempt.keyIndex}")
+                failCode = "AUTH"
                 attempt = planner.next(attempt, LiveAttemptOutcome.AUTH_ERROR)
                 closeSocket(socket)
             } else {
                 diag("LIVE connect status=$status")
+                failCode = "NETWORK" 
                 if (attempt.transportTry < 2) {
                     try { Thread.sleep(500L * attempt.transportTry) } catch (e: InterruptedException) { break }
                     attempt = attempt.copy(transportTry = attempt.transportTry + 1)
@@ -754,31 +785,25 @@ class GeminiLiveVoice(
             }
         }
         if (!ready) {
-            failSession("Live session failed", canFallback = true)
+            failSession(canFallback = true)
             return
         }
-        // READY — activityStart, তারপর একটানা স্ট্রিম।
+        // READY — v2.9.1 অটো VAD: activityStart আর নেই; সার্ভার
+        // নিজে কথা শোনে। সরাসরি STREAMING।
         state = LiveState.READY
         val workedKey = currentKey
         postToMain { listener?.onReady() }
         postToMain { listener?.onKeyWorked(workedKey) }
         diag("LIVE ready key worked")
-        try {
-            ws?.sendText(LiveSetupBuilder.buildActivityStartJson())
-        } catch (e: Exception) {
-            diag("LIVE activityStart send fail: ${e.message}")
-            failSession("Live session failed", canFallback = true)
-            return
-        }
         state = LiveState.STREAMING
         streamLoop()
         if (stopping) {
             endSessionGracefully()
         } else {
-            failSession(
-                streamError ?: "Live connection lost",
-                canFallback = true
-            )
+            // v2.9.1 — সার্ভার-এরর এলে handleMessage failCode
+            // বসিয়েছে; না বসালে DROPPED (সংযোগ ছিন্ন)।
+            if (failCode == "FAILED") failCode = "DROPPED"
+            failSession(canFallback = true)
         }
     }
 
@@ -826,9 +851,9 @@ class GeminiLiveVoice(
         }
     }
 
-    /** থামার পরের ENDING পর্যায়: turnComplete-এর জন্য অপেক্ষা;
-     *  চূড়ান্ত লেখা না এলে ফাইল ফলব্যাক (interim দিয়ে কমিট নয় —
-     *  interim অনুমান, চূড়ান্ত নয়)। */
+    /** থামার পরের ENDING পর্যায়: turnComplete/generationComplete-
+     *  এর জন্য অপেক্ষা; চূড়ান্ত লেখা না এলে ফাইল ফলব্যাক
+     *  (interim দিয়ে কমিট নয় — interim অনুমান, চূড়ান্ত নয়)। */
     private fun endSessionGracefully() {
         state = LiveState.ENDING
         turnCompleteSeen = false
@@ -850,8 +875,9 @@ class GeminiLiveVoice(
             finalText = transcript.finalText
         }
         if (finalText.isBlank()) {
-            diag("LIVE no final text after activityEnd — file fallback")
-            failSession("Live session failed", canFallback = true)
+            diag("LIVE no final text after audioStreamEnd — file fallback")
+            failCode = "NO_FINAL"
+            failSession(canFallback = true)
             return
         }
         diag("LIVE final words=${countLiveWords(finalText)}")
@@ -870,7 +896,9 @@ class GeminiLiveVoice(
         postToMain { listener?.onFinal(finalText) }
     }
 
-    private fun failSession(reason: String, canFallback: Boolean) {
+    // v2.9.1 — ব্যর্থতার কারণ failCode-ই (onError-এ কোড যায়,
+    // service স্ট্রিপে বাংলা কারণ দেখায়)।
+    private fun failSession(canFallback: Boolean) {
         if (state == LiveState.DONE || state == LiveState.FAILED) return
         state = LiveState.FAILED
         running = false
@@ -878,8 +906,9 @@ class GeminiLiveVoice(
         senderThread = null
         try { ws?.close() } catch (e: Exception) { }
         ws = null
-        diag("LIVE fail: $reason fallback=$canFallback")
-        postToMain { listener?.onError(reason, canFallback) }
+        val code = failCode
+        diag("LIVE fail: $code fallback=$canFallback")
+        postToMain { listener?.onError(code, canFallback) }
     }
 
     /** সার্ভারের একটা মেসেজ হ্যান্ডল করা (setup / error /
@@ -905,7 +934,10 @@ class GeminiLiveVoice(
             diag("LIVE server error code=$code msg=${msg.take(120)}")
             val outcome = classifySetupError(code, msg)
             setupOutcome = outcome
-            if (state == LiveState.STREAMING) streamError = "Live error ($code)"
+            if (state == LiveState.STREAMING) {
+                streamError = "Live error ($code)"
+                failCode = outcomeToFailCode(outcome)
+            }
             return
         }
         val goAway = MiniJson.getPath(root, "goAway")
@@ -932,6 +964,12 @@ class GeminiLiveVoice(
         if (MiniJson.getPath(sc, "turnComplete") == true) {
             turnCompleteSeen = true
             diag("LIVE turnComplete")
+        }
+        // v2.9.1 — অফিসিয়াল উদাহরণে generationComplete-ও
+        // টার্ন শেষের সংকেত (turnComplete-এর পাশাপাশি)।
+        if (MiniJson.getPath(sc, "generationComplete") == true) {
+            turnCompleteSeen = true
+            diag("LIVE generationComplete")
         }
     }
 }

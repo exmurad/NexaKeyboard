@@ -499,6 +499,9 @@ class NexaKeyboardService : InputMethodService() {
     private var liveVoiceActive = false
     private var liveVoiceFailed = false
     private var voiceLiveText: String? = null
+    // v2.9.1 — Live ফেলের বাংলা কারণ (স্ট্রিপে দেখায়):
+    // liveFailReasonBn(code) থেকে আসে; null = ফেল হয়নি।
+    private var liveFailReason: String? = null
     private var liveStopLatch: java.util.concurrent.CountDownLatch? = null
     private var liveStopResult: String? = null
     private var liveStopFailed = false
@@ -6213,6 +6216,7 @@ class NexaKeyboardService : InputMethodService() {
         liveVoiceActive = false
         liveVoiceFailed = false
         voiceLiveText = null
+        liveFailReason = null
         liveStopCompleted = true
         liveStopLatch?.countDown()
         liveStopLatch = null
@@ -6438,6 +6442,7 @@ class NexaKeyboardService : InputMethodService() {
         liveStopResult = null
         liveStopFailed = false
         voiceLiveText = null
+        liveFailReason = null
         val live = GeminiLiveVoice(
             postToMain = { r -> voiceFileHandler.post(r) },
             diag = { msg -> voiceDiag(msg) }
@@ -6477,6 +6482,9 @@ class NexaKeyboardService : InputMethodService() {
                 liveVoice = null
                 voiceFileRecorder?.onChunk = null
                 voiceLiveText = null
+                // v2.9.1 — স্ট্রিপে Live ফেলের কারণ (বাংলা) দেখাও:
+                // "Live ফেল: <কারণ> — ফাইল পথে চলছে"।
+                liveFailReason = liveFailReasonBn(reason)
                 voiceDiag("LIVE failed mid-record ($reason) — file path resumes")
                 updateStripState()
                 if (isVoiceListening && !voiceStopping && !voiceFileProcessing) {
@@ -6490,7 +6498,7 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /** v2.9.0 — থামার সময় Live-এর চূড়ান্ত লেখার অপেক্ষা:
-     *  onFinal/onError এলে ল্যাচ খুলে যায়; ৮ সেকেন্ডে না
+     *  onFinal/onError এলে ল্যাচ খুলে যায়; ৫ সেকেন্ডে না
      *  এলে null (ফাইল ফলব্যাক)। */
     private fun waitForLiveFinal(): String? {
         val latch = java.util.concurrent.CountDownLatch(1)
@@ -6506,7 +6514,7 @@ class NexaKeyboardService : InputMethodService() {
         }
         liveVoice?.stop()
         try {
-            latch.await(8, java.util.concurrent.TimeUnit.SECONDS)
+            latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
         } catch (e: InterruptedException) {
             return null
         } finally {
@@ -6548,6 +6556,7 @@ class NexaKeyboardService : InputMethodService() {
             liveVoice = null
             liveVoiceActive = false
             voiceLiveText = null
+            liveFailReason = null
             voiceStopping = false
             voiceFileProcessing = false
             voicePhaseText = null
@@ -6603,7 +6612,7 @@ class NexaKeyboardService : InputMethodService() {
                 return@Thread
             }
             // v2.9.0 — Live চলছে: চূড়ান্ত লেখার জন্য অপেক্ষা
-            // (সর্বোচ্চ ৮ সেকেন্ড); Live ফেল করলে বা লেখা না
+            // (সর্বোচ্চ ৫ সেকেন্ড); Live ফেল করলে বা লেখা না
             // এলে ফাইল-পথ ফলব্যাক — কোনো শব্দ হারাবে না।
             if (liveVoiceActive && !liveVoiceFailed) {
                 val liveText = waitForLiveFinal()
@@ -7933,7 +7942,7 @@ class NexaKeyboardService : InputMethodService() {
             // সময় "লেখা হচ্ছে" (আগের মতোই)।
             // v2.9.0 — Live চলছে: লাইভ লেখা (শেষের অংশ) দেখাও —
             // বলার সময়ই লেখা ওঠে, এটাই লাইভের প্রমাণ।
-            voiceStatusTextView?.text = voicePhaseText ?: liveDisplayText() ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            voiceStatusTextView?.text = voicePhaseText ?: liveFailText() ?: liveDisplayText() ?: if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
         }
     }
 
@@ -7943,6 +7952,26 @@ class NexaKeyboardService : InputMethodService() {
         val t = voiceLiveText?.trim().orEmpty()
         if (t.isEmpty()) return null
         return if (t.length > 36) "…${t.takeLast(36)}" else t
+    }
+
+    /** v2.9.1 — Live ফেলের কারণ স্ট্রিপে (রেকর্ড চলাকালীন):
+     *  "Live ফেল: <কারণ> — ফাইল পথে চলছে"। নতুন জায়গা নয় —
+     *  ভয়েস স্ট্রিপের একই জায়গা। */
+    private fun liveFailText(): String? {
+        val r = liveFailReason ?: return null
+        return "Live ফেল: $r — ফাইল পথে চলছে"
+    }
+
+    /** v2.9.1 — Live fail কোড → বাংলা ছোট কারণ। */
+    private fun liveFailReasonBn(code: String): String = when (code) {
+        "MODEL" -> "মডেল নেই"
+        "AUTH" -> "কী-র সমস্যা"
+        "NETWORK" -> "নেট নেই"
+        "TIMEOUT" -> "সময় শেষ"
+        "SETUP" -> "সেটআপ ভুল"
+        "DROPPED" -> "সংযোগ ছিন্ন"
+        "NO_FINAL" -> "লেখা এলো না"
+        else -> "চালু হয়নি"
     }
 
     /** v2.7.35 (6) — মেনু বাটনের আইকন ভয়েস-সচেতন: ভয়েস চালু
