@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.5.13 — API কী কার্ড (মুরাদের ডিজাইন): প্রথম সারিতে চাবির
-     আইকন + নাম + ACTIVE ব্যাজ + এডিট/ডিলিট; দ্বিতীয় সারিতে
-     নম্বর + মাস্ক করা কী (প্রথম ৬ + শেষ ৪ অক্ষর)। -->
+     আইকন + নাম + নম্বর + ACTIVE ব্যাজ + এডিট/ডিলিট; দ্বিতীয় সারিতে
+     মাস্ক করা কী (প্রথম ৬ + শেষ ৪ অক্ষর), নামের নিচে সাজানো।
+     v2.10.6 — কম্প্যাক্ট: প্যাডিং ১২dp, আইকন ২০dp মিউটেড,
+     এডিট/ডিলিট ২৮dp, নম্বর নামের পাশে ছোট করে। -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_api_key_card"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -16,10 +18,11 @@
         android:orientation="horizontal">
 
         <ImageView
-            android:layout_width="24dp"
-            android:layout_height="24dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
             android:contentDescription="API key"
-            android:src="@drawable/ic_key" />
+            android:src="@drawable/ic_key"
+            android:tint="#A3B4C2" />
 
         <TextView
             android:id="@+id/text_key_name"
@@ -30,6 +33,16 @@
             android:text="Primary API Key"
             android:textColor="#FFFFFF"
             android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_key_number"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="#1"
+            android:textColor="#A3B4C2"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
@@ -49,8 +62,8 @@
 
         <ImageButton
             android:id="@+id/btn_edit_key"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:layout_marginStart="8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Edit"
@@ -58,8 +71,9 @@
 
         <ImageButton
             android:id="@+id/btn_delete_key"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Delete"
             android:src="@drawable/ic_delete" />
@@ -68,24 +82,15 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/text_key_number"
-            android:layout_width="24dp"
-            android:layout_height="wrap_content"
-            android:text="1"
-            android:textColor="#A3B4C2"
-            android:textSize="15sp"
-            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/text_key_masked"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="32dp"
             android:text="AQ.Ab8••••••••treg"
             android:textColor="#C7D2E0"
             android:textSize="16sp" />

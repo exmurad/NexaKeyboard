@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.10.6 — green primary button (ADD NEW KEY): filled #43A047,
+     same 4dp radius as the dark button. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#43A047" />
+    <corners android:radius="4dp" />
+</shape>

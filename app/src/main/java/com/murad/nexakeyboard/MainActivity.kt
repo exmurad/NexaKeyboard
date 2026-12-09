@@ -391,6 +391,10 @@ class MainActivity : AppCompatActivity() {
     private var wbUndoRunnable: Runnable? = null
     private var wbUndoWord: String? = null
     private var wbUndoIndex: Int = -1
+    // v2.10.6 — Dictionary "See all": each list expands in place
+    // past the 5-row cap; "Show less" collapses it again.
+    private var wbDictExpanded = false
+    private var wbLearnedExpanded = false
 
     private fun wbDp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -420,7 +424,7 @@ class MainActivity : AppCompatActivity() {
      *  v2.8.6 — Settings-style rows (Murad, 7 Dec 2026): a small
      *  muted dot before each word, 15sp words, a 1dp divider
      *  between rows, and a small boxed ✕ (20dp box, 10sp ✕) whose
-     *  tap zone is the full row height (40dp). Each list shows 5
+     *  tap zone is the full row height (32dp, v2.10.6). Each list shows 5
      *  rows, then scrolls inside its own card. Shortcut rows are
      *  one line: shortcut → text... (v2.8.8, Murad 8 Dec). */
     private fun refreshWordBank() {
@@ -445,10 +449,21 @@ class MainActivity : AppCompatActivity() {
         // v2.10.4 — XML-এ nestedScrollingEnabled দিলে ইনফ্লেশনে ক্র্যাশ (লাইন ২৬২); কোডে সেট করা।
         dictScroll.isNestedScrollingEnabled = false
         keepScrollInBox(dictScroll)
-        val dictRows = entries.size.coerceAtMost(5)
+        val dictRows = if (wbDictExpanded) entries.size
+        else entries.size.coerceAtMost(5)
         dictScroll.layoutParams.height = if (entries.isEmpty()) wbDp(42)
-        else dictRows * wbDp(40) + (dictRows - 1) * wbDp(1)
+        else dictRows * wbDp(32) + (dictRows - 1) * wbDp(1)
         dictScroll.requestLayout()
+        // v2.10.6 — "See all" / "Show less" (Murad, 9 Dec): only
+        // shown when there are more rows than the 5 on display.
+        findViewById<TextView>(R.id.text_wb_see_all_dict).apply {
+            visibility = if (entries.size > 5) View.VISIBLE else View.GONE
+            text = if (wbDictExpanded) "Show less" else "See all"
+            setOnClickListener {
+                wbDictExpanded = !wbDictExpanded
+                refreshWordBank()
+            }
+        }
 
         val learnedContainer = findViewById<LinearLayout>(R.id.layout_wordbank_learned)
         learnedContainer.removeAllViews()
@@ -469,10 +484,19 @@ class MainActivity : AppCompatActivity() {
         val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
         learnedScroll.isNestedScrollingEnabled = false
         keepScrollInBox(learnedScroll)
-        val learnedRows = learned.size.coerceAtMost(5)
+        val learnedRows = if (wbLearnedExpanded) learned.size
+        else learned.size.coerceAtMost(5)
         learnedScroll.layoutParams.height = if (learned.isEmpty()) wbDp(42)
-        else learnedRows * wbDp(40) + (learnedRows - 1) * wbDp(1)
+        else learnedRows * wbDp(32) + (learnedRows - 1) * wbDp(1)
         learnedScroll.requestLayout()
+        findViewById<TextView>(R.id.text_wb_see_all_learned).apply {
+            visibility = if (learned.size > 5) View.VISIBLE else View.GONE
+            text = if (wbLearnedExpanded) "Show less" else "See all"
+            setOnClickListener {
+                wbLearnedExpanded = !wbLearnedExpanded
+                refreshWordBank()
+            }
+        }
     }
 
     // v2.8.6 — Dictionary shortcut delete asks first (Murad): a
@@ -624,7 +648,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     // One learned word: dot + word (15sp) + boxed ✕ on the right.
-    // The row is 40dp tall (the delete box's tap zone).
+    // The row is 32dp tall (the delete box's tap zone, v2.10.6).
     private fun wordBankRow(text: String, onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -644,7 +668,7 @@ class MainActivity : AppCompatActivity() {
 
     // One shortcut, one line (v2.8.8-SHORTCUT-ROW — Murad,
     // 8 Dec 2026): shortcut → first words... — single line,
-    // ellipsized; same 40dp height as learned rows. Pencil
+    // ellipsized; same 32dp height as learned rows (v2.10.6). Pencil
     // (Edit) before the boxed ✕, as before.
     private fun wordBankShortcutRow(shortcut: String, word: String, onEdit: () -> Unit, onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
@@ -674,14 +698,14 @@ class MainActivity : AppCompatActivity() {
             addView(wordBankDeleteBox(onDelete))
         }
 
-    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 40dp
-    // tap zone (the full row height), so it stays easy to tap
-    // even though the box itself is small.
+    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 32dp
+    // tap zone (the full row height, v2.10.6 compact), so it stays
+    // easy to tap even though the box itself is small.
     private fun wordBankDeleteBox(onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(wbDp(40), wbDp(40))
+            layoutParams = LinearLayout.LayoutParams(wbDp(32), wbDp(32))
             addView(TextView(this@MainActivity).apply {
                 this.text = "✕"
                 gravity = Gravity.CENTER
@@ -696,12 +720,12 @@ class MainActivity : AppCompatActivity() {
         }
 
     // v2.8.7 — Edit (পেনসিল): Delete বক্সের আগে বসে (Murad,
-    // 7 Dec) — একই 40dp ট্যাপ জোন, 20dp পেনসিল আইকন।
+    // 7 Dec) — একই 32dp (v2.10.6 compact) ট্যাপ জোন, 20dp পেনসিল আইকন।
     private fun wordBankEditBox(onEdit: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(wbDp(40), wbDp(40))
+            layoutParams = LinearLayout.LayoutParams(wbDp(32), wbDp(32))
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_edit_pencil)
                 setColorFilter(Color.parseColor("#A3B4C2"))
@@ -816,17 +840,18 @@ class MainActivity : AppCompatActivity() {
             showPage(3)
             openSettingsSub(R.id.block_account, "Account")
         }
-        findViewById<LinearLayout>(R.id.home_tile_voice).setOnClickListener {
+        findViewById<LinearLayout>(R.id.home_tile_writing).setOnClickListener {
             showPage(3)
             openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
         }
         findViewById<LinearLayout>(R.id.home_tile_dictionary).setOnClickListener {
             showPage(1)
         }
-        // Clipboard lives in the keyboard (toolbar tool) — there is
-        // no clipboard screen in the app, so the tile opens Settings.
-        findViewById<LinearLayout>(R.id.home_tile_clipboard).setOnClickListener {
+        // v2.10.6 — Clipboard tile replaced by "API key" (Murad,
+        // 9 Dec): opens Settings -> Gemini API key page.
+        findViewById<LinearLayout>(R.id.home_tile_apikey).setOnClickListener {
             showPage(3)
+            openSettingsSub(R.id.block_api_key, "Gemini API key")
         }
         findViewById<LinearLayout>(R.id.home_tile_theme).setOnClickListener {
             showPage(3)
@@ -1280,7 +1305,7 @@ class MainActivity : AppCompatActivity() {
     private fun fillApiKeyCard(card: View, keys: List<SettingsStore.ApiKeyEntry>, index: Int) {
         val entry = keys[index]
         card.findViewById<TextView>(R.id.text_key_name).text = entry.name
-        card.findViewById<TextView>(R.id.text_key_number).text = "${index + 1}"
+        card.findViewById<TextView>(R.id.text_key_number).text = "#${index + 1}"
         card.findViewById<TextView>(R.id.text_key_masked).text =
             SettingsStore.maskApiKey(entry.key)
         card.findViewById<TextView>(R.id.text_key_active).visibility =
@@ -1318,7 +1343,9 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(wbDp(16), wbDp(12), wbDp(16), wbDp(12))
+            // v2.10.6 — compact rows (Murad, 9 Dec): 12dp -> 7dp
+            // vertical padding; whole app is compact.
+            setPadding(wbDp(16), wbDp(7), wbDp(16), wbDp(7))
         }
         row.addView(TextView(this).apply {
             text = "${index + 1}"
@@ -1328,8 +1355,10 @@ class MainActivity : AppCompatActivity() {
         })
         row.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_key)
-            setColorFilter(Color.parseColor("#64B5F6"))
-            layoutParams = LinearLayout.LayoutParams(wbDp(24), wbDp(24)).apply {
+            // v2.10.6 — muted key icon (was bright blue #64B5F6,
+            // clashed with the monochrome + green palette).
+            setColorFilter(Color.parseColor("#A3B4C2"))
+            layoutParams = LinearLayout.LayoutParams(wbDp(20), wbDp(20)).apply {
                 marginStart = wbDp(12)
             }
         })
@@ -1355,14 +1384,20 @@ class MainActivity : AppCompatActivity() {
             setImageResource(R.drawable.ic_edit)
             background = null
             contentDescription = "Edit"
-            setPadding(wbDp(8), wbDp(8), wbDp(8), wbDp(8))
+            // v2.10.6 — smaller edit/delete buttons: 28dp, 4dp padding.
+            layoutParams = LinearLayout.LayoutParams(wbDp(28), wbDp(28))
+            setPadding(wbDp(4), wbDp(4), wbDp(4), wbDp(4))
             setOnClickListener { showKeyDialog(existing = index) }
         })
         row.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_delete)
             background = null
             contentDescription = "Delete"
-            setPadding(wbDp(8), wbDp(8), wbDp(8), wbDp(8))
+            // v2.10.6 — smaller edit/delete buttons: 28dp, 4dp padding.
+            layoutParams = LinearLayout.LayoutParams(wbDp(28), wbDp(28)).apply {
+                marginStart = wbDp(4)
+            }
+            setPadding(wbDp(4), wbDp(4), wbDp(4), wbDp(4))
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Delete key?")
