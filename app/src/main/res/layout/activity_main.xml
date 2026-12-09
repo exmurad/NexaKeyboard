@@ -193,108 +193,130 @@
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
-                <!-- v2.10.7 — Account as three separate rows (Murad,
-                     10 Dec 2026): like the Settings AI section, each
-                     of User / Package / AI features is its own row
-                     card, not one card with three rows inside.
-                     Upgrade stays on the Package row. -->
+                <!-- v2.10.8 — Account as ONE card with three rows
+                     (Murad, 10 Dec 2026 — correction of v2.10.7):
+                     "আলাদা আলাদা রো" meant separate ROWS inside one
+                     card, not separate cards — exactly like the
+                     Settings AI section (rows + dividers, no gaps
+                     between rows). Upgrade stays on the Package row. -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:background="@drawable/bg_section_card"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="16dp">
+                    android:orientation="vertical">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="User"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/home_account_email"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:gravity="end"
-                        android:maxLines="1"
-                        android:text="Not logged in"
-                        android:textColor="#97A8B4"
-                        android:textSize="15sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_section_card"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Package"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/home_account_package"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Free"
-                        android:textColor="#97A8B4"
-                        android:textSize="15sp" />
-
-                    <Button
-                        android:id="@+id/home_btn_upgrade"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_green_pill"
-                        android:minHeight="0dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
                         android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Upgrade"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                        android:paddingEnd="16dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_section_card"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="16dp">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="User"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
 
-                    <TextView
-                        android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/home_account_email"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:gravity="end"
+                            android:maxLines="1"
+                            android:text="Not logged in"
+                            android:textColor="#97A8B4"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#253C4A" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="AI features"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
 
-                    <TextView
-                        android:id="@+id/home_account_ai"
-                        android:layout_width="wrap_content"
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Package"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/home_account_package"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Free"
+                            android:textColor="#97A8B4"
+                            android:textSize="15sp" />
+
+                        <Button
+                            android:id="@+id/home_btn_upgrade"
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_green_pill"
+                            android:minHeight="0dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:text="Upgrade"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#253C4A" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Locked"
-                        android:textColor="#97A8B4"
-                        android:textSize="15sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="AI features"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/home_account_ai"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Locked"
+                            android:textColor="#97A8B4"
+                            android:textSize="15sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- Quick actions -->
@@ -785,6 +807,145 @@
                             android:tint="#FFFFFF" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <!-- v2.10.8 — Dictionary Backup & Restore (Murad,
+                     10 Dec 2026): backup saves BOTH lists (shortcuts
+                     + learned words) to a file; restore brings them
+                     back. Same card/row style as the learning
+                     controls above, so it looks like it belongs here. -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="Backup &amp; Restore"
+                    android:textColor="#A3B4C2"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_section_card"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/row_wb_backup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="Backup dictionary"
+                            android:src="@drawable/ic_copy"
+                            android:tint="#FFFFFF" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Backup dictionary"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Save shortcuts and learned words to a file"
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="Backup"
+                            android:src="@drawable/ic_chevron_right"
+                            android:tint="#FFFFFF" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#253C4A" />
+
+                    <LinearLayout
+                        android:id="@+id/row_wb_restore"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp">
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="Restore dictionary"
+                            android:src="@drawable/ic_paste"
+                            android:tint="#FFFFFF" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Restore dictionary"
+                                android:textColor="#FFFFFF"
+                                android:textSize="16sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="Bring back words from a backup file"
+                                android:textColor="#97A8B4"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="Restore"
+                            android:src="@drawable/ic_chevron_right"
+                            android:tint="#FFFFFF" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/text_wb_backup_msg"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="#81C784"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 
@@ -1106,6 +1267,16 @@
                         android:background="@drawable/bg_dark_panel"
                         android:orientation="vertical">
 
+                        <!-- v2.10.8 — About row now exactly like a Quick
+                             Guides row (Murad, 10 Dec 2026): same 24dp
+                             leading icon + 16sp text + chevron, same
+                             4dp/16dp padding, so the same 32dp height;
+                             singleLine so the long title can never wrap
+                             to two lines and grow taller. The Legal card
+                             already uses @drawable/bg_dark_panel — the
+                             same drawable (16dp radius) as the Quick
+                             Guides card — so the corner radius is now
+                             literally identical too. -->
                         <LinearLayout
                             android:id="@+id/row_help_about"
                             android:layout_width="match_parent"
@@ -1120,10 +1291,20 @@
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="About, legal and licences"
+                                android:src="@drawable/ic_text_fields"
+                                android:tint="#FFFFFF" />
+
                             <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
                                 android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:singleLine="true"
                                 android:text="About, legal and licences"
                                 android:textColor="#FFFFFF"
                                 android:textSize="16sp" />
@@ -1421,7 +1602,7 @@ Check your internet connection — voice typing needs it."
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Microphone permission"
+                                android:text="Microphone Permission"
                                 android:textColor="#FFFFFF"
                                 android:textSize="16sp" />
 
@@ -1560,7 +1741,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Gemini API key"
+                                    android:text="Gemini API Key"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1610,7 +1791,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="AI Writing Mode"
-                                android:src="@drawable/ic_tone"
+                                android:src="@drawable/ic_mode"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -1683,7 +1864,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Share voice log"
+                                    android:text="Share Voice Log"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1752,7 +1933,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Enable keyboard"
+                                    android:text="Enable Keyboard"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1809,7 +1990,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Choose keyboard"
+                                    android:text="Choose Keyboard"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1866,7 +2047,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key font size"
+                                    android:text="Key Font Size"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1924,7 +2105,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Keyboard height"
+                                    android:text="Keyboard Height"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1982,7 +2163,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Number row"
+                                    android:text="Number Row"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2040,7 +2221,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Show small symbols on keys"
+                                    android:text="Touch And Hold Keys For Symbol"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2112,7 +2293,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Theme presets"
+                                    android:text="Theme Presets"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2170,7 +2351,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Dark theme"
+                                    android:text="Dark Theme"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2228,7 +2409,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key color"
+                                    android:text="Key Color"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2286,7 +2467,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key shape"
+                                    android:text="Key Shape"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2356,7 +2537,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Auto-correction"
+                                    android:text="Auto-Correction"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2439,7 +2620,7 @@ Check your internet connection — voice typing needs it."
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="Key font size"
+                            android:text="Key Font Size"
                             android:textColor="#FFFFFF"
                             android:textSize="20sp"
                             android:textStyle="bold" />

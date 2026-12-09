@@ -55,7 +55,9 @@
             android:id="@+id/text_key_masked"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="AQ.Ab8••••••••treg"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:text="AQ.Ab8••••••treg"
             android:textColor="#C7D2E0"
             android:textSize="13sp" />
     </LinearLayout>
@@ -66,13 +68,13 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:background="@drawable/bg_active_badge"
-        android:paddingStart="12dp"
+        android:paddingStart="8dp"
         android:paddingTop="4dp"
-        android:paddingEnd="12dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="4dp"
         android:text="ACTIVE"
         android:textColor="#22C55E"
-        android:textSize="13sp"
+        android:textSize="11sp"
         android:textStyle="bold" />
 
     <ImageButton

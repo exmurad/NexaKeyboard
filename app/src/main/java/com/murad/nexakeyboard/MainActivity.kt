@@ -44,6 +44,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.widget.NestedScrollView
 import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * NexaKeyboard app (v2.8.0 — Home + bottom navigation).
@@ -95,6 +97,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQUEST_MIC = 1001
+        private const val REQUEST_CREATE_BACKUP = 1002
+        private const val REQUEST_OPEN_BACKUP = 1003
 
         /** v2.8.0 — Murad's WhatsApp number, shown on the Help tab. */
         const val WHATSAPP_NUMBER = "+8801711753575"
@@ -577,6 +581,145 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------- v2.10.8 — Dictionary Backup & Restore ----------
+    // Backup file (JSON): {"version":1,
+    //   "shortcuts":[{"shortcut":"exm","word":"exmurad@gmail.com"}],
+    //   "learned":["word", ...]} — BOTH lists, so the words survive
+    // an app delete or a wiped phone. Export uses the system file
+    // picker (ACTION_CREATE_DOCUMENT — the user saves/sends the file
+    // to Drive, WhatsApp, ...); import uses the file picker
+    // (ACTION_OPEN_DOCUMENT). Restore MERGES: a backed-up shortcut
+    // whose code already exists is NOT auto-replaced — it is skipped
+    // and the existing duplicate rule is shown ("অলরেডি আগে এই
+    // কোডে সেভ করা আছে।"). Result shows in the page's own message
+    // line (text_wb_backup_msg) — an in-app message, never a system
+    // Toast under the keyboard.
+    private fun wbBackupMsg(text: String, ok: Boolean) {
+        findViewById<TextView>(R.id.text_wb_backup_msg).apply {
+            this.text = text
+            setTextColor(Color.parseColor(if (ok) "#81C784" else "#FF8A80"))
+            visibility = View.VISIBLE
+        }
+    }
+
+    private fun dictionaryBackupJson(): String {
+        val root = JSONObject()
+        root.put("version", 1)
+        val shortcuts = JSONArray()
+        SettingsStore.dictionaryEntries(this).forEach { e ->
+            shortcuts.put(JSONObject().put("shortcut", e.shortcut).put("word", e.word))
+        }
+        root.put("shortcuts", shortcuts)
+        val learned = JSONArray()
+        SettingsStore.learnedDictionaryEntries(this).forEach { learned.put(it) }
+        root.put("learned", learned)
+        return root.toString()
+    }
+
+    private fun startDictionaryBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "nexakeyboard-dictionary-backup.json")
+        }
+        startActivityForResult(intent, REQUEST_CREATE_BACKUP)
+    }
+
+    private fun startDictionaryRestore() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            // "*/*": some file pickers hide .json files behind an
+            // application/json filter; the JSON is validated below.
+            type = "*/*"
+        }
+        startActivityForResult(intent, REQUEST_OPEN_BACKUP)
+    }
+
+    private fun writeDictionaryBackup(uri: Uri): Boolean {
+        return try {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(dictionaryBackupJson().toByteArray(Charsets.UTF_8))
+            } ?: return false
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun restoreDictionaryFromUri(uri: Uri) {
+        try {
+            val text = contentResolver.openInputStream(uri)?.use {
+                it.readBytes().toString(Charsets.UTF_8)
+            } ?: run {
+                wbBackupMsg("Could not read the backup file — nothing was restored", false)
+                return
+            }
+            val root = JSONObject(text)
+            val entries = SettingsStore.dictionaryEntries(this).toMutableList()
+            var addedShortcuts = 0
+            var skippedShortcuts = 0
+            val arr = root.optJSONArray("shortcuts")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sc = o.optString("shortcut", "").trim()
+                    val w = o.optString("word", "").trim()
+                    if (sc.isEmpty() || w.isEmpty()) continue
+                    if (entries.any { it.shortcut.equals(sc, ignoreCase = true) }) {
+                        skippedShortcuts++
+                    } else {
+                        entries.add(SettingsStore.DictionaryEntry(sc, w))
+                        addedShortcuts++
+                    }
+                }
+            }
+            if (addedShortcuts > 0) SettingsStore.saveDictionaryEntries(this, entries)
+            val learned = SettingsStore.learnedDictionaryEntries(this).toMutableList()
+            var addedLearned = 0
+            val learnedArr = root.optJSONArray("learned")
+            if (learnedArr != null) {
+                for (i in 0 until learnedArr.length()) {
+                    val w = learnedArr.optString(i, "").trim()
+                    if (w.isEmpty()) continue
+                    if (learned.none { it.equals(w, ignoreCase = true) }) {
+                        learned.add(w)
+                        addedLearned++
+                    }
+                }
+            }
+            if (addedLearned > 0) SettingsStore.saveLearnedDictionaryEntries(this, learned)
+            refreshWordBank()
+            val parts = mutableListOf<String>()
+            parts.add("Restored $addedShortcuts shortcut(s) and $addedLearned learned word(s)")
+            if (skippedShortcuts > 0) {
+                parts.add("$skippedShortcuts shortcut(s) skipped — অলরেডি আগে এই কোডে সেভ করা আছে।")
+            }
+            wbBackupMsg(parts.joinToString(". "), true)
+        } catch (e: Exception) {
+            wbBackupMsg("Backup file is not valid — nothing was restored", false)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQUEST_CREATE_BACKUP -> {
+                val count = SettingsStore.dictionaryEntries(this).size
+                val learned = SettingsStore.learnedDictionaryEntries(this).size
+                if (writeDictionaryBackup(uri)) {
+                    wbBackupMsg(
+                        "Backup saved — $count shortcut(s) and $learned learned word(s)", true
+                    )
+                } else {
+                    wbBackupMsg("Backup failed — try again", false)
+                }
+            }
+            REQUEST_OPEN_BACKUP -> restoreDictionaryFromUri(uri)
+        }
+    }
+
     // v2.8.6 — Dictionary shortcut delete asks first (Murad): a
     // wrong tap used to delete the shortcut at once, with no way back.
     private fun confirmDeleteShortcut(e: SettingsStore.DictionaryEntry) {
@@ -859,25 +1002,25 @@ class MainActivity : AppCompatActivity() {
 
         // ---------- v2.8.2 — Settings rows open their sub-page ----------
         findViewById<LinearLayout>(R.id.row_key_font_size).setOnClickListener {
-            openSettingsSub(R.id.block_key_font_size, "Key font size")
+            openSettingsSub(R.id.block_key_font_size, "Key Font Size")
         }
         findViewById<LinearLayout>(R.id.row_keyboard_height).setOnClickListener {
-            openSettingsSub(R.id.block_keyboard_height, "Keyboard height")
+            openSettingsSub(R.id.block_keyboard_height, "Keyboard Height")
         }
         findViewById<LinearLayout>(R.id.row_theme_preset).setOnClickListener {
-            openSettingsSub(R.id.block_theme_preset, "Theme presets")
+            openSettingsSub(R.id.block_theme_preset, "Theme Presets")
         }
         findViewById<LinearLayout>(R.id.row_key_colour).setOnClickListener {
-            openSettingsSub(R.id.block_key_colour, "Key color")
+            openSettingsSub(R.id.block_key_colour, "Key Color")
         }
         findViewById<LinearLayout>(R.id.row_key_shape).setOnClickListener {
-            openSettingsSub(R.id.block_key_shape, "Key shape")
+            openSettingsSub(R.id.block_key_shape, "Key Shape")
         }
         findViewById<LinearLayout>(R.id.row_autocorrect).setOnClickListener {
-            openSettingsSub(R.id.block_autocorrect, "Auto-correction")
+            openSettingsSub(R.id.block_autocorrect, "Auto-Correction")
         }
         findViewById<LinearLayout>(R.id.row_api_key).setOnClickListener {
-            openSettingsSub(R.id.block_api_key, "Gemini API key")
+            openSettingsSub(R.id.block_api_key, "Gemini API Key")
         }
         findViewById<LinearLayout>(R.id.row_ai_writing_mode).setOnClickListener {
             openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
@@ -942,17 +1085,25 @@ class MainActivity : AppCompatActivity() {
         // 9 Dec): opens Settings -> Gemini API key page.
         findViewById<LinearLayout>(R.id.home_tile_apikey).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_api_key, "Gemini API key")
+            openSettingsSub(R.id.block_api_key, "Gemini API Key")
         }
         findViewById<LinearLayout>(R.id.home_tile_theme).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_theme_preset, "Theme presets")
+            openSettingsSub(R.id.block_theme_preset, "Theme Presets")
         }
 
         // v2.8.6 — Dictionary tab: "Add shortcut" is a row in the
         // Dictionary card now (the + next to the heading is gone).
         findViewById<LinearLayout>(R.id.row_wb_add).setOnClickListener {
             showAddWordDialog()
+        }
+        // v2.10.8 — Dictionary Backup & Restore (Murad,
+        // 10 Dec 2026): rows in the Backup & Restore card.
+        findViewById<LinearLayout>(R.id.row_wb_backup).setOnClickListener {
+            startDictionaryBackup()
+        }
+        findViewById<LinearLayout>(R.id.row_wb_restore).setOnClickListener {
+            startDictionaryRestore()
         }
         // v2.8.6 — the Undo bar for Learned Dictionary deletes.
         findViewById<TextView>(R.id.btn_wb_undo).setOnClickListener {
@@ -1469,6 +1620,10 @@ class MainActivity : AppCompatActivity() {
             text = SettingsStore.maskApiKey(entry.key)
             setTextColor(Color.parseColor("#C7D2E0"))
             textSize = 13f
+            // v2.10.8 — masked line stays on ONE line (same as
+            // the active card): wrap would make the row taller.
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
         })
         row.addView(texts)
         row.addView(ImageButton(this).apply {
@@ -2035,19 +2190,14 @@ class MainActivity : AppCompatActivity() {
             })
             container.addView(payCard)
 
-            // ----- Pending payments -----
-            val pending = LicenseManager.pendingPayments(this)
-            if (pending.isNotEmpty()) {
-                container.addView(accountSectionTitle("PENDING PAYMENTS"))
-                val pendingCard = accountCard()
-                pending.forEach { p ->
-                    val def = LicenseManager.packageById(p.packageId)
-                    pendingCard.addView(accountText(
-                        "${LicenseManager.methodName(p.method)} — ${def?.name ?: p.packageId} — TrxID ${p.trxId} (pending verification)",
-                        14f, "#97A8B4"))
-                }
-                container.addView(pendingCard)
-            }
+            // v2.10.8 — PENDING PAYMENTS section removed entirely
+            // (Murad, 10 Dec 2026): it never disappears on its own
+            // and is not needed — a customer with a payment problem
+            // contacts Murad on WhatsApp, and sees the package
+            // themselves once activated. The TrxID submit flow
+            // above and the Supabase `payments` submission
+            // (LicenseManager.submitPayment) are untouched — that
+            // is how Murad verifies payments.
         }
     }
 

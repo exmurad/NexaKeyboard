@@ -192,9 +192,12 @@ object SettingsStore {
     fun isGeminiKeyFormat(key: String): Boolean =
         key.startsWith("AIza") || key.startsWith("AQ.")
 
-    /** মাস্ক করা কী: প্রথম ৬ + ডট + শেষ ৪ অক্ষর — পুরো কী কখনো স্ক্রিনে দেখানো হয় না। */
+    /** মাস্ক করা কী: প্রথম ৬ + ডট + শেষ ৪ অক্ষর — পুরো কী কখনো স্ক্রিনে দেখানো হয় না।
+     *  v2.10.8 — মাঝের ডট ৮ → ৬ (সব কি-তে একই ফরম্যাট):
+     *  অ্যাক্টিভ কি-র লাইন ACTIVE পিল + এডিট/ডিলিটসহ এক
+     *  লাইনে আঁটে; কোনো কি ছোট-বড় দেখায় না। */
     fun maskApiKey(key: String): String =
-        if (key.length <= 10) "••••••••" else key.take(6) + "••••••••" + key.takeLast(4)
+        if (key.length <= 10) "••••••" else key.take(6) + "••••••" + key.takeLast(4)
 
     fun geminiKey(context: Context): String = activeGeminiKey(context)
 

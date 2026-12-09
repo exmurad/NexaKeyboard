@@ -1380,19 +1380,17 @@ class NexaKeyboardService : InputMethodService() {
                 else if (mode == Mode.CLIPBOARD) closePanelMode()
                 else toggleToolbarPanel()
             }
-            // v2.7.46 (6) — মেনু আইকন বাম কিনারায়: বাটন ৪৮dp, আইকন
-            // ২৪dp; বাম প্যাডিং ২dp হলে আইকনের বাম কিনারা ৪+২=৬dp —
-            // "১"/"Q"-এর বাম কিনারার সমান (আয়তক্ষেত্রের বাম বর্ডার)।
-            // v2.10.3 — নম্বর-বার মার্জিন (মুরাদ): ইংরেজি নম্বর
-            // বার (১–০) মার্জিন — ১ বাম, ০ ডান; কোনো সারি ১-এর
-            // বামে বা ০-র ডানে যাবে না। টুলবার স্ট্রিপও একই
-            // মার্জিনে: মেনু আইকনের বাম কিনারা = ১-এর বাম কিনারা,
-            // মাইক আইকনের ডান কিনারা = ০-র ডান কিনারা (নিচে
-            // মাইকের প্যাডিং দেখো)। বাংলায় একই হিসেবে মেনু
-            // প্রথম স্বরবর্ণ অ-র উপরে, মাইক শেষ স্বরবর্ণ ঔ-র
-            // উপরে সমানভাবে বসে। সব সারি একই root প্যাডিং
-            // (৪dp) + কি-মার্জিন (২dp) ব্যবহার করে বলে এই
-            // হিসেব ধরে রাখা যায় — বদলালে এখানেই মেলাতে হবে।
+            // v2.10.8 — বাটনের কিনারাই মার্জিন (মুরাদ, 10 Dec
+            // 2026): মেনু বাটনের বাম কিনারা ৬dp = "১"/"Q"-এর
+            // বাম কিনারা; মাইক বাটনের ডান কিনারা W-৬dp = "০"-র
+            // ডান কিনারা (নিচে root.addView-এ টুলবারের ২dp
+            // সাইড ইনসেট দেখো — root প্যাডিং ৪dp + ২dp = ৬dp,
+            // কি-রো-র মতোই)। আইকনের কিনারা এখন বাটনের ভেতরে
+            // ২dp: মেনু আইকন ৮dp-তে, মাইক আইকন W-৮dp-তে —
+            // v2.10.3-এর আইকন-কিনারা মেলানোটা ভুল প্রমাণিত
+            // হয়েছে, বাটনের কিনারাই আসল মার্জিন। বাংলায় একই
+            // হিসেবে মেনু প্রথম স্বরবর্ণ অ-র উপরে, মাইক শেষ
+            // স্বরবর্ণ ঔ-র উপরে সমানভাবে বসে।
             // v2.7.52 (1) — মেনু আইকন toolbarIconSizeDp() আকারে:
             // বাম কিনারা ৬dp-ই থাকে (আয়তক্ষেত্রের বাম বর্ডার),
             // ডান/উপর/নিচ প্যাডিং আইকনের মাপে বদলায়।
@@ -1668,9 +1666,9 @@ class NexaKeyboardService : InputMethodService() {
             // থাকবে, ধূসর তার সাথে যোগ হলো। v2.7.28-এর
             // ripple=false বাদ গেল।
             val micButton = makeToolbarIconButton(R.drawable.ic_mic_big, 0) { toggleVoiceTyping() }
-            // v2.7.46 (6) — মাইক আইকন ডান কিনারায়: ৩০dp আইকন, ডান
-            // প্যাডিং ২dp হলে আইকনের ডান কিনারা W-৬dp — "০"/"P"-এর
-            // ডান কিনারার সমান (আয়তক্ষেত্রের ডান বর্ডার)।
+            // v2.10.8 — মাইক বাটনের ডান কিনারা W-৬dp = "০"-র
+            // ডান কিনারা (টুলবারের ২dp সাইড ইনসেট); আইকন
+            // (৩০dp, ডান প্যাডিং ২dp) বাটনের ভেতরে W-৮dp-তে।
             micButton.setPadding(dp(16) + symmetryShiftPx, dp(0), dp(2), dp(0))
             micButton.setOnLongClickListener {
                 cancelVoiceTyping()
@@ -1711,7 +1709,25 @@ class NexaKeyboardService : InputMethodService() {
             val modePanel = buildModePanel()
             modePanelView = modePanel
             // v2.5.14 — সাজেশন বার উপরে, টুলবার তার নিচে।
-            root.addView(toolbar)
+            // v2.10.8 — টুলবারের কিনারা কি-রো-র কিনারায়
+            // (মুরাদ, 10 Dec 2026): মেনু বাটনের বাম কিনারা
+            // ৬dp-তে, মাইক বাটনের ডান কিনারা W-৬dp-তে — কি-রো
+            // (root প্যাডিং ৪dp + কি-মার্জিন ২dp)-র মতোই।
+            // দুই পাশে সমান ইনসেট বলে ভেতরের প্রতিসাম্য
+            // (v2.7.59: মেনু→প্রথম টুল = শেষ টুল→মাইক)
+            // অপরিবর্তিত — মেনু/মাইক বাটনের চওড়া আর
+            // symmetryShiftPx একটুও বদলায়নি, শুধু মাঝের
+            // টুলগুলো মোট ৪dp সরু হলো (ওজন-ভাগে)।
+            root.addView(
+                toolbar,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                }
+            )
             root.addView(panel)
             root.addView(modePanel)
         }
@@ -1956,7 +1972,13 @@ class NexaKeyboardService : InputMethodService() {
         // পরিষ্কার ট্যাপে (UP-এ) কমিট হয়। অক্ষরের কি-তে
         // true-ই থাকে (v2.7.42-এর DOWN-কমিট, দ্রুত টাইপিং)।
         commitOnDown: Boolean = true,
+        // v2.10.8 — slidePopupOnMove: শুধু ডট (.) কি-তে true —
+        // ট্যাপ করে স্লাইড করলেই (স্লপ পেরোলেই) alt পপআপ খুলে
+        // স্লাইড-সিলেকশন শুরু হবে, লং-প্রেসের অপেক্ষা ছাড়াই।
+        // লং-প্রেস পপআপ আর তার সেটিংস আগের মতোই থাকে — এটা
+        // শুধু বাড়তি দ্রুত পথ, বদলি নয়।
         // শেষ প্যারামিটার — আগের positional কলগুলো না ভাঙতে।
+        slidePopupOnMove: Boolean = false,
     ): View {
         // v2.5.17 — Gboard-এর মতো overlap লেআউট: ছোট বিকল্প চিহ্ন
         // (৯sp, আগের সাইজই) কি-র উপরের ডান কোণে, আর মূল অক্ষর
@@ -2297,11 +2319,25 @@ class NexaKeyboardService : InputMethodService() {
                                 if (kotlin.math.abs(rx - glideDownX) > slop ||
                                     kotlin.math.abs(ry - glideDownY) > slop
                                 ) {
-                                    // v2.7.6 — স্লপের বাইরে সরলে শুধু
-                                    // long-press বাতিল হয়; ট্যাপ
-                                    // বাতিল হয় না (দ্রুত টাইপিং)।
-                                    glideLpCancelled = true
-                                    key.removeCallbacks(glideLpRunnable)
+                                    if (slidePopupOnMove) {
+                                        // v2.10.8 — ডট কি: ট্যাপ করে
+                                        // স্লাইড করলেই পপআপ খুলে
+                                        // স্লাইড-সিলেকশন শুরু (লং-
+                                        // প্রেসের অপেক্ষা নয়); UP-এ
+                                        // হাইলাইট করা চিহ্নই বসে —
+                                        // লং-প্রেসের পথের মতোই।
+                                        glideLpFired = true
+                                        key.removeCallbacks(glideLpRunnable)
+                                        setKeyPressedVisual(false)
+                                        longClick(key)
+                                        highlightAltPopupAt(rx, ry)
+                                    } else {
+                                        // v2.7.6 — স্লপের বাইরে সরলে শুধু
+                                        // long-press বাতিল হয়; ট্যাপ
+                                        // বাতিল হয় না (দ্রুত টাইপিং)।
+                                        glideLpCancelled = true
+                                        key.removeCallbacks(glideLpRunnable)
+                                    }
                                 }
                             }
                         }
@@ -2991,7 +3027,8 @@ class NexaKeyboardService : InputMethodService() {
                             // v2.7.43 (7) — নিচের সারির বাটন পিলের
                             // নিচের লাইনে (স্পেসবার নিজে নয়)।
                             bottomAlignContent = bottomAlign && k.type != SpecialKey.SPACE,
-                            commitOnDown = commitOnDown
+                            commitOnDown = commitOnDown,
+                            slidePopupOnMove = k.type == SpecialKey.DOT
                         )
                     if (k.type == SpecialKey.SHIFT) {
                         shiftKeyView = keyView
