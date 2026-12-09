@@ -289,6 +289,29 @@ object LicenseManager {
         }
     }
 
+    /** v2.10.5 — Home Account card: short package label (trial
+     *  shows days left, monthly/yearly show the expiry date). */
+    fun packageLabel(context: Context): String {
+        val pkg = storedPackage(context)
+        return when (pkg) {
+            "lifetime" -> "Lifetime"
+            "insider" -> "Insider"
+            "trial" -> {
+                val left = trialDaysLeft(context)
+                if (left > 0) "Trial — $left day${if (left == 1L) "" else "s"} left"
+                else "Trial expired"
+            }
+            "monthly", "yearly" -> {
+                val def = packageById(pkg)
+                val expiry = storedExpiryMs(context)
+                if (expiry > System.currentTimeMillis()) {
+                    "${def?.name ?: pkg} — until ${formatDate(expiry)}"
+                } else "${def?.name ?: pkg} (expired)"
+            }
+            else -> "Free"
+        }
+    }
+
     data class PendingPayment(
         val trxId: String,
         val packageId: String,

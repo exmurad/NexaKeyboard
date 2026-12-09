@@ -23,6 +23,7 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -213,6 +214,10 @@ class MainActivity : AppCompatActivity() {
         }
         // v2.8.2 — plain big title: the current tab's name only.
         findViewById<TextView>(R.id.text_page_title).text = pageTitles[index]
+        // v2.10.5 — Home has its own logo header (mockup), so the
+        // shared tab title is hidden on Home only.
+        findViewById<TextView>(R.id.text_page_title).visibility =
+            if (index == 0) View.GONE else View.VISIBLE
         // A tab switch always returns to the Settings / Help list,
         // never to a half-open sub-page.
         closeSettingsSub()
@@ -363,10 +368,21 @@ class MainActivity : AppCompatActivity() {
             if (!enabled) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.home_btn_pick).visibility =
             if (enabled && !current) View.VISIBLE else View.GONE
-        findViewById<TextView>(R.id.home_mode_text).text = SettingsStore.tone(this)
-        val activeKey = SettingsStore.apiKeys(this).firstOrNull { it.active }
-        findViewById<TextView>(R.id.home_key_text).text =
-            activeKey?.name ?: "No key added"
+        // v2.10.5 — Home redesign: Account card + My info, all live.
+        findViewById<ImageView>(R.id.home_status_check).setBackgroundResource(
+            if (current) R.drawable.bg_circle_green else R.drawable.bg_circle_grey)
+        findViewById<TextView>(R.id.home_account_email).text =
+            AuthRepository.currentEmail(this) ?: "Not logged in"
+        findViewById<TextView>(R.id.home_account_package).text =
+            LicenseManager.packageLabel(this)
+        findViewById<TextView>(R.id.home_account_ai).text =
+            if (LicenseManager.isPremium(this)) "Unlocked" else "Locked"
+        findViewById<Button>(R.id.home_btn_upgrade).visibility =
+            if (LicenseManager.isPremium(this)) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.home_info_learned).text =
+            SettingsStore.learnedDictionaryEntries(this).size.toString()
+        findViewById<TextView>(R.id.home_info_shortcuts).text =
+            SettingsStore.dictionaryEntries(this).size.toString()
     }
 
     // v2.8.6 — Undo for Learned Dictionary deletes: the deleted
@@ -377,6 +393,28 @@ class MainActivity : AppCompatActivity() {
     private var wbUndoIndex: Int = -1
 
     private fun wbDp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** v2.10.5 — Dictionary inner lists did not scroll at all
+     *  (v2.10.4 regression, phone-reported): with nested scrolling
+     *  off, the outer page is never engaged as a nested parent, so
+     *  its onInterceptTouchEvent steals the drag past touch slop
+     *  and the inner view never gets MOVE events. Disallowing
+     *  intercept for the whole gesture keeps the drag inside the
+     *  inner view so it scrolls itself; nested dispatch stays off,
+     *  so the page still never scrolls from inside a box. */
+    private fun keepScrollInBox(scroll: NestedScrollView) {
+        scroll.setOnTouchListener { v, event ->
+            // requestDisallowInterceptTouchEvent lives on ViewParent
+            // (ViewGroup), not on View — so it goes via v.parent.
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+    }
 
     /** Dictionary lists — shortcuts + learned words.
      *  v2.8.6 — Settings-style rows (Murad, 7 Dec 2026): a small
@@ -406,6 +444,7 @@ class MainActivity : AppCompatActivity() {
         val dictScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_dictionary)
         // v2.10.4 — XML-এ nestedScrollingEnabled দিলে ইনফ্লেশনে ক্র্যাশ (লাইন ২৬২); কোডে সেট করা।
         dictScroll.isNestedScrollingEnabled = false
+        keepScrollInBox(dictScroll)
         val dictRows = entries.size.coerceAtMost(5)
         dictScroll.layoutParams.height = if (entries.isEmpty()) wbDp(42)
         else dictRows * wbDp(40) + (dictRows - 1) * wbDp(1)
@@ -429,6 +468,7 @@ class MainActivity : AppCompatActivity() {
         }
         val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
         learnedScroll.isNestedScrollingEnabled = false
+        keepScrollInBox(learnedScroll)
         val learnedRows = learned.size.coerceAtMost(5)
         learnedScroll.layoutParams.height = if (learned.isEmpty()) wbDp(42)
         else learnedRows * wbDp(40) + (learnedRows - 1) * wbDp(1)
@@ -769,6 +809,28 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.home_btn_pick).setOnClickListener {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
+        }
+
+        // v2.10.5 — Home quick actions (mockup).
+        findViewById<Button>(R.id.home_btn_upgrade).setOnClickListener {
+            showPage(3)
+            openSettingsSub(R.id.block_account, "Account")
+        }
+        findViewById<LinearLayout>(R.id.home_tile_voice).setOnClickListener {
+            showPage(3)
+            openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
+        }
+        findViewById<LinearLayout>(R.id.home_tile_dictionary).setOnClickListener {
+            showPage(1)
+        }
+        // Clipboard lives in the keyboard (toolbar tool) — there is
+        // no clipboard screen in the app, so the tile opens Settings.
+        findViewById<LinearLayout>(R.id.home_tile_clipboard).setOnClickListener {
+            showPage(3)
+        }
+        findViewById<LinearLayout>(R.id.home_tile_theme).setOnClickListener {
+            showPage(3)
+            openSettingsSub(R.id.block_theme_preset, "Theme presets")
         }
 
         // v2.8.6 — Dictionary tab: "Add shortcut" is a row in the
@@ -1141,7 +1203,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val info = packageManager.getPackageInfo(packageName, 0)
             findViewById<TextView>(R.id.text_version).text =
-                "Gboard-style Bangla + English keyboard — version v${info.versionName}"
+                "Version v${info.versionName}"
         } catch (e: Exception) {
             // fallback: the XML text stays.
         }
