@@ -158,16 +158,18 @@ object AuthRepository {
         )
     }
 
-    /** সাইন-আপের পর profiles টেবিলে নিজের রো আছে কি না নিশ্চিত
-     *  করো (PostgREST upsert — ব্যর্থ হলেও লগইন আটকাবে না;
-     *  লাইসেন্সের সত্যের উৎস আপাতত ফোনের ক্যাশ)। */
+    /** সাইন-আপ/লগইনের পর profiles টেবিলে নিজের রো আছে কি না
+     *  নিশ্চিত করো (PostgREST upsert — ব্যর্থ হলেও লগইন আটকাবে
+     *  না)। v2.10.2: body-তে `package` পাঠানো হয় না — আগে
+     *  "free" পাঠানোয় প্রতিবার লগইনে মুরাদের দেওয়া প্যাকেজ
+     *  (Insider/প্রিমিয়াম) মুছে যেত। নতুন রো ট্রিগার
+     *  (handle_new_user) এমনিতেই package 'free' দিয়ে বানায়। */
     private fun ensureProfile(context: Context, session: Session) {
         if (!ServerConfig.isConfigured) return
         try {
             val body = JSONObject()
                 .put("id", session.userId)
                 .put("email", session.email)
-                .put("package", "free")
                 .put("trial_used", LicenseManager.isTrialUsed(context))
                 .put("device_ids", org.json.JSONArray().put(LicenseManager.deviceId(context)))
             val url = ServerConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/profiles"
@@ -182,7 +184,40 @@ object AuthRepository {
         } catch (e: Exception) {
             // best-effort — লগইন চলবে, প্রোফাইল পরে সিঙ্ক হবে।
         }
+        // লগইনের পরপরই সার্ভারের প্যাকেজটা ফোনে নামাও (দিনে
+        // একবারের নিয়ম না মেনে) — মুরাদের দেওয়া Insider/
+        // প্রিমিয়াম সাথে সাথে চালু হবে।
+        LicenseManager.syncLicenseNow(context)
     }
+
+    /** access token-এর মেয়াদ (১ ঘণ্টা) পার হলে refresh_token
+     *  দিয়ে নতুন সেশন আনো — দিনে একবারের লাইসেন্স sync-এর
+     *  জন্য (v2.10.2)। ব্যর্থ হলে null (লাইসেন্স অপরিবর্তিত)। */
+    fun refreshSession(context: Context): Session? {
+        val cur = currentSession(context) ?: return null
+        if (cur.refreshToken.isBlank()) return null
+        return try {
+            val (code, body) = post(
+                "/auth/v1/token?grant_type=refresh_token",
+                JSONObject().put("refresh_token", cur.refreshToken)
+            )
+            if (code !in 200..299) return null
+            val s = sessionFromJson(JSONObject(body ?: "{}")) ?: return null
+            saveSession(context, s)
+            s
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** নিজের profile রো (package, package_expiry) — লাইসেন্স
+     *  sync-এর GET। RLS "Users can read own profile" পলিসি
+     *  এই কলকে অনুমতি দেয় (নিজের access token দিয়ে)। */
+    fun fetchOwnProfile(session: Session): Pair<Int, String?> =
+        get(
+            "/rest/v1/profiles?select=package,package_expiry&id=eq.${session.userId}",
+            session.accessToken
+        )
 
     fun signUp(context: Context, email: String, password: String, callback: (AuthResult) -> Unit) {
         if (!ServerConfig.isConfigured) {

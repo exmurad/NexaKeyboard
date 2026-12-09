@@ -600,6 +600,11 @@ class NexaKeyboardService : InputMethodService() {
                 )
             }
         }
+        // v2.10.2 — দিনে একবারের লাইসেন্স sync (২৪ ঘণ্টা পার
+        // হলে সার্ভার থেকে প্যাকেজ নামাবে; ব্যর্থ হলে কিছুই
+        // বদলাবে না)। কীবোর্ড চালু হলেই চেক হয় — অ্যাপ না
+        // খুললেও মুরাদের দেওয়া/তোলা প্যাকেজ ২৪ ঘণ্টায় পৌঁছাবে।
+        LicenseManager.syncLicenseIfDue(this)
     }
 
     override fun onCreateInputView(): View {

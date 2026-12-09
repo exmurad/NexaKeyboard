@@ -17,21 +17,22 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * v2.10.0 — প্যাকেজ + লাইসেন্স + ফ্রি ট্রায়াল + বিকাশ পেমেন্টের
+ * v2.10.0 — প্যাকেজ + লাইসেন্স + ফ্রি ট্রায়াল + বিকাশ/নগদ পেমেন্টের
  * স্ট্রাকচার (মুরাদের সিদ্ধান্ত, ৯ ডিসেম্বর ২০২৬)।
  *
  * প্যাকেজ (ডিফল্ট দাম — পরে কারেকশন হবে):
  *  Monthly ৳৯৯ · Yearly ৳৪৯৯ · Lifetime ৳৯৯৯
  * ফ্রি ট্রায়াল ৭ দিন, এক ডিভাইসে একবারই।
- * পেমেন্ট বিকাশে — আপাতত ম্যানুয়াল: ইউজার বিকাশে টাকা পাঠিয়ে
+ * পেমেন্ট বিকাশ/নগদে — আপাতত ম্যানুয়াল: ইউজার বিকাশ বা নগদে টাকা পাঠিয়ে
  * TrxID দেবে, মুরাদ যাচাই করে প্যাকেজ চালু করবেন; পরে বিকাশ
- * API বসানোর জায়গা রাখা আছে (submitBkashPayment-এর TODO)।
+ * API বসানোর জায়গা রাখা আছে (submitPayment-এর TODO)।
  *
- * লাইসেন্সের সত্যের উৎস আপাতত ফোনের ক্যাশ (SharedPreferences
- * "nexa_license"); Supabase কনফিগার হলে profiles/payments
- * টেবিলেও লেখা হয় (supabase-schema.sql দেখো)। সার্ভার
- * কনফিগার না থাকলে isPremium() সবসময় true — গেট খোলা,
- * কীবোর্ডের এখনকার আচরণ হুবহু এক থাকে।
+ * লাইসেন্সের সত্যের উৎস সার্ভার (v2.10.2 — দিনে একবার sync:
+ * syncLicenseIfDue); ফোনের ক্যাশ (SharedPreferences
+ * "nexa_license") শুধু শেষ-জানা কপি। Supabase কনফিগার হলে
+ * profiles/payments টেবিলেও লেখা হয় (supabase-schema.sql
+ * দেখো)। সার্ভার কনফিগার না থাকলে isPremium() সবসময় true —
+ * গেট খোলা, কীবোর্ডের এখনকার আচরণ হুবহু এক থাকে।
  *
  * বেসিক ফাংশন (টাইপিং/সাজেশন/টুলবার/ডিকশনারি/ক্লিপবোর্ড/
  * লেআউট/ভয়েসের ভেতরের লজিক) এই ফাইল ছোঁয় না — শুধু AI
@@ -114,7 +115,10 @@ object LicenseManager {
     fun isPremium(context: Context): Boolean {
         if (!ServerConfig.isConfigured) return true
         val pkg = storedPackage(context)
-        if (pkg == "lifetime") return true
+        // Insider: মুরাদের দেওয়া টেস্টার ক্যাটাগরি — কোনো মেয়াদ
+        // নেই, যতদিন না সরাবেন ততদিন প্রিমিয়াম (lifetime-এর মতো,
+        // কিন্তু "Lifetime" লেখা নয়)।
+        if (pkg == "lifetime" || pkg == "insider") return true
         val expiry = storedExpiryMs(context)
         if (expiry > 0 && expiry > System.currentTimeMillis()) return true
         return false
@@ -155,6 +159,110 @@ object LicenseManager {
             .apply()
     }
 
+    /** দিনে একবারের sync ব্যবধান (২৪ ঘণ্টা)। */
+    private const val SYNC_INTERVAL_MS = 86_400_000L
+
+    /**
+     * v2.10.2 — দিনে একবারের লাইসেন্স sync (মুরাদের নির্দেশ):
+     * অ্যাপ/কীবোর্ড চালুর সময় দেখে শেষ চেকের ২৪ ঘণ্টা পার
+     * হয়েছে কিনা — পার হলে সার্ভার থেকে নিজের profile
+     * (package, package_expiry) নামিয়ে ফোনের একই prefs-এ
+     * বসায়। মুরাদ কাউকে সরালে (package 'free' / রো মুছে
+     * দিলে) ২৪ ঘণ্টার মধ্যে তার ফোন থেকেও প্রিমিয়াম যায়।
+     * চেক ব্যর্থ হলে (নেট নেই, টাইমআউট, সার্ভার এরর) লাইসেন্স
+     * কাটে না — আগেরটাই থাকে, পরের চেকে আবার দেখে।
+     */
+    fun syncLicenseIfDue(context: Context) {
+        if (!ServerConfig.isConfigured) return
+        val last = prefs(context).getLong("last_license_sync_ms", 0L)
+        if (System.currentTimeMillis() - last < SYNC_INTERVAL_MS) return
+        doSyncLicense(context.applicationContext)
+    }
+
+    /** লগইনের পরপরই একবার sync (২৪ ঘণ্টার নিয়ম না মেনে) —
+     *  ensureProfile-এর শেষে চলে, তিন লগইন পথেই। */
+    fun syncLicenseNow(context: Context) {
+        if (!ServerConfig.isConfigured) return
+        doSyncLicense(context.applicationContext)
+    }
+
+    private fun doSyncLicense(context: Context) {
+        val session0 = AuthRepository.currentSession(context) ?: return
+        Thread {
+            try {
+                var session = session0
+                // access token-এর মেয়াদ (১ ঘণ্টা) পার হলে refresh।
+                if (session.expiresAtMs > 0 &&
+                    session.expiresAtMs <= System.currentTimeMillis()
+                ) {
+                    session = AuthRepository.refreshSession(context) ?: return@Thread
+                }
+                val (code, body) = AuthRepository.fetchOwnProfile(session)
+                if (code !in 200..299) return@Thread // ব্যর্থ: লাইসেন্স অপরিবর্তিত।
+                val arr = try {
+                    JSONArray(body ?: "[]")
+                } catch (e: Exception) {
+                    return@Thread
+                }
+                if (arr.length() == 0) {
+                    // রো নেই = সিস্টেম থেকে সরানো হয়েছে → প্রিমিয়াম নেই।
+                    applyServerLicense(context, "free", 0L)
+                } else {
+                    val row = arr.optJSONObject(0) ?: return@Thread
+                    val pkg = row.optString("package", "free")
+                    val expiryMs = parseExpiryMs(row.optString("package_expiry", null))
+                    applyServerLicense(context, pkg, expiryMs)
+                }
+                prefs(context).edit()
+                    .putLong("last_license_sync_ms", System.currentTimeMillis())
+                    .apply()
+            } catch (e: Exception) {
+                // নেট/পার্স এরর: লাইসেন্স কাটবে না, পরের চেকে আবার।
+            }
+        }.start()
+    }
+
+    /** সার্ভারের প্যাকেজ ফোনের prefs-এ বসাও। চালু ট্রায়ালকে
+     *  সার্ভারের 'free' দিয়ে মুছবে না — ট্রায়াল ফোনের জিনিস,
+     *  সার্ভার ওটা জানে না (ট্রায়াল নিজের মেয়াদে শেষ হবে)। */
+    private fun applyServerLicense(context: Context, pkg: String, expiryMs: Long) {
+        val p = prefs(context)
+        val localPkg = p.getString("package", "free") ?: "free"
+        val localExpiry = p.getLong("expiry_ms", 0L)
+        if (pkg == "free" && localPkg == "trial" &&
+            localExpiry > System.currentTimeMillis()
+        ) return
+        p.edit().putString("package", pkg).putLong("expiry_ms", expiryMs).apply()
+    }
+
+    /** Supabase timestamptz ("2026-12-09T10:00:00+00:00", ভগ্নাংশ
+     *  সেকেন্ডসহও হতে পারে) → মিলিসেকেন্ড; খালি/অচেনা হলে 0
+     *  (মেয়াদ নেই)। */
+    private fun parseExpiryMs(iso: String?): Long {
+        if (iso.isNullOrBlank()) return 0L
+        var s = iso.trim()
+        if (s.endsWith("Z")) s = s.dropLast(1) + "+00:00"
+        // ভগ্নাংশ সেকেন্ড (".123456") থাকলে বাদ দাও।
+        val dot = s.indexOf('.')
+        if (dot >= 0) {
+            var tz = s.indexOf('+', dot)
+            if (tz < 0) tz = s.indexOf('-', dot + 1)
+            s = if (tz >= 0) s.substring(0, dot) + s.substring(tz)
+                else s.substring(0, dot)
+        }
+        return try {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).parse(s)?.time ?: 0L
+        } catch (e: Exception) {
+            try {
+                val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                f.parse(s.take(19))?.time ?: 0L
+            } catch (e2: Exception) {
+                0L
+            }
+        }
+    }
+
     private fun formatDate(ms: Long): String =
         SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(ms))
 
@@ -164,6 +272,7 @@ object LicenseManager {
         val pkg = storedPackage(context)
         return when (pkg) {
             "lifetime" -> "Lifetime Premium ✓"
+            "insider" -> "Insider"
             "trial" -> {
                 val left = trialDaysLeft(context)
                 if (left > 0) "Free trial — $left day${if (left == 1L) "" else "s"} left"
@@ -180,7 +289,13 @@ object LicenseManager {
         }
     }
 
-    data class PendingPayment(val trxId: String, val packageId: String, val timeMs: Long)
+    data class PendingPayment(
+        val trxId: String,
+        val packageId: String,
+        val timeMs: Long,
+        /** "bkash" বা "nagad" — কোন মাধ্যমে পেমেন্ট করা হয়েছে। */
+        val method: String = "bkash"
+    )
 
     fun pendingPayments(context: Context): List<PendingPayment> {
         val raw = prefs(context).getString("pending_payments", null) ?: return emptyList()
@@ -193,7 +308,8 @@ object LicenseManager {
                     PendingPayment(
                         o.optString("trx_id"),
                         o.optString("package"),
-                        o.optLong("time_ms", 0L)
+                        o.optLong("time_ms", 0L),
+                        o.optString("method", "bkash")
                     )
                 )
             }
@@ -203,23 +319,28 @@ object LicenseManager {
         }
     }
 
+    /** পেমেন্ট মাধ্যমের দেখানোর নাম ("bkash"→bKash, "nagad"→Nagad)। */
+    fun methodName(method: String): String =
+        if (method == "nagad") "Nagad" else "bKash"
+
     /**
-     * বিকাশ পেমেন্ট জমা (ম্যানুয়াল পথ): TrxID ফোনে সেভ হয়
+     * বিকাশ/নগদ পেমেন্ট জমা (ম্যানুয়াল পথ): TrxID ফোনে সেভ হয়
      * (মুরাদ অ্যাপে দেখে যাচাই করবেন) আর Supabase কনফিগার
      * থাকলে payments টেবিলেও pending রো হিসেবে যায়।
      * TODO(v2.10.0-পরে): বিকাশ মার্চেন্ট API (tokenized
      * checkout) বসলে এখানেই অটো-ভেরিফাই হবে — তখন এই
      * ম্যানুয়াল জমার জায়গায় API কল বসবে।
      */
-    fun submitBkashPayment(
+    fun submitPayment(
         context: Context,
         trxId: String,
         packageId: String,
+        method: String,
         callback: (Boolean, String) -> Unit
     ) {
         val cleanTrx = trxId.trim()
         if (cleanTrx.isEmpty()) {
-            callback(false, "Enter the bKash transaction ID first")
+            callback(false, "Enter the ${methodName(method)} transaction ID first")
             return
         }
         val def = packageById(packageId)
@@ -229,9 +350,9 @@ object LicenseManager {
             callback(false, "Log in first, then submit the payment")
             return
         }
-        // ফোনে সেভ — মুরাদ পরে যাচাই করবেন।
+        // ফোনে সেভ — মুরাদ পরে যাচাই করবেন (মাধ্যমসহ)।
         val existing = pendingPayments(context).toMutableList()
-        existing.add(0, PendingPayment(cleanTrx, packageId, System.currentTimeMillis()))
+        existing.add(0, PendingPayment(cleanTrx, packageId, System.currentTimeMillis(), method))
         val arr = JSONArray()
         existing.take(20).forEach { p ->
             arr.put(
@@ -239,6 +360,7 @@ object LicenseManager {
                     .put("trx_id", p.trxId)
                     .put("package", p.packageId)
                     .put("time_ms", p.timeMs)
+                    .put("method", p.method)
             )
         }
         prefs(context).edit().putString("pending_payments", arr.toString()).apply()

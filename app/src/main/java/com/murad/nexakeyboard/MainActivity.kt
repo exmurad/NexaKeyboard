@@ -675,6 +675,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        // v2.10.2 — দিনে একবারের লাইসেন্স sync (২৪ ঘণ্টা পার
+        // হলে সার্ভার থেকে প্যাকেজ নামাবে; ব্যর্থ হলে কিছুই
+        // বদলাবে না)।
+        LicenseManager.syncLicenseIfDue(this)
+
         // ---------- 0. Microphone permission (v2.4) ----------
         // Voice typing needs RECORD_AUDIO at RUNTIME — declaring it in
         // the manifest alone is not enough, and no code ever asked for
@@ -1217,6 +1222,8 @@ class MainActivity : AppCompatActivity() {
     // ফাংশনে (টাইপিং/সাজেশন/টুলবার/ডিকশনারি/ক্লিপবোর্ড/
     // লেআউট/ভয়েসের ভেতরের লজিক) এই পেজ কিছু বদলায় না।
     private var accountSelectedPackage: String = "monthly"
+    // v2.10.2 — পেমেন্ট মাধ্যম: "bkash" বা "nagad"।
+    private var accountSelectedMethod: String = "bkash"
     private var accountMsgView: TextView? = null
 
     private fun isValidAccountEmail(email: String): Boolean {
@@ -1511,18 +1518,39 @@ class MainActivity : AppCompatActivity() {
             ) { v -> accountSelectedPackage = v }
             container.addView(packagesContainer)
 
-            // ----- bKash payment (manual TrxID) -----
-            container.addView(accountSectionTitle("PAY WITH BKASH"))
+            // ----- bKash / Nagad payment (manual TrxID, v2.10.2) -----
+            container.addView(accountSectionTitle("PAYMENT METHOD"))
+            val methodContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(
+                    this@MainActivity, R.drawable.bg_dark_panel
+                )
+            }
+            setupOptionRows(
+                methodContainer,
+                listOf(
+                    Triple("bkash", "bKash", "Personal — ${ServerConfig.BKASH_NUMBER}"),
+                    Triple("nagad", "Nagad", "Personal — ${ServerConfig.NAGAD_NUMBER}")
+                ),
+                accountSelectedMethod
+            ) { v ->
+                accountSelectedMethod = v
+                refreshAccountUi()
+            }
+            container.addView(methodContainer)
+            val methodLabel = LicenseManager.methodName(accountSelectedMethod)
+            container.addView(accountSectionTitle("PAY WITH ${methodLabel.uppercase()}"))
             val payCard = accountCard()
-            val bkashNumber = ServerConfig.BKASH_NUMBER
+            val payNumber = if (accountSelectedMethod == "nagad")
+                ServerConfig.NAGAD_NUMBER else ServerConfig.BKASH_NUMBER
             payCard.addView(accountText(
-                if (bkashNumber.isBlank()) {
-                    "Send money to this bKash number: (number will be added soon)"
+                if (payNumber.isBlank()) {
+                    "Send money to this $methodLabel number: (number will be added soon)"
                 } else {
-                    "Send money to this bKash number: $bkashNumber"
+                    "Send money to this $methodLabel number: $payNumber"
                 }, 14f, "#97A8B4"))
             val trxInput = EditText(this).apply {
-                hint = "bKash transaction ID (TrxID)"
+                hint = "$methodLabel transaction ID (TrxID)"
                 inputType = InputType.TYPE_CLASS_TEXT
                 setTextColor(Color.WHITE)
                 setHintTextColor(Color.parseColor("#97A8B4"))
@@ -1535,8 +1563,9 @@ class MainActivity : AppCompatActivity() {
                     accountMsg("Choose a package first", false); return@accountButton
                 }
                 accountMsg("Submitting…", true)
-                LicenseManager.submitBkashPayment(
-                    this, trxInput.text.toString(), accountSelectedPackage
+                LicenseManager.submitPayment(
+                    this, trxInput.text.toString(), accountSelectedPackage,
+                    accountSelectedMethod
                 ) { ok, m ->
                     accountMsg(m, ok)
                     if (ok) {
@@ -1557,7 +1586,7 @@ class MainActivity : AppCompatActivity() {
                 val trx = trxInput.text.toString().trim()
                 val text = URLEncoder.encode(
                     "NexaKeyboard ${def.name} package (৳${def.priceBdt}) — " +
-                    "bKash TrxID: ${if (trx.isEmpty()) "(not entered yet)" else trx}",
+                    "$methodLabel TrxID: ${if (trx.isEmpty()) "(not entered yet)" else trx}",
                     "UTF-8"
                 )
                 startActivity(Intent(
@@ -1580,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
                 pending.forEach { p ->
                     val def = LicenseManager.packageById(p.packageId)
                     pendingCard.addView(accountText(
-                        "${def?.name ?: p.packageId} — TrxID ${p.trxId} (pending verification)",
+                        "${LicenseManager.methodName(p.method)} — ${def?.name ?: p.packageId} — TrxID ${p.trxId} (pending verification)",
                         14f, "#97A8B4"))
                 }
                 container.addView(pendingCard)
