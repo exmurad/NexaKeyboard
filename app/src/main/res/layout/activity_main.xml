@@ -11,7 +11,7 @@
      VPN-style groups of rows with drill-in sub-pages, not the old
      flat controls. See the title below + the Settings section.
      - Home: keyboard status (enabled / current) + Enable/Choose
-       actions, Keyboard info rows (Languages, AI Writing Mode,
+       actions, Keyboard info rows (Languages, AI writing mode,
        Gemini API key), version line. NO big power button, NO map —
        those are VPN things; this is a keyboard's home page.
      - Dictionary: shortcuts + learned words, managed on
@@ -352,7 +352,7 @@
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
-                            android:src="@drawable/ic_edit_pencil"
+                            android:src="@drawable/ic_mode"
                             android:tint="#FFFFFF" />
 
                         <TextView
@@ -419,7 +419,7 @@
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
-                            android:src="@drawable/ic_key"
+                            android:src="@drawable/ic_keyhole"
                             android:tint="#FFFFFF" />
 
                         <TextView
@@ -449,7 +449,7 @@
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
-                            android:src="@drawable/ic_dark_mode"
+                            android:src="@drawable/ic_grid"
                             android:tint="#FFFFFF" />
 
                         <TextView
@@ -724,7 +724,7 @@
                             android:layout_width="24dp"
                             android:layout_height="24dp"
                             android:contentDescription="Suggestions learning"
-                            android:src="@drawable/ic_dictionary"
+                            android:src="@drawable/ic_book_plus"
                             android:tint="#FFFFFF" />
 
                         <LinearLayout
@@ -846,7 +846,7 @@
                             android:layout_width="24dp"
                             android:layout_height="24dp"
                             android:contentDescription="Backup dictionary"
-                            android:src="@drawable/ic_copy"
+                            android:src="@drawable/ic_download_box"
                             android:tint="#FFFFFF" />
 
                         <LinearLayout
@@ -903,7 +903,7 @@
                             android:layout_width="24dp"
                             android:layout_height="24dp"
                             android:contentDescription="Restore dictionary"
-                            android:src="@drawable/ic_paste"
+                            android:src="@drawable/ic_upload_box"
                             android:tint="#FFFFFF" />
 
                         <LinearLayout
@@ -1097,7 +1097,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="How to use the app"
-                                android:src="@drawable/ic_keyboard"
+                                android:src="@drawable/ic_book_open"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1140,7 +1140,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Keyboard isn't showing up"
-                                android:src="@drawable/ic_key"
+                                android:src="@drawable/ic_keyboard_alert"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1183,7 +1183,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Voice typing isn't working"
-                                android:src="@drawable/ic_mic"
+                                android:src="@drawable/ic_mic_off"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1295,7 +1295,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="About, legal and licences"
-                                android:src="@drawable/ic_text_fields"
+                                android:src="@drawable/ic_document_folded"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1602,7 +1602,7 @@ Check your internet connection — voice typing needs it."
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Microphone Permission"
+                                android:text="Microphone permission"
                                 android:textColor="#FFFFFF"
                                 android:textSize="16sp" />
 
@@ -1741,7 +1741,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Gemini API Key"
+                                    android:text="Gemini API key"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1768,7 +1768,7 @@ Check your internet connection — voice typing needs it."
                             android:layout_height="1dp"
                             android:background="#253C4A" />
 
-                        <!-- v2.8.5 — AI Writing Mode (Murad, 7 Dec):
+                        <!-- v2.8.5 — AI writing mode (Murad, 7 Dec):
                              same choice as the keyboard's Mode panel
                              (Original / Refine / Professional), in the
                              AI section of Settings (moved from Keyboard, v2.8.9).
@@ -1790,7 +1790,7 @@ Check your internet connection — voice typing needs it."
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="AI Writing Mode"
+                                android:contentDescription="AI writing mode"
                                 android:src="@drawable/ic_mode"
                                 android:tint="#FFFFFF" />
 
@@ -1804,7 +1804,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="AI Writing Mode"
+                                    android:text="AI writing mode"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1851,7 +1851,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Share voice log"
-                                android:src="@drawable/ic_text_fields"
+                                android:src="@drawable/ic_share"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -1864,7 +1864,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Share Voice Log"
+                                    android:text="Share voice log"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1920,7 +1920,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Enable keyboard"
-                                android:src="@drawable/ic_key"
+                                android:src="@drawable/ic_keyboard_add"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -1933,7 +1933,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Enable Keyboard"
+                                    android:text="Enable keyboard"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -1990,7 +1990,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Choose Keyboard"
+                                    android:text="Choose keyboard"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2047,7 +2047,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key Font Size"
+                                    android:text="Key font size"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2105,7 +2105,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Keyboard Height"
+                                    android:text="Keyboard height"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2163,7 +2163,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Number Row"
+                                    android:text="Number row"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2208,7 +2208,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Small symbols"
-                                android:src="@drawable/ic_askai"
+                                android:src="@drawable/ic_keycap"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -2221,7 +2221,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Touch And Hold Keys For Symbol"
+                                    android:text="Hold keys for symbol"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2280,7 +2280,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Theme presets"
-                                android:src="@drawable/ic_mode"
+                                android:src="@drawable/ic_theme_presets"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -2293,7 +2293,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Theme Presets"
+                                    android:text="Theme presets"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2351,7 +2351,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Dark Theme"
+                                    android:text="Dark theme"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2409,7 +2409,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key Color"
+                                    android:text="Key color"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2467,7 +2467,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key Shape"
+                                    android:text="Key shape"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2524,7 +2524,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Auto-correction"
-                                android:src="@drawable/ic_grammar"
+                                android:src="@drawable/ic_rewrite"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -2537,7 +2537,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Auto-Correction"
+                                    android:text="Auto-correction"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2620,7 +2620,7 @@ Check your internet connection — voice typing needs it."
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="Key Font Size"
+                            android:text="Key font size"
                             android:textColor="#FFFFFF"
                             android:textSize="20sp"
                             android:textStyle="bold" />
@@ -2734,7 +2734,7 @@ Check your internet connection — voice typing needs it."
                             android:orientation="vertical" />
                     </LinearLayout>
 
-                    <!-- AI Writing Mode -->
+                    <!-- AI writing mode -->
                     <LinearLayout
                         android:id="@+id/block_ai_writing_mode"
                         android:layout_width="match_parent"
@@ -2764,7 +2764,7 @@ Check your internet connection — voice typing needs it."
                         android:visibility="gone">
 
                         <!-- v2.8.3 — same row style as the Settings list:
-                             title + subtitle + Switch at the right. -->
+                             title + Switch at the right. -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -2779,32 +2779,18 @@ Check your internet connection — voice typing needs it."
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal"
-                                android:paddingTop="12dp"
-                                android:paddingBottom="12dp"
+                                android:paddingTop="4dp"
+                                android:paddingBottom="4dp"
                                 android:paddingStart="16dp"
                                 android:paddingEnd="16dp">
 
-                                <LinearLayout
+                                <TextView
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:text="Autocorrect Bangla"
-                                        android:textColor="#FFFFFF"
-                                        android:textSize="16sp" />
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="2dp"
-                                        android:text="Default: off"
-                                        android:textColor="#97A8B4"
-                                        android:textSize="14sp" />
-                                </LinearLayout>
+                                    android:text="বাংলা (বাংলাদেশ)"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
 
                                 <Switch
                                     android:id="@+id/switch_autocorrect_bangla"
@@ -2827,32 +2813,18 @@ Check your internet connection — voice typing needs it."
                                 android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal"
-                                android:paddingTop="12dp"
-                                android:paddingBottom="12dp"
+                                android:paddingTop="4dp"
+                                android:paddingBottom="4dp"
                                 android:paddingStart="16dp"
                                 android:paddingEnd="16dp">
 
-                                <LinearLayout
+                                <TextView
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:text="Autocorrect English"
-                                        android:textColor="#FFFFFF"
-                                        android:textSize="16sp" />
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="2dp"
-                                        android:text="Default: on"
-                                        android:textColor="#97A8B4"
-                                        android:textSize="14sp" />
-                                </LinearLayout>
+                                    android:text="English (US)"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
 
                                 <Switch
                                     android:id="@+id/switch_autocorrect_english"

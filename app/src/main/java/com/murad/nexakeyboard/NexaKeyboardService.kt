@@ -533,6 +533,11 @@ class NexaKeyboardService : InputMethodService() {
     // টার্গেট (একই জায়গায় বারবার লেআউট না করতে)।
     private var panelDragIndicatorView: View? = null
     private var panelDragLastTarget: Int? = null
+    // v2.10.9 (6) — টুলবার ড্র্যাগের ইনসারশন গাইড: প্যানেলের
+    // মতোই (panelDragIndicatorView দেখো) — টুলবারের ওপরে
+    // ভাসমান খাড়া দাগ + শেষ দেখানো টার্গেট।
+    private var toolbarDragIndicatorView: View? = null
+    private var toolbarDragLastTarget: Int? = null
     // v2.7.37 (7) — প্যানেল গ্রিডের কলাম সংখ্যা (featureGrid-এও
     // এই মানই — ৫ কলাম, v2.7.36 (3))।
     private val PANEL_GRID_COLUMNS = 5
@@ -1307,8 +1312,11 @@ class NexaKeyboardService : InputMethodService() {
         // বানাও: নইলে স্ট্রিপ থাকে না বলে কিবোর্ড ৩২dp ছোট
         // হয়ে যায় (মুরাদ, 6 Dec 11:45) — অপশন কিবোর্ডের
         // ভেতরেই খুলবে, সাইজ অপরিবর্তিত থাকবে (Mode প্যানেলের মতো)।
+        // v2.10.9 (7) — EMOJI মোডেও টুলবার/স্ট্রিপ বানাও
+        // (Clipboard-এর মতোই): ইমোজি প্যানেল টুলবারের নিচে
+        // খুলবে, টুলবার লুকাবে না।
         if (mode == Mode.BANGLA || mode == Mode.ENGLISH || mode == Mode.SYMBOLS ||
-            mode == Mode.CLIPBOARD) {
+            mode == Mode.CLIPBOARD || mode == Mode.EMOJI) {
             val toolbar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 // v2.7.23 (৯) — স্ট্রিপ দুই লাইনে বাড়লে মেনু/
@@ -1354,20 +1362,24 @@ class NexaKeyboardService : InputMethodService() {
             // থাকে; সেন্টারও সবসময় মাঝের পুরোটা (সাজেশনের
             // ফিট-হিসেব অপরিবর্তিত)।
             val stripSideW = stripSideWidthPx()
-            // v2.7.59 (3) — টুলবার প্রতিসাম্য: মেনু আইকনের কেন্দ্র
-            // বাম কিনারা থেকে L দূরে, মাইক আইকনের কেন্দ্র ডান কিনারা
-            // থেকে R দূরে; আইকনের মাপ আলাদা (মেনু ১৮/২০/২৩dp,
-            // মাইক ৩০dp) বলে L != R — টুলের সারিটা (R-L)/2 বামে
-            // সরাতে হয়, নইলে মেনু→প্রথম টুল আর শেষ টুল→মাইক
-            // দূরত্ব সমান হয় না (মুরাদের মাপা: ১৫২ বনাম ১৩৭)।
-            // মেনু বাটন (৪৮-shift)px, মাইক বাটন (৪৮+shift)px —
-            // দুই আইকনের অবস্থান (আয়তক্ষেত্র) একটুও নড়ে না,
-            // মোট চওড়া ৯৬dp-ই থাকে; সেন্টারও একইটুকু বামে সরে
-            // (সাজেশন/ভয়েস লেখায় ≤৩dp — চোখে পড়ে না)।
-            val symmetryShiftPx = Math.round(
-                ToolbarSymmetry.shiftDp(toolbarIconSizeDp().toFloat()) *
-                    resources.displayMetrics.density
-            ).coerceAtLeast(0)
+            // v2.10.9 (5) — টুলবার সমান-দূরত্ব: ৯টা আইকনই
+            // কেন্দ্র-থেকে-কেন্দ্র সমান দূরে থাকবে — মেনু→প্রথম
+            // টুল আর শেষ টুল→মাইকের ফাঁক (আগে ~৫২dp, মাঝের
+            // ~৩৬dp-র চেয়ে বড়) মাঝের ফাঁকের সমান হবে।
+            // মাঝের টুলগুলো ওজন-ভাগে সমান সেলে বসে, তাই ফাঁক
+            // S = মাঝের চওড়া / টুল-সংখ্যা; মেনু/মাইক আইকন
+            // বাটনের ভেতরে সরে কেন্দ্রে আসে (মেনু ডানে, মাইক
+            // বামে) — বাটনের কিনারা (৬dp / W-৬dp) আর চওড়া
+            // (৪৮dp) একটুও নড়ে না; v2.7.59-এর symmetryShift
+            // আর নেই (ToolbarSymmetry.uniformSpacingDp দেখো)।
+            val density = resources.displayMetrics.density
+            val uniformSpacing = ToolbarSymmetry.uniformSpacingDp(
+                screenWidthDp = resources.displayMetrics.widthPixels / density,
+                menuIconDp = toolbarIconSizeDp().toFloat(),
+                toolCount = toolbarOrder.size.coerceAtLeast(1)
+            )
+            val menuPadLeftPx = Math.round(uniformSpacing.menuPadLeftDp * density)
+            val micPadLeftPx = Math.round(uniformSpacing.micPadLeftDp * density)
             val menuButton = makeToolbarIconButton(
                 // v2.7.48 (2a) — CLIPBOARD মোডেও প্যানেল
                 // খোলা থাকে, তাই মেনু ✕ দেখায়।
@@ -1385,23 +1397,22 @@ class NexaKeyboardService : InputMethodService() {
             // বাম কিনারা; মাইক বাটনের ডান কিনারা W-৬dp = "০"-র
             // ডান কিনারা (নিচে root.addView-এ টুলবারের ২dp
             // সাইড ইনসেট দেখো — root প্যাডিং ৪dp + ২dp = ৬dp,
-            // কি-রো-র মতোই)। আইকনের কিনারা এখন বাটনের ভেতরে
-            // ২dp: মেনু আইকন ৮dp-তে, মাইক আইকন W-৮dp-তে —
-            // v2.10.3-এর আইকন-কিনারা মেলানোটা ভুল প্রমাণিত
-            // হয়েছে, বাটনের কিনারাই আসল মার্জিন। বাংলায় একই
-            // হিসেবে মেনু প্রথম স্বরবর্ণ অ-র উপরে, মাইক শেষ
-            // স্বরবর্ণ ঔ-র উপরে সমানভাবে বসে।
-            // v2.7.52 (1) — মেনু আইকন toolbarIconSizeDp() আকারে:
-            // বাম কিনারা ৬dp-ই থাকে (আয়তক্ষেত্রের বাম বর্ডার),
-            // ডান/উপর/নিচ প্যাডিং আইকনের মাপে বদলায়।
+            // কি-রো-র মতোই)। v2.10.3-এর আইকন-কিনারা মেলানোটা
+            // ভুল প্রমাণিত হয়েছে, বাটনের কিনারাই আসল মার্জিন।
+            // v2.10.9 (5) — আইকন আর কিনারায় নয়: সমান-দূরত্বের
+            // জন্য মেনু/মাইক আইকন বাটনের ভেতরে সরে (উপরে
+            // uniformSpacing-এর প্যাডিং দেখো)।
+            // v2.7.52 (1) — মেনু আইকন toolbarIconSizeDp() আকারে;
+            // বাটনের বাম কিনারা ৬dp-ই থাকে, আইকনের বাম প্যাডিং
+            // এখন uniformSpacing থেকে (v2.10.9 (5))।
             // v2.7.52-MENU-ICON-SCALE
             val menuIconDp = toolbarIconSizeDp()
             val menuPadV = (32 - menuIconDp) / 2
-            menuButton.setPadding(dp(2), dp(menuPadV), dp(48 - 2 - menuIconDp) - symmetryShiftPx, dp(32 - menuIconDp - menuPadV))
+            menuButton.setPadding(menuPadLeftPx, dp(menuPadV), dp(48) - menuPadLeftPx - dp(menuIconDp), dp(32 - menuIconDp - menuPadV))
             menuButtonView = menuButton
             toolbar.addView(
                 menuButton,
-                LinearLayout.LayoutParams(stripSideW - symmetryShiftPx, dp(32))
+                LinearLayout.LayoutParams(stripSideW, dp(32))
             )
             for (item in toolbarOrder) {
                 val type = toolbarItemType(item) ?: continue
@@ -1667,9 +1678,10 @@ class NexaKeyboardService : InputMethodService() {
             // ripple=false বাদ গেল।
             val micButton = makeToolbarIconButton(R.drawable.ic_mic_big, 0) { toggleVoiceTyping() }
             // v2.10.8 — মাইক বাটনের ডান কিনারা W-৬dp = "০"-র
-            // ডান কিনারা (টুলবারের ২dp সাইড ইনসেট); আইকন
-            // (৩০dp, ডান প্যাডিং ২dp) বাটনের ভেতরে W-৮dp-তে।
-            micButton.setPadding(dp(16) + symmetryShiftPx, dp(0), dp(2), dp(0))
+            // ডান কিনারা (টুলবারের ২dp সাইড ইনসেট)।
+            // v2.10.9 (5) — মাইক আইকন (৩০dp) বাটনের ভেতরে
+            // বামে সরে — সমান-দূরত্বের প্যাডিং (উপরে দেখো)।
+            micButton.setPadding(micPadLeftPx, dp(0), dp(48) - micPadLeftPx - dp(30), dp(0))
             micButton.setOnLongClickListener {
                 cancelVoiceTyping()
                 true
@@ -1694,10 +1706,30 @@ class NexaKeyboardService : InputMethodService() {
             aiBusyKey?.let { startAiBusy(it) }
             toolbar.addView(
                 micButton,
-                LinearLayout.LayoutParams(stripSideW + symmetryShiftPx, dp(32))
+                LinearLayout.LayoutParams(stripSideW, dp(32))
             )
             toolbarView = toolbar
             toolbar.setOnDragListener { _, event -> onToolbarDrag(event) }
+            // v2.10.9 (6) — টুলবার ড্র্যাগের ইনসারশন গাইড:
+            // প্যানেলের panelFrame-এর মতোই — টুলবারকে
+            // FrameLayout-এ মুড়ে তার ওপরে ৩dp চওড়া খাড়া দাগ
+            // (textColor) ভাসাও; টুলবারের নিজের লেআউট নড়ে
+            // না, ২dp সাইড ইনসেট এখন ফ্রেমের (নিচে দেখো)।
+            val toolbarDragIndicator = View(this).apply {
+                setBackgroundColor(textColor())
+                visibility = View.GONE
+            }
+            toolbarDragIndicatorView = toolbarDragIndicator
+            val toolbarFrame = FrameLayout(this).apply {
+                addView(
+                    toolbar,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+                addView(toolbarDragIndicator)
+            }
 
             // v2.7.5 — ফিচার প্যানেল: টুলবারের নিচে খোলে
             // (অক্ষরের সারির জায়গায়) — মেনু চাপলে টুলবার
@@ -1714,12 +1746,13 @@ class NexaKeyboardService : InputMethodService() {
             // ৬dp-তে, মাইক বাটনের ডান কিনারা W-৬dp-তে — কি-রো
             // (root প্যাডিং ৪dp + কি-মার্জিন ২dp)-র মতোই।
             // দুই পাশে সমান ইনসেট বলে ভেতরের প্রতিসাম্য
-            // (v2.7.59: মেনু→প্রথম টুল = শেষ টুল→মাইক)
-            // অপরিবর্তিত — মেনু/মাইক বাটনের চওড়া আর
-            // symmetryShiftPx একটুও বদলায়নি, শুধু মাঝের
-            // টুলগুলো মোট ৪dp সরু হলো (ওজন-ভাগে)।
+            // অপরিবর্তিত — মেনু/মাইক বাটনের চওড়া (৪৮dp)
+            // একটুও বদলায়নি, শুধু মাঝের টুলগুলো মোট ৪dp
+            // সরু হলো (ওজন-ভাগে)। v2.10.9 (5) — ভেতরের
+            // দূরত্ব এখন সবাই সমান (মেনু→প্রথম টুল =
+            // শেষ টুল→মাইক = মাঝের ফাঁক)।
             root.addView(
-                toolbar,
+                toolbarFrame,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3116,7 +3149,7 @@ class NexaKeyboardService : InputMethodService() {
         "paste" -> R.drawable.ic_paste
         "copy" -> R.drawable.ic_copy
         "cut" -> R.drawable.ic_cut
-        "settings" -> R.drawable.ic_settings
+        "settings" -> R.drawable.ic_wrench
         // v2.7.4 — Rewrite/Undo/Redo আগে টেক্সট গ্লিফ (↻/↩/↪)
         // ছিল — ছোট আর চিকন দেখাত; এখন মোটা vector আইকন।
         "rewrite" -> R.drawable.ic_rewrite
@@ -3665,6 +3698,7 @@ class NexaKeyboardService : InputMethodService() {
         val toolbar = toolbarView ?: return false
         when (event.action) {
             android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                toolbarDragLastTarget = null
                 if (event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true) {
                     toolbar.setBackgroundColor(specialBg())
                     return true
@@ -3675,29 +3709,33 @@ class NexaKeyboardService : InputMethodService() {
                 toolbar.setBackgroundColor(specialBg())
                 return true
             }
+            android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                // v2.10.9 (6) — প্যানেলের মতো ইনসারশন গাইড:
+                // toolbarDropTarget-এর হিসাবেই দাগের জায়গা,
+                // তাই দাগ = ড্রপের জায়গা। একই টার্গেটে বারবার
+                // লেআউট করো না।
+                val target = toolbarDropTarget(event.x + xOffset)
+                if (target != toolbarDragLastTarget) {
+                    toolbarDragLastTarget = target
+                    showToolbarDragIndicator(target)
+                }
+                return true
+            }
             android.view.DragEvent.ACTION_DRAG_EXITED -> {
                 toolbar.setBackgroundColor(bgColor())
+                hideToolbarDragIndicator()
                 return true
             }
             android.view.DragEvent.ACTION_DROP -> {
                 toolbar.setBackgroundColor(bgColor())
+                hideToolbarDragIndicator()
                 val itemKey = event.clipData?.getItemAt(0)?.text?.toString() ?: return true
                 if (itemKey !in SettingsStore.TOOLBAR_ITEMS) return true
-                // ছাড়ার x থেকে বারের কোন জায়গায় বসবে বের করো:
-                // v2.7.7 — টুলবারের children এখন [মেনু][আইটেম…]
-                // [মাঝের কন্টেইনার][মাইক], তাই পুরনো index-গণনা
-                // (1 until childCount-1) আর চলে না — শুধু আসল
-                // আইটেম ভিউগুলোর x দেখে বসাও (xOffset = ড্র্যাগ
-                // লিসনার যে ভিউতে লাগানো তার x; মাঝের
-                // কন্টেইনার থেকে এলে তার x যোগ হয়)।
+                // ছাড়ার x থেকে বারের কোন জায়গায় বসবে
+                // (toolbarDropTarget দেখো — ড্র্যাগের দাগের
+                // হিসাবও একই, তাই দাগ = ড্রপের জায়গা)।
                 val dropX = event.x + xOffset
-                var insertAt = toolbarOrder.size
-                for ((idx, child) in toolbarButtonViews.values.withIndex()) {
-                    if (dropX < child.x + child.width / 2f) {
-                        insertAt = idx
-                        break
-                    }
-                }
+                val insertAt = toolbarDropTarget(dropX)
                 // v2.7.13 (৬) — টুলবারে সর্বোচ্চ ৫টা টুল: প্যানেল
                 // থেকে নতুন আইটেম (আগে ছিল না) যোগ হবে না —
                 // টোস্ট দেখাবে; ভেতরে রিঅর্ডার (আগে থেকে থাকা
@@ -3707,9 +3745,6 @@ class NexaKeyboardService : InputMethodService() {
                     toast("সর্বোচ্চ ৭টা টুল রাখা যাবে") // v2.7.52 (5) — v2.7.52-MAX7-BN
                     return true
                 }
-                // v2.10.3 — Emoji ফিক্সড প্রথম: কোনো আইটেম
-                // তার আগে (index 0-তে) বসবে না।
-                if ("emoji" in toolbarOrder && insertAt == 0) insertAt = 1
                 val newOrder = toolbarOrder.toMutableList()
                 newOrder.remove(itemKey)
                 newOrder.add(insertAt.coerceIn(0, newOrder.size), itemKey)
@@ -3725,6 +3760,7 @@ class NexaKeyboardService : InputMethodService() {
             }
             android.view.DragEvent.ACTION_DRAG_ENDED -> {
                 toolbar.setBackgroundColor(bgColor())
+                hideToolbarDragIndicator()
                 return true
             }
             else -> return false
@@ -3874,6 +3910,66 @@ class NexaKeyboardService : InputMethodService() {
     private fun hidePanelDragIndicator() {
         panelDragIndicatorView?.visibility = View.GONE
         panelDragLastTarget = null
+    }
+
+    /** v2.10.9 (6) — ড্রপের x থেকে বারের কোন জায়গায় (raw
+     *  insert index) বসবে: DROP-এর হিসাব আর ড্র্যাগের দাগের
+     *  হিসাব একই ফাংশন — দাগ যেখানে, ড্রপ সেখানেই।
+     *  v2.7.7 — টুলবারের children এখন [মেনু][আইটেম…]
+     *  [মাঝের কন্টেইনার][মাইক], তাই পুরনো index-গণনা
+     *  (1 until childCount-1) আর চলে না — শুধু আসল
+     *  আইটেম ভিউগুলোর x দেখে বসাও (xOffset = ড্র্যাগ
+     *  লিসনার যে ভিউতে লাগানো তার x; মাঝের কন্টেইনার
+     *  থেকে এলে তার x যোগ হয়)।
+     *  v2.10.3 — Emoji ফিক্সড প্রথম: কোনো আইটেম তার আগে
+     *  (index 0-তে) বসবে না। */
+    private fun toolbarDropTarget(dropX: Float): Int {
+        var insertAt = toolbarOrder.size
+        for ((idx, child) in toolbarButtonViews.values.withIndex()) {
+            if (dropX < child.x + child.width / 2f) {
+                insertAt = idx
+                break
+            }
+        }
+        if ("emoji" in toolbarOrder && insertAt == 0) insertAt = 1
+        return insertAt
+    }
+
+    /** v2.10.9 (6) — টুলবারের ইনসারশন গাইডের x (টুলবার-
+     *  কোঅর্ডিনেটে, px): insertAt সীমানার বাম কিনারা — প্রথম
+     *  টুলের বামে, দুই টুলের মাঝে, বা শেষ টুলের ডানে। টুল না
+     *  থাকলে null — দাগ দেখানো যায় না। */
+    private fun toolbarIndicatorX(insertAt: Int): Int? {
+        val children = toolbarButtonViews.values.toList()
+        if (children.isEmpty()) return null
+        return when {
+            insertAt <= 0 -> children.first().x.toInt()
+            insertAt >= children.size -> {
+                val last = children.last()
+                (last.x + last.width).toInt()
+            }
+            else -> children[insertAt].x.toInt()
+        }
+    }
+
+    /** v2.10.9 (6) — টুলবারের ইনসারশন গাইড দেখাও (প্যানেলের
+     *  showPanelDragIndicator-এর মতোই: ৩dp চওড়া, textColor —
+     *  কালো/সাদা দুই ব্যাকগ্রাউন্ডেই চোখে পড়ে); লুকানো = GONE
+     *  + টার্গেট রিসেট। দাগ টুলবারের পুরো ৩২dp উচ্চতা জুড়ে। */
+    private fun showToolbarDragIndicator(insertAt: Int) {
+        val x = toolbarIndicatorX(insertAt) ?: return
+        val toolbar = toolbarView ?: return
+        val v = toolbarDragIndicatorView ?: return
+        val h = toolbar.height.takeIf { it > 0 } ?: dp(32)
+        v.layoutParams = FrameLayout.LayoutParams(dp(3), h).apply {
+            leftMargin = x - dp(1)
+            topMargin = 0
+        }
+        v.visibility = View.VISIBLE
+    }
+    private fun hideToolbarDragIndicator() {
+        toolbarDragIndicatorView?.visibility = View.GONE
+        toolbarDragLastTarget = null
     }
 
     /** v2.7.12 (৪) — প্যানেলের ড্রপ-জায়গা থেকে কোন অবস্থানে
@@ -4375,11 +4471,12 @@ class NexaKeyboardService : InputMethodService() {
         val gridScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                // v2.7.46 (4) — ইমোজি মোডে টুলবার/স্ট্রিপ (৩২dp) নেই,
-                // তাই গ্রিড ৩২dp লম্বা: মোট উচ্চতা অক্ষরের কীবোর্ডের
-                // সমান (৩২+২৩০+১২dp) — কীবোর্ড আর নিচে নামে না।
+                // v2.10.9 (7) — টুলবার/স্ট্রিপ (৩২dp) এখন ইমোজি
+                // মোডেও আছে, তাই v2.7.46 (4)-এর +৩২dp ক্ষতিপূরণ
+                // তোলা হলো: মোট উচ্চতা অক্ষরের কীবোর্ডের সমান —
+                // কীবোর্ড আর নিচে নামে না।
                 // v2.7.50 (7) — ট্যাব-সারির (এক সারি) জায়গা কমানো।
-                rowsAreaHeightPx() - 2 * rowPx + dp(32) - emojiHeaderH - dp(2)
+                rowsAreaHeightPx() - 2 * rowPx - emojiHeaderH - dp(2)
             )
             addView(grid)
         }
@@ -5873,10 +5970,21 @@ class NexaKeyboardService : InputMethodService() {
                 refreshKeyboard()
             }
             SpecialKey.EMOJI -> {
-                flushPending()
-                mode = Mode.EMOJI
-                toolbarPanelOpen = false
-                refreshKeyboard()
+                // v2.10.9 (7) — টগল (Clipboard-এর মতো,
+                // v2.7.62 (1)): ইমোজি খোলা থাকলে দ্বিতীয়
+                // ট্যাপে বন্ধ হয়ে অক্ষরের কীবোর্ডে ফেরে
+                // (closePanelMode: mode = lastLangMode);
+                // বন্ধ থাকলে খোলে — টুলবারসহ।
+                if (mode == Mode.EMOJI) {
+                    flushPending()
+                    closePanelMode()
+                } else {
+                    flushPending()
+                    mode = Mode.EMOJI
+                    modePanelOpen = false
+                    toolbarPanelOpen = false
+                    refreshKeyboard()
+                }
             }
             SpecialKey.CLIPBOARD -> {
                 // v2.7.62 (1) — টগল: Clipboard খোলা থাকলে
@@ -8225,7 +8333,9 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.48 (2a) — Clipboard মোডে স্ট্রিপে
         // সবসময় টুলবার (MENUS): টাইপিং/সাজেশন/চিপ নয় —
         // নইলে পুরনো সাজেশন বা কপি-চিপ টুল লুকিয়ে ফেলত।
-        if (mode == Mode.CLIPBOARD) return StripState.MENUS
+        // v2.10.9 (7) — EMOJI মোডেও তাই: সাজেশন/চিপ
+        // ইমোজি বাটন লুকিয়ে ফেললে দ্বিতীয় ট্যাপে বন্ধ করা যেত না।
+        if (mode == Mode.CLIPBOARD || mode == Mode.EMOJI) return StripState.MENUS
         // v2.7.25 (F4) — শব্দ খালি + ফিল্ড অপঠনযোগ্য হলে
         // stale ভিউ-টেক্সট দেখে SUGGESTIONS-এ যেও না —
         // সরাসরি MENUS (voice-চেকগুলো আগেই হয়ে গেছে)।

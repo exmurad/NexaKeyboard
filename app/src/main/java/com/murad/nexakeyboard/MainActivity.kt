@@ -1002,28 +1002,28 @@ class MainActivity : AppCompatActivity() {
 
         // ---------- v2.8.2 — Settings rows open their sub-page ----------
         findViewById<LinearLayout>(R.id.row_key_font_size).setOnClickListener {
-            openSettingsSub(R.id.block_key_font_size, "Key Font Size")
+            openSettingsSub(R.id.block_key_font_size, "Key font size")
         }
         findViewById<LinearLayout>(R.id.row_keyboard_height).setOnClickListener {
-            openSettingsSub(R.id.block_keyboard_height, "Keyboard Height")
+            openSettingsSub(R.id.block_keyboard_height, "Keyboard height")
         }
         findViewById<LinearLayout>(R.id.row_theme_preset).setOnClickListener {
-            openSettingsSub(R.id.block_theme_preset, "Theme Presets")
+            openSettingsSub(R.id.block_theme_preset, "Theme presets")
         }
         findViewById<LinearLayout>(R.id.row_key_colour).setOnClickListener {
-            openSettingsSub(R.id.block_key_colour, "Key Color")
+            openSettingsSub(R.id.block_key_colour, "Key color")
         }
         findViewById<LinearLayout>(R.id.row_key_shape).setOnClickListener {
-            openSettingsSub(R.id.block_key_shape, "Key Shape")
+            openSettingsSub(R.id.block_key_shape, "Key shape")
         }
         findViewById<LinearLayout>(R.id.row_autocorrect).setOnClickListener {
-            openSettingsSub(R.id.block_autocorrect, "Auto-Correction")
+            openSettingsSub(R.id.block_autocorrect, "Auto-correction")
         }
         findViewById<LinearLayout>(R.id.row_api_key).setOnClickListener {
-            openSettingsSub(R.id.block_api_key, "Gemini API Key")
+            openSettingsSub(R.id.block_api_key, "Gemini API key")
         }
         findViewById<LinearLayout>(R.id.row_ai_writing_mode).setOnClickListener {
-            openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
+            openSettingsSub(R.id.block_ai_writing_mode, "AI writing mode")
         }
         // v2.10.0 — Account (login + packages).
         findViewById<LinearLayout>(R.id.row_account).setOnClickListener {
@@ -1076,7 +1076,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.home_tile_writing).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
+            openSettingsSub(R.id.block_ai_writing_mode, "AI writing mode")
         }
         findViewById<LinearLayout>(R.id.home_tile_dictionary).setOnClickListener {
             showPage(1)
@@ -1085,11 +1085,11 @@ class MainActivity : AppCompatActivity() {
         // 9 Dec): opens Settings -> Gemini API key page.
         findViewById<LinearLayout>(R.id.home_tile_apikey).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_api_key, "Gemini API Key")
+            openSettingsSub(R.id.block_api_key, "Gemini API key")
         }
         findViewById<LinearLayout>(R.id.home_tile_theme).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_theme_preset, "Theme Presets")
+            openSettingsSub(R.id.block_theme_preset, "Theme presets")
         }
 
         // v2.8.6 — Dictionary tab: "Add shortcut" is a row in the

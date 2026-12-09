@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Item 1 (icon dedup): open book outline with page lines. -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M12,5 C9.5,3.2 6.5,2.8 4,3.6 C2.6,4 2,5 2,5 V19 C2,19 3,17.8 5,17.4 C7.5,16.9 10,17.6 12,19 C14,17.6 16.5,16.9 19,17.4 C21,17.8 22,19 22,19 V5 C22,5 21.4,4 20,3.6 C17.5,2.8 14.5,3.2 12,5 Z M4.2,5.4 C6.2,4.9 8.6,5.1 10,6.3 V16.6 C8.6,15.5 6.2,15.3 4.2,15.7 Z M19.8,5.4 C17.8,4.9 15.4,5.1 14,6.3 V16.6 C15.4,15.5 17.8,15.3 19.8,15.7 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M6,8.5 H9 M6,11.5 H9 M15,8.5 H18 M15,11.5 H18" />
+</vector>

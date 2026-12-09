@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Item 1 (icon dedup): keyhole for the Home API Key tile. -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M12,2.5 C15.2,2.5 17.7,5 17.7,8.2 C17.7,10.1 16.8,11.8 15.3,12.8 L18.2,19.3 C18.6,20.1 18,21 17.1,21 L6.9,21 C6,21 5.4,20.1 5.8,19.3 L8.7,12.8 C7.2,11.8 6.3,10.1 6.3,8.2 C6.3,5 8.8,2.5 12,2.5 Z" />
+</vector>
