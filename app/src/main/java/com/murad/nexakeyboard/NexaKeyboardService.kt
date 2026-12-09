@@ -6755,7 +6755,7 @@ class NexaKeyboardService : InputMethodService() {
                 liveVoice?.cancel()
                 liveVoice = null
                 liveVoiceActive = false
-                commitVoiceTextNow(liveFinal!!, commitSessionAtStop)
+                val committedLive = commitVoiceTextNow(liveFinal!!, commitSessionAtStop)
                 // v2.9.10 — Live ফাইনাল (outputTranscription/
                 // modelTurn) ইতিমধ্যে দাঁড়ি-সহ পরিষ্কার লেখা —
                 // আলাদা Refine REST কল অপ্রয়োজনীয় (v2.9.9-এর
@@ -6764,7 +6764,7 @@ class NexaKeyboardService : InputMethodService() {
                 // ফাইল-পথের লেখায় commitVoiceBuffer-এর refine
                 // আগের মতোই চলবে।
                 if (key.isNotBlank() && SettingsStore.tone(this) == "Professional") {
-                    refineCommittedInBackground(liveFinal.trim(), key, commitSessionAtStop)
+                    refineCommittedInBackground(committedLive, key, commitSessionAtStop)
                 } else {
                     voiceDiag("REFINE skipped — Live final already clean (mode=${SettingsStore.tone(this)})")
                 }
@@ -6962,9 +6962,27 @@ class NexaKeyboardService : InputMethodService() {
      *  পরিষ্কার); Professional মোডে refine ব্যাকগ্রাউন্ডে
      *  হয়ে পরে বদলাবে (refineCommittedInBackground দেখো)। কী না
      *  থাকলে লোকাল যতিচিহ্নসহ Live ফাইনাল লেখাই চূড়ান্ত। */
-    private fun commitVoiceTextNow(text: String, commitSessionAtStop: Int) {
+    /** v2.9.14 — শেষ অক্ষর যতিচিহ্ন কিনা
+     *  (applyLocalPunctuation-এর সেট)। */
+    private fun hasTrailingPunctuation(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        val last = t.last()
+        return last == '.' || last == '।' || last == '!' ||
+            last == '?' || last == '…' || last == ','
+    }
+
+    private fun commitVoiceTextNow(text: String, commitSessionAtStop: Int): String {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return clean
+        // v2.9.14 — Live ফাইনালে লোকাল যতিচিহ্ন: কাঁচা
+        // ট্রান্সক্রিপ্ট (যতিচিহ্নহীন) এলে শেষে দাঁড়ি/
+        // ফুলস্টপ বসাও — ফোনের ভেতরেই, সার্ভারে নয়।
+        // যতিচিহ্নসহ ফাইনাল হুবহু থাকবে (ডাবল দাঁড়ি নয়)।
+        // ফেরত: আসলে যা বসানো হবে (Professional refine-এর
+        // replace-চেক ওই লেখাটাই খুঁজবে)।
+        val committed = if (hasTrailingPunctuation(clean)) clean
+            else punctuateVoiceBuffer(listOf(clean), isBanglaSpoken(clean))
         voiceFileHandler.post {
             if (commitSessionAtStop != voiceCommitSession) return@post
             voiceStopping = false
@@ -6984,16 +7002,17 @@ class NexaKeyboardService : InputMethodService() {
                 // লেখাই চূড়ান্ত।
                 toast("No Gemini key — voice text kept as heard (set a key in Settings for AI refine)")
                 pushUndoSnapshot()
-                ic.commitText("${punctuateVoiceBuffer(listOf(clean), isBanglaSpoken(clean))} ", 1)
+                ic.commitText("$committed ", 1)
                 stopMicAnimation()
                 updateSuggestions()
                 return@post
             }
             pushUndoSnapshot()
-            ic.commitText("$clean ", 1)
+            ic.commitText("$committed ", 1)
             stopMicAnimation()
             updateSuggestions()
         }
+        return committed
     }
 
     /** v2.9.6 — বক্সে বসা ভয়েস লেখা পরে বদলানো (re-hear /

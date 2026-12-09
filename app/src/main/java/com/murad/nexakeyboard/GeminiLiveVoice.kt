@@ -299,6 +299,17 @@ class LiveTranscriptBuilder {
         cleanParts.append(text)
     }
 
+    /** v2.9.14 — outputTranscription এসেছে কিনা (AUDIO মোডে
+     *  যতিচিহ্নের উৎস)। ENDING-এর অপেক্ষা কমানোর শর্তে লাগে। */
+    var outputTranscriptionSeen = false
+        private set
+
+    fun addOutputTranscription(text: String) {
+        if (text.isEmpty()) return
+        outputTranscriptionSeen = true
+        addClean(text)
+    }
+
     fun updateInterim(text: String) {
         interim = text.trim()
     }
@@ -739,6 +750,11 @@ class GeminiLiveVoice(
         // মতো (we1/qe/ve1) setupComplete-র জন্য অনির্দিষ্টকাল
         // অপেক্ষা — সকেট এরর/close এলে তবেই ল্যাডার এগোবে।
         const val TURN_WAIT_MS = 3000L // activityEnd -> turnComplete/final
+        // v2.9.14 — ট্রান্সক্রিপ্ট জমে গেছে আর outputTranscription
+        // এখনো আসেনি: মডেলের কথার-উত্তরের জন্য পুরো ৩ সেকেন্ড
+        // নয় — ~১.৫ সেকেন্ডেই ফাইনাল (লোকাল যতিচিহ্ন শেষের
+        // দাঁড়িটা দেবে)।
+        const val TURN_WAIT_WITH_TRANSCRIPT_MS = 1500L
     }
 
     @Volatile private var state = LiveState.IDLE
@@ -1138,16 +1154,25 @@ class GeminiLiveVoice(
         val socket = ws
         var finalText = transcript.finalText
         if (socket != null) {
-            val deadline = System.currentTimeMillis() + TURN_WAIT_MS
+            val waitStart = System.currentTimeMillis()
+            var deadline = waitStart + TURN_WAIT_MS
             while (running && System.currentTimeMillis() < deadline && !turnCompleteSeen) {
                 try {
                     val msg = socket.readTextMessage() ?: break
                     handleMessage(msg)
                     if (turnCompleteSeen) break
                 } catch (e: SocketTimeoutException) {
-                    continue
+                    // fall through to the short-wait check below
                 } catch (e: Exception) {
                     break
+                }
+                // v2.9.14 — ট্রান্সক্রিপ্ট জমে গেছে আর
+                // outputTranscription এখনো আসেনি: পুরো ৩
+                // সেকেন্ড নয়, ~১.৫ সেকেন্ডেই ফাইনাল।
+                // ট্রান্সক্রিপ্ট এখনো খালি হলে আগের অপেক্ষাই
+                // থাকবে (নাজ-পথ/ফাইল ফলব্যাক অপরিবর্তিত)।
+                if (transcript.liveText.isNotBlank() && !transcript.outputTranscriptionSeen) {
+                    deadline = minOf(deadline, waitStart + TURN_WAIT_WITH_TRANSCRIPT_MS)
                 }
             }
             // v2.9.6 — টার্ন শেষ হয়নি, চূড়ান্ত লেখাও নেই:
@@ -1281,7 +1306,7 @@ class GeminiLiveVoice(
             }
         }
         val outTx = MiniJson.getPath(sc, "outputTranscription", "text") as? String
-        if (!outTx.isNullOrEmpty()) transcript.addClean(outTx)
+        if (!outTx.isNullOrEmpty()) transcript.addOutputTranscription(outTx)
         if (MiniJson.getPath(sc, "turnComplete") == true) {
             turnCompleteSeen = true
             diag("LIVE turnComplete")
