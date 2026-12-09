@@ -59,6 +59,9 @@ object AuthRepository {
         /** Supabase ইমেইল কনফার্মেশন চায় — সেশন এখনো আসেনি;
          *  ইউজারকে ইমেইলের লিংকে ক্লিক করতে হবে। */
         object NeedsEmailConfirmation : AuthResult()
+        /** v2.10.3 — ওই ইমেইলে অ্যাকাউন্ট আগেই খোলা আছে
+         *  (signup উত্তরে user.identities খালি)। */
+        object AlreadyExists : AuthResult()
         data class Fail(val reason: String) : AuthResult()
     }
 
@@ -133,6 +136,11 @@ object AuthRepository {
                 ?: JSONObject(body ?: "").optString("message")
         } catch (e: Exception) {
             ""
+        }
+        // v2.10.3 — কনফার্মেশন বন্ধ থাকলে আগে থেকে থাকা ইমেইলে
+        // GoTrue 400 "User already registered" দেয়।
+        if (msg?.contains("already registered", ignoreCase = true) == true) {
+            return "Account already exists — log in with your password"
         }
         val detail = if (!msg.isNullOrBlank()) " — ${msg.take(120)}" else ""
         return when (code) {
@@ -219,7 +227,15 @@ object AuthRepository {
             session.accessToken
         )
 
-    fun signUp(context: Context, email: String, password: String, callback: (AuthResult) -> Unit) {
+    /** signup উত্তরে user.identities খালি = ওই ইমেইলে অ্যাকাউন্ট
+     *  আগেই খোলা আছে (GoTrue নতুন ইউজারে একটা identity দেয়)। */
+    private fun isAlreadyRegistered(root: JSONObject): Boolean {
+        val user = root.optJSONObject("user") ?: return false
+        val ids = user.optJSONArray("identities") ?: return false
+        return ids.length() == 0
+    }
+
+    fun signUp(context: Context, email: String, password: String, name: String, phone: String, callback: (AuthResult) -> Unit) {
         if (!ServerConfig.isConfigured) {
             mainHandler.post { callback(AuthResult.Fail("Server not set up yet")) }
             return
@@ -229,6 +245,7 @@ object AuthRepository {
                 val (code, body) = post(
                     "/auth/v1/signup",
                     JSONObject().put("email", email).put("password", password)
+                        .put("data", JSONObject().put("name", name).put("phone", phone))
                 )
                 if (code !in 200..299) {
                     AuthResult.Fail(errorReason(code, body))
@@ -239,6 +256,11 @@ object AuthRepository {
                         saveSession(context, session)
                         ensureProfile(context, session)
                         AuthResult.Ok(session)
+                    } else if (isAlreadyRegistered(root)) {
+                        // v2.10.3 — আগে থেকে থাকা ইমেইল: Supabase
+                        // নতুন অ্যাকাউন্টের মতোই সেশন ছাড়া ২০০
+                        // ফেরত দেয় (ইমেইল আছে কিনা জানায় না)।
+                        AuthResult.AlreadyExists
                     } else {
                         // সেশন আসেনি = ইমেইল কনফার্মেশন চালু আছে।
                         AuthResult.NeedsEmailConfirmation

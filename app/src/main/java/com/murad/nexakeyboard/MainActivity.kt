@@ -1152,6 +1152,12 @@ class MainActivity : AppCompatActivity() {
      * first remaining key active). With no keys, a
      * "No key added yet" line shows.
      */
+    /** v2.10.3 — Gemini API key page, Option 1 (Murad's choice):
+     *  active key in a large card on top (green left edge + ACTIVE
+     *  pill); other keys as compact rows in one shared card below;
+     *  ADD NEW KEY + TEST are full-width buttons; AI Studio is a
+     *  link. All behaviours kept: tap a card/row to activate,
+     *  pencil to edit, trash to delete (with confirm). */
     private fun refreshApiKeyList() {
         val container = findViewById<LinearLayout>(R.id.layout_api_keys)
         container.removeAllViews()
@@ -1166,48 +1172,155 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val inflater = LayoutInflater.from(this)
-        keys.forEachIndexed { index, entry ->
+        val activeIdx = keys.indexOfFirst { it.active }
+        // Active key: large card on top, green left edge.
+        if (activeIdx >= 0) {
             val card = inflater.inflate(R.layout.item_api_key, container, false)
-            card.findViewById<TextView>(R.id.text_key_name).text = entry.name
-            card.findViewById<TextView>(R.id.text_key_number).text = "${index + 1}"
-            card.findViewById<TextView>(R.id.text_key_masked).text =
-                SettingsStore.maskApiKey(entry.key)
-            card.findViewById<TextView>(R.id.text_key_active).visibility =
-                if (entry.active) View.VISIBLE else View.GONE
-            // Tap a card = make this key active.
-            card.setOnClickListener {
-                if (!entry.active) {
-                    val updated = keys.mapIndexed { i, e -> e.copy(active = i == index) }
-                    SettingsStore.saveApiKeys(this, updated)
-                    refreshApiKeyList()
-                    Toast.makeText(this, "${entry.name} activated", Toast.LENGTH_SHORT).show()
+            card.background = ContextCompat.getDrawable(this, R.drawable.bg_api_key_card_active)
+            fillApiKeyCard(card, keys, activeIdx)
+            container.addView(card)
+        }
+        // Other keys: compact rows in one shared card.
+        val others = keys.indices.filter { it != activeIdx }
+        if (others.isNotEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "Other keys"
+                setTextColor(Color.parseColor("#A3B4C2"))
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, wbDp(16), 0, wbDp(8))
+            })
+            val othersCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_api_key_card)
+            }
+            others.forEachIndexed { pos, index ->
+                if (pos > 0) {
+                    othersCard.addView(View(this).apply {
+                        setBackgroundColor(Color.parseColor("#253C4A"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, wbDp(1)
+                        )
+                    })
                 }
+                othersCard.addView(apiKeyRow(keys, index))
             }
-            // Pencil = edit name and key.
-            card.findViewById<ImageButton>(R.id.btn_edit_key).setOnClickListener {
-                showKeyDialog(existing = index)
+            container.addView(othersCard)
+        }
+        refreshSettingsRows()
+    }
+
+    /** Fill one item_api_key card (name, number, masked key, ACTIVE
+     *  badge) and wire tap = activate, pencil = edit, trash = delete. */
+    private fun fillApiKeyCard(card: View, keys: List<SettingsStore.ApiKeyEntry>, index: Int) {
+        val entry = keys[index]
+        card.findViewById<TextView>(R.id.text_key_name).text = entry.name
+        card.findViewById<TextView>(R.id.text_key_number).text = "${index + 1}"
+        card.findViewById<TextView>(R.id.text_key_masked).text =
+            SettingsStore.maskApiKey(entry.key)
+        card.findViewById<TextView>(R.id.text_key_active).visibility =
+            if (entry.active) View.VISIBLE else View.GONE
+        card.setOnClickListener {
+            if (!entry.active) {
+                val updated = keys.mapIndexed { i, e -> e.copy(active = i == index) }
+                SettingsStore.saveApiKeys(this, updated)
+                refreshApiKeyList()
+                Toast.makeText(this, "${entry.name} activated", Toast.LENGTH_SHORT).show()
             }
-            // Trash = delete after confirm.
-            card.findViewById<ImageButton>(R.id.btn_delete_key).setOnClickListener {
-                AlertDialog.Builder(this)
+        }
+        card.findViewById<ImageButton>(R.id.btn_edit_key).setOnClickListener {
+            showKeyDialog(existing = index)
+        }
+        card.findViewById<ImageButton>(R.id.btn_delete_key).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Delete key?")
+                .setMessage("Delete \"${entry.name}\"? AI will no longer work with this key.")
+                .setPositiveButton("Delete") { _, _ ->
+                    val remaining = keys.filterIndexed { i, _ -> i != index }
+                    SettingsStore.saveApiKeys(this, remaining)
+                    refreshApiKeyList()
+                    Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    /** Compact row for a non-active key: number + key icon +
+     *  name/masked, pencil + trash at the end. Tap = activate. */
+    private fun apiKeyRow(keys: List<SettingsStore.ApiKeyEntry>, index: Int): LinearLayout {
+        val entry = keys[index]
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(wbDp(16), wbDp(12), wbDp(16), wbDp(12))
+        }
+        row.addView(TextView(this).apply {
+            text = "${index + 1}"
+            setTextColor(Color.parseColor("#A3B4C2"))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+        })
+        row.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_key)
+            setColorFilter(Color.parseColor("#64B5F6"))
+            layoutParams = LinearLayout.LayoutParams(wbDp(24), wbDp(24)).apply {
+                marginStart = wbDp(12)
+            }
+        })
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = wbDp(12)
+            }
+        }
+        texts.addView(TextView(this).apply {
+            text = entry.name
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+        })
+        texts.addView(TextView(this).apply {
+            text = SettingsStore.maskApiKey(entry.key)
+            setTextColor(Color.parseColor("#C7D2E0"))
+            textSize = 13f
+        })
+        row.addView(texts)
+        row.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_edit)
+            background = null
+            contentDescription = "Edit"
+            setPadding(wbDp(8), wbDp(8), wbDp(8), wbDp(8))
+            setOnClickListener { showKeyDialog(existing = index) }
+        })
+        row.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_delete)
+            background = null
+            contentDescription = "Delete"
+            setPadding(wbDp(8), wbDp(8), wbDp(8), wbDp(8))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
                     .setTitle("Delete key?")
                     .setMessage("Delete \"${entry.name}\"? AI will no longer work with this key.")
                     .setPositiveButton("Delete") { _, _ ->
                         val remaining = keys.filterIndexed { i, _ -> i != index }
-                        SettingsStore.saveApiKeys(this, remaining)
+                        SettingsStore.saveApiKeys(this@MainActivity, remaining)
                         refreshApiKeyList()
-                        Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Deleted", Toast.LENGTH_SHORT).show()
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
             }
-            container.addView(card)
-            // A little gap between cards.
-            val params = card.layoutParams as LinearLayout.LayoutParams
-            params.topMargin = if (index == 0) 0 else 12
-            card.layoutParams = params
+        })
+        row.setOnClickListener {
+            if (!entry.active) {
+                val updated = keys.mapIndexed { i, e -> e.copy(active = i == index) }
+                SettingsStore.saveApiKeys(this, updated)
+                refreshApiKeyList()
+                Toast.makeText(this, "${entry.name} activated", Toast.LENGTH_SHORT).show()
+            }
         }
-        refreshSettingsRows()
+        return row
     }
 
     // ---------- v2.10.0 — Account (login + packages) ----------
@@ -1224,6 +1337,9 @@ class MainActivity : AppCompatActivity() {
     private var accountSelectedPackage: String = "monthly"
     // v2.10.2 — পেমেন্ট মাধ্যম: "bkash" বা "nagad"।
     private var accountSelectedMethod: String = "bkash"
+    // v2.10.3 — Account form now has two separate panels (login /
+    // signup); this remembers which one is shown. Default: login.
+    private var accountShowSignup: Boolean = false
     private var accountMsgView: TextView? = null
 
     private fun isValidAccountEmail(email: String): Boolean {
@@ -1273,6 +1389,45 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(color))
         }
 
+    /** v2.10.3 — পাসওয়ার্ড ঘর + চোখের আইকন (শো/হাইড টগল):
+     *  চাপলে পাসওয়ার্ড দেখা যায় (চোখ সবুজ হয়), আবার চাপলে
+     *  লুকায় — গ্রাহক টাইপ ঠিক হয়েছে কিনা দেখতে পারে।
+     *  Row + EditText ফেরত দেয়; কলার Row-টা ফর্মে বসায়। */
+    private fun passwordField(hint: String): Pair<LinearLayout, EditText> {
+        var showing = false
+        val input = EditText(this).apply {
+            this.hint = hint
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#97A8B4"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val eye = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_visibility)
+            background = null
+            contentDescription = "Show password"
+            setColorFilter(Color.parseColor("#97A8B4"))
+            setPadding(wbDp(8), wbDp(8), wbDp(4), wbDp(8))
+            setOnClickListener {
+                showing = !showing
+                input.inputType = InputType.TYPE_CLASS_TEXT or if (showing)
+                    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                else InputType.TYPE_TEXT_VARIATION_PASSWORD
+                input.typeface = Typeface.DEFAULT
+                setColorFilter(Color.parseColor(if (showing) "#81C784" else "#97A8B4"))
+                contentDescription = if (showing) "Hide password" else "Show password"
+                input.setSelection(input.text.length)
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(input)
+            addView(eye)
+        }
+        return row to input
+    }
+
     /** Google লগইনের deep-link ফেরত: Supabase authorize-এর
      *  পর ব্রাউজার com.murad.nexakeyboard://oauth2-এ ফেরায়;
      *  onCreate (ঠান্ডা শুরু) আর onNewIntent (গরম) — দুই
@@ -1295,6 +1450,9 @@ class MainActivity : AppCompatActivity() {
                     refreshAccountUi()
                 }
                 AuthRepository.AuthResult.NeedsEmailConfirmation -> {
+                    refreshAccountUi()
+                }
+                AuthRepository.AuthResult.AlreadyExists -> {
                     refreshAccountUi()
                 }
             }
@@ -1342,118 +1500,196 @@ class MainActivity : AppCompatActivity() {
         container.addView(statusCard)
 
         if (email == null) {
-            // ----- Login / signup form -----
-            container.addView(accountSectionTitle("LOG IN / SIGN UP"))
-            val form = accountCard()
-            val emailInput = EditText(this).apply {
-                hint = "Email"
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#97A8B4"))
-            }
-            val passInput = EditText(this).apply {
-                hint = "Password (at least 6 characters)"
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#97A8B4"))
-            }
-            form.addView(emailInput)
-            form.addView(passInput)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, wbDp(12), 0, 0)
-            }
-            val loginBtn = accountButton("Log in") {
-                val e = emailInput.text.toString().trim()
-                val p = passInput.text.toString()
-                if (!isValidAccountEmail(e)) {
-                    accountMsg("Enter a valid email", false); return@accountButton
+            // ----- v2.10.3 — Login আর Signup আলাদা প্যানেল -----
+            if (accountShowSignup) {
+                // ----- Sign up panel -----
+                container.addView(accountSectionTitle("SIGN UP"))
+                val form = accountCard()
+                val nameInput = EditText(this).apply {
+                    hint = "Full name"
+                    inputType = InputType.TYPE_CLASS_TEXT
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.parseColor("#97A8B4"))
                 }
-                if (p.length < 6) {
-                    accountMsg("Password must be at least 6 characters", false)
-                    return@accountButton
+                val emailInput = EditText(this).apply {
+                    hint = "Email"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.parseColor("#97A8B4"))
                 }
-                accountMsg("Logging in…", true)
-                AuthRepository.signIn(this, e, p) { result ->
-                    when (result) {
-                        is AuthRepository.AuthResult.Ok -> {
-                            refreshAccountUi()
-                            refreshSettingsRows()
-                            accountMsg("Logged in as $e", true)
-                        }
-                        is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
-                        AuthRepository.AuthResult.NeedsEmailConfirmation ->
-                            accountMsg("Check your email to confirm, then log in", false)
-                    }
+                val phoneInput = EditText(this).apply {
+                    hint = "Phone number"
+                    inputType = InputType.TYPE_CLASS_PHONE
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.parseColor("#97A8B4"))
                 }
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                ).apply { marginEnd = wbDp(8) }
-            }
-            val signupBtn = accountButton("Sign up") {
-                val e = emailInput.text.toString().trim()
-                val p = passInput.text.toString()
-                if (!isValidAccountEmail(e)) {
-                    accountMsg("Enter a valid email", false); return@accountButton
-                }
-                if (p.length < 6) {
-                    accountMsg("Password must be at least 6 characters", false)
-                    return@accountButton
-                }
-                accountMsg("Creating account…", true)
-                AuthRepository.signUp(this, e, p) { result ->
-                    when (result) {
-                        is AuthRepository.AuthResult.Ok -> {
-                            refreshAccountUi()
-                            refreshSettingsRows()
-                            accountMsg("Account created — logged in as $e", true)
-                        }
-                        is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
-                        AuthRepository.AuthResult.NeedsEmailConfirmation -> {
-                            accountMsg(
-                                "Account created — check your email to confirm, then log in",
-                                true
-                            )
-                        }
-                    }
-                }
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                ).apply { marginStart = wbDp(8) }
-            }
-            row.addView(loginBtn)
-            row.addView(signupBtn)
-            form.addView(row)
-            form.addView(accountButton("Continue with Google") {
-                val url = AuthRepository.googleAuthUrl()
-                if (url == null) {
-                    accountMsg("Server not set up yet", false); return@accountButton
-                }
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = wbDp(12) }
-            })
-            val forgot = TextView(this).apply {
-                text = "Forgot password?"
-                textSize = 14f
-                setTextColor(Color.parseColor("#97A8B4"))
-                setPadding(0, wbDp(12), 0, 0)
-                setOnClickListener {
+                val (passRow, passInput) = passwordField("Password (at least 6 characters)")
+                val (confirmRow, confirmInput) = passwordField("Retype password")
+                form.addView(nameInput)
+                form.addView(emailInput)
+                form.addView(phoneInput)
+                form.addView(passRow)
+                form.addView(confirmRow)
+                form.addView(accountButton("Sign up") {
+                    val name = nameInput.text.toString().trim()
                     val e = emailInput.text.toString().trim()
-                    if (!isValidAccountEmail(e)) {
-                        accountMsg("Enter your email above first", false); return@setOnClickListener
+                    val ph = phoneInput.text.toString().trim()
+                    val pw = passInput.text.toString()
+                    val cp = confirmInput.text.toString()
+                    if (name.isEmpty()) {
+                        accountMsg("Enter your name", false); return@accountButton
                     }
-                    accountMsg("Sending reset link…", true)
-                    AuthRepository.resetPassword(e) { ok, m -> accountMsg(m, ok) }
+                    if (!isValidAccountEmail(e)) {
+                        accountMsg("Enter a valid email", false); return@accountButton
+                    }
+                    if (ph.isEmpty()) {
+                        accountMsg("Enter your phone number", false); return@accountButton
+                    }
+                    if (pw.length < 6) {
+                        accountMsg("Password must be at least 6 characters", false)
+                        return@accountButton
+                    }
+                    if (pw != cp) {
+                        accountMsg("Passwords don't match", false); return@accountButton
+                    }
+                    accountMsg("Creating account…", true)
+                    AuthRepository.signUp(this, e, pw, name, ph) { result ->
+                        when (result) {
+                            is AuthRepository.AuthResult.Ok -> {
+                                refreshAccountUi()
+                                refreshSettingsRows()
+                                accountMsg("Account created — logged in as $e", true)
+                            }
+                            is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
+                            AuthRepository.AuthResult.AlreadyExists ->
+                                accountMsg("Account already exists — log in with your password", false)
+                            AuthRepository.AuthResult.NeedsEmailConfirmation -> {
+                                accountMsg(
+                                    "Account created — check your email to confirm, then log in",
+                                    true
+                                )
+                            }
+                        }
+                    }
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = wbDp(12) }
+                })
+                form.addView(accountButton("Continue with Google") {
+                    val url = AuthRepository.googleAuthUrl()
+                    if (url == null) {
+                        accountMsg("Server not set up yet", false); return@accountButton
+                    }
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = wbDp(12) }
+                })
+                form.addView(TextView(this).apply {
+                    text = "Already have an account? Log in"
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#8FB8D8"))
+                    setPadding(0, wbDp(12), 0, 0)
+                    setOnClickListener {
+                        accountShowSignup = false
+                        refreshAccountUi()
+                    }
+                })
+                container.addView(form)
+                // v2.10.3 (item 9) — মেসেজ ফর্মের ঠিক নিচে,
+                // কীবোর্ড খোলা থাকলেও দেখা যায়।
+                container.addView(msg)
+            } else {
+                // ----- Log in panel -----
+                container.addView(accountSectionTitle("LOG IN"))
+                val form = accountCard()
+                val emailInput = EditText(this).apply {
+                    hint = "Email or phone number"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.parseColor("#97A8B4"))
                 }
+                val (passRow, passInput) = passwordField("Password")
+                form.addView(emailInput)
+                form.addView(passRow)
+                form.addView(accountButton("Log in") {
+                    val e = emailInput.text.toString().trim()
+                    val pw = passInput.text.toString()
+                    if (!isValidAccountEmail(e)) {
+                        // ফোন নম্বর দিয়ে লগইন এখনো আসেনি —
+                        // ইমেইল দিয়ে লগ ইন করতে হবে।
+                        accountMsg("Enter your email to log in — phone login isn't ready yet", false)
+                        return@accountButton
+                    }
+                    if (pw.length < 6) {
+                        accountMsg("Password must be at least 6 characters", false)
+                        return@accountButton
+                    }
+                    accountMsg("Logging in…", true)
+                    AuthRepository.signIn(this, e, pw) { result ->
+                        when (result) {
+                            is AuthRepository.AuthResult.Ok -> {
+                                refreshAccountUi()
+                                refreshSettingsRows()
+                                accountMsg("Logged in as $e", true)
+                            }
+                            is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
+                            AuthRepository.AuthResult.AlreadyExists ->
+                                accountMsg("Account already exists — log in with your password", false)
+                            AuthRepository.AuthResult.NeedsEmailConfirmation ->
+                                accountMsg("Check your email to confirm, then log in", false)
+                        }
+                    }
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = wbDp(12) }
+                })
+                form.addView(accountButton("Continue with Google") {
+                    val url = AuthRepository.googleAuthUrl()
+                    if (url == null) {
+                        accountMsg("Server not set up yet", false); return@accountButton
+                    }
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = wbDp(12) }
+                })
+                form.addView(TextView(this).apply {
+                    text = "Forgot password?"
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#97A8B4"))
+                    setPadding(0, wbDp(12), 0, 0)
+                    setOnClickListener {
+                        val e = emailInput.text.toString().trim()
+                        if (!isValidAccountEmail(e)) {
+                            accountMsg("Enter your email above first", false); return@setOnClickListener
+                        }
+                        accountMsg("Sending reset link…", true)
+                        AuthRepository.resetPassword(e) { ok, m -> accountMsg(m, ok) }
+                    }
+                })
+                form.addView(TextView(this).apply {
+                    text = "Don't have an account? Sign up"
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#8FB8D8"))
+                    setPadding(0, wbDp(12), 0, 0)
+                    setOnClickListener {
+                        accountShowSignup = true
+                        refreshAccountUi()
+                    }
+                })
+                container.addView(form)
+                // v2.10.3 (item 9) — মেসেজ ফর্মের ঠিক নিচে।
+                container.addView(msg)
             }
-            form.addView(forgot)
-            container.addView(form)
         } else {
             // ----- Logged in: log out -----
             container.addView(accountButton("Log out") {
@@ -1467,8 +1703,15 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = wbDp(12) }
             })
+            // v2.10.3 (item 9) — মেসেজ উপরে, লগ-আউট বাটনের
+            // ঠিক নিচে — কীবোর্ড খোলা থাকলেও দেখা যায়।
+            container.addView(msg)
 
             // ----- Free trial -----
+            // v2.10.3 (item 10) — ট্রায়াল শেষ হয়ে গেলে এই
+            // সেকশনটাই (টাইটেল+কার্ড) দেখাবে না — শুধু তখনই
+            // দেখাবে যখন ট্রায়াল শুরু করা যাবে বা চলছে।
+            if (LicenseManager.isTrialAvailable(this) || LicenseManager.trialDaysLeft(this) > 0) {
             container.addView(accountSectionTitle("FREE TRIAL"))
             val trialCard = accountCard()
             if (LicenseManager.isTrialAvailable(this)) {
@@ -1489,17 +1732,14 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = wbDp(12) }
                 })
-            } else if (LicenseManager.trialDaysLeft(this) > 0) {
+            } else {
                 trialCard.addView(accountText(
                     "Your free trial is running — " +
                     "${LicenseManager.trialDaysLeft(this)} day(s) left.",
                     14f, "#97A8B4"))
-            } else {
-                trialCard.addView(accountText(
-                    "Free trial already used on this device.",
-                    14f, "#97A8B4"))
             }
             container.addView(trialCard)
+            }
 
             // ----- Packages -----
             container.addView(accountSectionTitle("PACKAGES"))
@@ -1554,7 +1794,10 @@ class MainActivity : AppCompatActivity() {
                 inputType = InputType.TYPE_CLASS_TEXT
                 setTextColor(Color.WHITE)
                 setHintTextColor(Color.parseColor("#97A8B4"))
-                setPadding(0, wbDp(8), 0, 0)
+                // v2.10.3 — ডিফল্ট আন্ডারলাইন hint-এর উপর দিয়ে
+                // দাগ টানত; তুলে দিয়ে নিচে প্যাডিং দেওয়া হলো।
+                background = null
+                setPadding(0, wbDp(8), 0, wbDp(8))
             }
             payCard.addView(trxInput)
             payCard.addView(accountButton("I have paid — submit TrxID") {
@@ -1615,7 +1858,6 @@ class MainActivity : AppCompatActivity() {
                 container.addView(pendingCard)
             }
         }
-        container.addView(msg)
     }
 
     /**

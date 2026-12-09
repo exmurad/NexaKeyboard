@@ -1383,6 +1383,16 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.46 (6) — মেনু আইকন বাম কিনারায়: বাটন ৪৮dp, আইকন
             // ২৪dp; বাম প্যাডিং ২dp হলে আইকনের বাম কিনারা ৪+২=৬dp —
             // "১"/"Q"-এর বাম কিনারার সমান (আয়তক্ষেত্রের বাম বর্ডার)।
+            // v2.10.3 — নম্বর-বার মার্জিন (মুরাদ): ইংরেজি নম্বর
+            // বার (১–০) মার্জিন — ১ বাম, ০ ডান; কোনো সারি ১-এর
+            // বামে বা ০-র ডানে যাবে না। টুলবার স্ট্রিপও একই
+            // মার্জিনে: মেনু আইকনের বাম কিনারা = ১-এর বাম কিনারা,
+            // মাইক আইকনের ডান কিনারা = ০-র ডান কিনারা (নিচে
+            // মাইকের প্যাডিং দেখো)। বাংলায় একই হিসেবে মেনু
+            // প্রথম স্বরবর্ণ অ-র উপরে, মাইক শেষ স্বরবর্ণ ঔ-র
+            // উপরে সমানভাবে বসে। সব সারি একই root প্যাডিং
+            // (৪dp) + কি-মার্জিন (২dp) ব্যবহার করে বলে এই
+            // হিসেব ধরে রাখা যায় — বদলালে এখানেই মেলাতে হবে।
             // v2.7.52 (1) — মেনু আইকন toolbarIconSizeDp() আকারে:
             // বাম কিনারা ৬dp-ই থাকে (আয়তক্ষেত্রের বাম বর্ডার),
             // ডান/উপর/নিচ প্যাডিং আইকনের মাপে বদলায়।
@@ -1413,9 +1423,14 @@ class NexaKeyboardService : InputMethodService() {
                 if (isToolbarToolActive(item)) view.background = toolbarActiveBg()
                 // v2.5.17 — টুলবার আইকন long-press করে ধরে প্যানেলের
                 // দিকে টানলে সেটা টুলবার থেকে সরে (লুকানো) যাবে।
-                view.setOnLongClickListener {
-                    startToolbarDrag(view, item)
-                    true
+                // v2.10.3 — Emoji ফিক্সড (মেনু বাটনের পরের প্রথম
+                // বাটন): long-press ড্র্যাগ নেই — সরানো/সরিয়ে
+                // ফেলা যাবে না।
+                if (item != "emoji") {
+                    view.setOnLongClickListener {
+                        startToolbarDrag(view, item)
+                        true
+                    }
                 }
                 toolbar.addView(
                     view,
@@ -1819,6 +1834,7 @@ class NexaKeyboardService : InputMethodService() {
         return when (item) {
             "mode" -> modePanelOpen
             "clipboard" -> mode == Mode.CLIPBOARD
+            "emoji" -> mode == Mode.EMOJI
             else -> false
         }
     }
@@ -3035,6 +3051,7 @@ class NexaKeyboardService : InputMethodService() {
     )
 
     private fun toolbarItemType(item: String): SpecialKey? = when (item) {
+        "emoji" -> SpecialKey.EMOJI
         "mode" -> SpecialKey.MODE
         "grammar" -> SpecialKey.GRAMMAR
         "tone" -> SpecialKey.TONE
@@ -3053,6 +3070,7 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun toolbarItemIconRes(item: String): Int? = when (item) {
+        "emoji" -> R.drawable.ic_smiley
         "mode" -> R.drawable.ic_mode
         "tone" -> R.drawable.ic_tone
         "grammar" -> R.drawable.ic_grammar
@@ -3652,6 +3670,9 @@ class NexaKeyboardService : InputMethodService() {
                     toast("সর্বোচ্চ ৭টা টুল রাখা যাবে") // v2.7.52 (5) — v2.7.52-MAX7-BN
                     return true
                 }
+                // v2.10.3 — Emoji ফিক্সড প্রথম: কোনো আইটেম
+                // তার আগে (index 0-তে) বসবে না।
+                if ("emoji" in toolbarOrder && insertAt == 0) insertAt = 1
                 val newOrder = toolbarOrder.toMutableList()
                 newOrder.remove(itemKey)
                 newOrder.add(insertAt.coerceIn(0, newOrder.size), itemKey)
@@ -3716,6 +3737,8 @@ class NexaKeyboardService : InputMethodService() {
                 hidePanelDragIndicator()
                 val itemKey = event.clipData?.getItemAt(0)?.text?.toString() ?: return true
                 if (itemKey !in SettingsStore.TOOLBAR_ITEMS) return true
+                // v2.10.3 — Emoji ফিক্সড: প্যানেলে ছাড়লেও সরবে না।
+                if (itemKey == "emoji") return true
                 val target = panelDropTarget(panelView, event.x, event.y)
                 if (target == null) {
                     // জায়গা বের করা না গেলে আগের আচরণ:
@@ -3984,9 +4007,11 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /**
-     * Bottom row, Gboard-style: ?123, globe (language switch), emoji,
+     * Bottom row, Gboard-style: ?123, globe (language switch),
      * Space pill (language name), '.', blue Enter pill. The mic is NOT
      * here any more — in v2.3 it sits at the top-right of the toolbar.
+     * v2.10.3 — Emoji-ও আর এখানে নেই: টুলবারে গেছে (মেনু বাটনের
+     * পরের প্রথম ফিক্সড বাটন); বাংলায় ↺ (কার-বাতিল) বামে।
      */
     private fun addBottomRow(root: LinearLayout, isBangla: Boolean, bottomRowHeightPx: Int? = null) {
         // v2.5.19 — স্পেস বার বড়: ?১২৩/গ্লোব/ইমোজি চাপানো,
@@ -3994,16 +4019,21 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.18 (৫) — বাংলা letter লেআউটের বটম রো-তে
         // কার-বাতিল বাটন ("✕", ১.০f): স্পেস ৪f → ৩f, মোট
         // ৯.৪f অপরিবর্তিত। ইংরেজি বটম রো অপরিবর্তিত।
+        // v2.10.3 — ইমোজি বটম রো থেকে উঠে টুলবারে গেল
+        // (মেনু বাটনের পরের প্রথম ফিক্সড বাটন); বাঁচা ১.০f
+        // স্পেসবারে গেল — বাংলা ৩f → ৪f, ইংরেজি ৪f → ৫f;
+        // মোট ৯.৪f অপরিবর্তিত। বাংলায় ↺ (কার-বাতিল) বামে
+        // এলো (মুরাদের সমাধান): বাম ৩.২f, ডান ২.২f — স্পেসবার
+        // মাঝখান থেকে একটু ডানে থাকে (তাঁর মেনে নেওয়া)।
         val bottomKeys = if (isBangla) {
             listOf(
                 UiKey.Special(SpecialKey.SYMBOLS, "?১২৩", 1.2f, textSizeSp = keyFontSizeSp - 6f),
                 UiKey.Special(SpecialKey.LANG, "", 1.0f),
-                UiKey.Special(SpecialKey.EMOJI, "", 1.0f),
-                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 3f, textSizeSp = 12f),
                 // v2.7.36 (2) — ↺ অক্ষরের কি-র সমান সাইজ
                 // (keyFontSizeSp, 26sp) + বোল্ড — আগে 17f পেত,
                 // চিকন আর ছোট দেখাত (⌫-এর v2.7.3 ফিক্সের মতো)।
                 UiKey.Special(SpecialKey.KAR_CANCEL, "↺", 1.0f, textSizeSp = keyFontSizeSp),
+                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 12f),
                 UiKey.Special(SpecialKey.DOT, "।", 0.9f, textSizeSp = keyFontSizeSp),
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
             )
@@ -4011,8 +4041,7 @@ class NexaKeyboardService : InputMethodService() {
             listOf(
                 UiKey.Special(SpecialKey.SYMBOLS, "?123", 1.2f, textSizeSp = keyFontSizeSp - 6f),
                 UiKey.Special(SpecialKey.LANG, "", 1.0f),
-                UiKey.Special(SpecialKey.EMOJI, "", 1.0f),
-                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 12f),
+                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 5f, textSizeSp = 12f),
                 UiKey.Special(SpecialKey.DOT, ".", 0.9f, textSizeSp = keyFontSizeSp),
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
             )

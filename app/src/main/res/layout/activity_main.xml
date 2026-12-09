@@ -262,7 +262,8 @@
                     <androidx.core.widget.NestedScrollView
                         android:id="@+id/scroll_wordbank_dictionary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
+                        android:layout_height="wrap_content"
+                        android:nestedScrollingEnabled="false">
 
                         <LinearLayout
                             android:id="@+id/layout_wordbank_dictionary"
@@ -327,7 +328,8 @@
                     <androidx.core.widget.NestedScrollView
                         android:id="@+id/scroll_wordbank_learned"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
+                        android:layout_height="wrap_content"
+                        android:nestedScrollingEnabled="false">
 
                         <LinearLayout
                             android:id="@+id/layout_wordbank_learned"
@@ -2264,7 +2266,10 @@ Check your internet connection — voice typing needs it."
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- Gemini API key -->
+                    <!-- Gemini API key — v2.10.3 Option 1 (Murad):
+                         active key large card on top (green edge +
+                         ACTIVE pill), other keys as compact rows,
+                         ADD NEW KEY + TEST full-width, AI Studio link. -->
                     <LinearLayout
                         android:id="@+id/block_api_key"
                         android:layout_width="match_parent"
@@ -2273,35 +2278,13 @@ Check your internet connection — voice typing needs it."
                         android:orientation="vertical"
                         android:visibility="gone">
 
-                        <LinearLayout
+                        <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="API KEY"
-                                android:textColor="#A3B4C2"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-
-                            <Button
-                                android:id="@+id/btn_add_key"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_dark_button"
-                                android:paddingStart="16dp"
-                                android:paddingTop="10dp"
-                                android:paddingEnd="16dp"
-                                android:paddingBottom="10dp"
-                                android:text="+ Add new key"
-                                android:textColor="#FFFFFF"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
+                            android:text="API KEY"
+                            android:textColor="#A3B4C2"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
 
                         <LinearLayout
                             android:id="@+id/layout_api_keys"
@@ -2311,12 +2294,23 @@ Check your internet connection — voice typing needs it."
                             android:orientation="vertical" />
 
                         <Button
+                            android:id="@+id/btn_add_key"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_dark_button"
+                            android:text="+  ADD NEW KEY"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <Button
                             android:id="@+id/btn_test_key"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:background="@drawable/bg_dark_button"
-                            android:text="Test"
+                            android:text="TEST"
                             android:textColor="#FFFFFF"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -2326,10 +2320,10 @@ Check your internet connection — voice typing needs it."
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:background="@drawable/bg_dark_button"
-                            android:text="Get a key from AI Studio"
-                            android:textColor="#FFFFFF"
-                            android:textSize="15sp" />
+                            android:background="@android:color/transparent"
+                            android:text="Get a key from AI Studio ↗"
+                            android:textColor="#8FB8D8"
+                            android:textSize="14sp" />
                     </LinearLayout>
 
                     <!-- v2.10.0 — Account (login + packages): the

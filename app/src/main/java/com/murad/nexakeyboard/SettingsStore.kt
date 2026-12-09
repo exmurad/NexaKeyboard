@@ -60,7 +60,7 @@ object SettingsStore {
     // toolbarOrder()-এর known-ফিল্টারে সেভ করা তালিকা থেকেও
     // বাদ পড়বে। quick_phrases ডেটা অক্ষত (শুধু টুলবার থেকে সরানো)।
     val TOOLBAR_ITEMS = listOf(
-        "mode", "grammar", "tone", "askai", "rewrite", "translate", "clipboard",
+        "emoji", "mode", "grammar", "tone", "askai", "rewrite", "translate", "clipboard",
         "paste", "copy", "cut", "undo", "redo", "selectall", "settings"
     )
     /** v2.7.13 (৬) — টুলবারে সর্বোচ্চ ৫টা টুল (মেনু বাটন ☰ আর
@@ -83,8 +83,12 @@ object SettingsStore {
     // default is now 6 tools = the max (mode, undo, redo, paste,
     // clipboard, selectall). A saved order gets "mode" inserted
     // first once, via the v2741 migration in toolbarOrder().
+    // v2.10.3 — Emoji first (fixed, right after the ☰ menu button):
+    // default is now 7 tools = the max (emoji, mode, undo, redo,
+    // paste, clipboard, selectall). A saved order gets "emoji"
+    // inserted first once, via the v2103 migration in toolbarOrder().
     val DEFAULT_TOOLBAR_ORDER = listOf(
-        "mode", "undo", "redo", "paste", "clipboard", "selectall"
+        "emoji", "mode", "undo", "redo", "paste", "clipboard", "selectall"
     )
     val DEFAULT_PHRASES = listOf("ছয়গাঁও ফার্মেসি", "ধন্যবাদ", "আসসালামু আলাইকুম")
     // v2.5.16 — শুধু ২টা টোন ছিল: Original আর Refine।
@@ -249,6 +253,19 @@ object SettingsStore {
                 return withMode
             }
             prefs(context).edit().putBoolean("toolbar_migrated_v2741_mode", true).apply()
+        }
+        // v2.10.3 — Emoji first in the SAVED order too (a saved order
+        // would otherwise win and Murad's phone would never show the
+        // emoji tool — only fresh installs get DEFAULT_TOOLBAR_ORDER).
+        // His saved order has 6 tools, so inserting first makes 7 =
+        // the max, nothing is dropped. Runs once (flag below).
+        if (!prefs(context).getBoolean("toolbar_migrated_v2103_emoji", false)) {
+            prefs(context).edit().putBoolean("toolbar_migrated_v2103_emoji", true).apply()
+            if ("emoji" !in ordered) {
+                val withEmoji = (listOf("emoji") + ordered).take(MAX_VISIBLE_TOOLBAR_ITEMS)
+                saveToolbarOrder(context, withEmoji)
+                return withEmoji
+            }
         }
         return ordered.take(MAX_VISIBLE_TOOLBAR_ITEMS)
     }
