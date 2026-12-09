@@ -404,6 +404,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val dictScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_dictionary)
+        // v2.10.4 — XML-এ nestedScrollingEnabled দিলে ইনফ্লেশনে ক্র্যাশ (লাইন ২৬২); কোডে সেট করা।
+        dictScroll.isNestedScrollingEnabled = false
         val dictRows = entries.size.coerceAtMost(5)
         dictScroll.layoutParams.height = if (entries.isEmpty()) wbDp(42)
         else dictRows * wbDp(40) + (dictRows - 1) * wbDp(1)
@@ -426,6 +428,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
+        learnedScroll.isNestedScrollingEnabled = false
         val learnedRows = learned.size.coerceAtMost(5)
         learnedScroll.layoutParams.height = if (learned.isEmpty()) wbDp(42)
         else learnedRows * wbDp(40) + (learnedRows - 1) * wbDp(1)

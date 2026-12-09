@@ -262,8 +262,7 @@
                     <androidx.core.widget.NestedScrollView
                         android:id="@+id/scroll_wordbank_dictionary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false">
+                        android:layout_height="wrap_content">
 
                         <LinearLayout
                             android:id="@+id/layout_wordbank_dictionary"
@@ -328,8 +327,7 @@
                     <androidx.core.widget.NestedScrollView
                         android:id="@+id/scroll_wordbank_learned"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:nestedScrollingEnabled="false">
+                        android:layout_height="wrap_content">
 
                         <LinearLayout
                             android:id="@+id/layout_wordbank_learned"
