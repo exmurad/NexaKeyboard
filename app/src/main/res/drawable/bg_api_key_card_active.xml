@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.10.3 — active API key card (Option 1): green left edge,
-     same dark card body as bg_api_key_card. -->
+     same dark card body as bg_api_key_card.
+     v2.10.7 — the left corners are round now (Murad, 10 Dec 2026):
+     the dark layer's left corners are rounded 11dp (16dp - 5dp
+     strip), so the green strip follows the card's rounded corner
+     as one integrated band instead of a separate rectangle that
+     made the left side look square. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
@@ -12,8 +17,8 @@
         <shape android:shape="rectangle">
             <solid android:color="#334A58" />
             <corners
-                android:topLeftRadius="0dp"
-                android:bottomLeftRadius="0dp"
+                android:topLeftRadius="11dp"
+                android:bottomLeftRadius="11dp"
                 android:topRightRadius="16dp"
                 android:bottomRightRadius="16dp" />
         </shape>

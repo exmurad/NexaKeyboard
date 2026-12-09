@@ -1,99 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.13 — API কী কার্ড (মুরাদের ডিজাইন): প্রথম সারিতে চাবির
-     আইকন + নাম + নম্বর + ACTIVE ব্যাজ + এডিট/ডিলিট; দ্বিতীয় সারিতে
-     মাস্ক করা কী (প্রথম ৬ + শেষ ৪ অক্ষর), নামের নিচে সাজানো।
-     v2.10.6 — কম্প্যাক্ট: প্যাডিং ১২dp, আইকন ২০dp মিউটেড,
-     এডিট/ডিলিট ২৮dp, নম্বর নামের পাশে ছোট করে। -->
+<!-- v2.5.13 — API key card (Murad's design): name + masked key,
+     ACTIVE badge, edit/delete.
+     v2.10.6 — compact: muted icon, smaller edit/delete, number
+     next to the name.
+     v2.10.7 — EXACTLY the same row as the "Other keys" rows
+     (Murad, 10 Dec 2026): same 16dp/7dp padding, same 15sp name
+     + 13sp masked key, number first — so the active card is the
+     same height as one Other-keys row ("সেম টু সেম"). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_api_key_card"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:background="@drawable/bg_api_key_card_active"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingTop="7dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="7dp">
+
+    <TextView
+        android:id="@+id/text_key_number"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="#1"
+        android:textColor="#A3B4C2"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <ImageView
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="12dp"
+        android:contentDescription="API key"
+        android:src="@drawable/ic_key"
+        android:tint="#A3B4C2" />
 
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:contentDescription="API key"
-            android:src="@drawable/ic_key"
-            android:tint="#A3B4C2" />
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <TextView
             android:id="@+id/text_key_name"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_weight="1"
             android:text="Primary API Key"
             android:textColor="#FFFFFF"
-            android:textSize="17sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/text_key_number"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="#1"
-            android:textColor="#A3B4C2"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/text_key_active"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/bg_active_badge"
-            android:paddingStart="12dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="4dp"
-            android:text="ACTIVE"
-            android:textColor="#22C55E"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <ImageButton
-            android:id="@+id/btn_edit_key"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginStart="8dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Edit"
-            android:src="@drawable/ic_edit" />
-
-        <ImageButton
-            android:id="@+id/btn_delete_key"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginStart="4dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Delete"
-            android:src="@drawable/ic_delete" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
 
         <TextView
             android:id="@+id/text_key_masked"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="32dp"
             android:text="AQ.Ab8••••••••treg"
             android:textColor="#C7D2E0"
-            android:textSize="16sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/text_key_active"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_active_badge"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp"
+        android:text="ACTIVE"
+        android:textColor="#22C55E"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <ImageButton
+        android:id="@+id/btn_edit_key"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="8dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Edit"
+        android:src="@drawable/ic_edit" />
+
+    <ImageButton
+        android:id="@+id/btn_delete_key"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Delete"
+        android:src="@drawable/ic_delete" />
 </LinearLayout>

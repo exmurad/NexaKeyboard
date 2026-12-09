@@ -13,11 +13,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
@@ -25,6 +27,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -222,6 +225,7 @@ class MainActivity : AppCompatActivity() {
         // never to a half-open sub-page.
         closeSettingsSub()
         closeHelpSub()
+        closeWordBankSub()
         // v2.8.6 — the Undo bar belongs to the Dictionary tab only.
         hideWordBankUndo()
         tabIconIds.forEachIndexed { i, id ->
@@ -309,6 +313,8 @@ class MainActivity : AppCompatActivity() {
             closeSettingsSub()
         } else if (isHelpSubOpen()) {
             closeHelpSub()
+        } else if (isWordBankSubOpen()) {
+            closeWordBankSub()
         } else {
             super.onBackPressed()
         }
@@ -391,10 +397,11 @@ class MainActivity : AppCompatActivity() {
     private var wbUndoRunnable: Runnable? = null
     private var wbUndoWord: String? = null
     private var wbUndoIndex: Int = -1
-    // v2.10.6 — Dictionary "See all": each list expands in place
-    // past the 5-row cap; "Show less" collapses it again.
-    private var wbDictExpanded = false
-    private var wbLearnedExpanded = false
+    // v2.10.7 — Dictionary "See all" state: which section's
+    // separate full page is open ("dict" / "learned" / null) and
+    // the current search query on that page.
+    private var wbSubKind: String? = null
+    private var wbSubQuery: String = ""
 
     private fun wbDp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -426,7 +433,9 @@ class MainActivity : AppCompatActivity() {
      *  between rows, and a small boxed ✕ (20dp box, 10sp ✕) whose
      *  tap zone is the full row height (32dp, v2.10.6). Each list shows 5
      *  rows, then scrolls inside its own card. Shortcut rows are
-     *  one line: shortcut → text... (v2.8.8, Murad 8 Dec). */
+     *  one line: shortcut → text... (v2.8.8, Murad 8 Dec).
+     *  v2.10.7 — 4 rows max now (was 5, Murad 10 Dec 2026); "See
+     *  all" opens the separate full page (openWordBankSub). */
     private fun refreshWordBank() {
         val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
         dictContainer.removeAllViews()
@@ -449,20 +458,17 @@ class MainActivity : AppCompatActivity() {
         // v2.10.4 — XML-এ nestedScrollingEnabled দিলে ইনফ্লেশনে ক্র্যাশ (লাইন ২৬২); কোডে সেট করা।
         dictScroll.isNestedScrollingEnabled = false
         keepScrollInBox(dictScroll)
-        val dictRows = if (wbDictExpanded) entries.size
-        else entries.size.coerceAtMost(5)
+        val dictRows = entries.size.coerceAtMost(4)
         dictScroll.layoutParams.height = if (entries.isEmpty()) wbDp(42)
         else dictRows * wbDp(32) + (dictRows - 1) * wbDp(1)
         dictScroll.requestLayout()
-        // v2.10.6 — "See all" / "Show less" (Murad, 9 Dec): only
-        // shown when there are more rows than the 5 on display.
+        // v2.10.7 — "See all" opens the separate full page
+        // (Murad, 10 Dec 2026): only shown when there are more
+        // rows than the 4 on display.
         findViewById<TextView>(R.id.text_wb_see_all_dict).apply {
-            visibility = if (entries.size > 5) View.VISIBLE else View.GONE
-            text = if (wbDictExpanded) "Show less" else "See all"
-            setOnClickListener {
-                wbDictExpanded = !wbDictExpanded
-                refreshWordBank()
-            }
+            visibility = if (entries.size > 4) View.VISIBLE else View.GONE
+            text = "See all"
+            setOnClickListener { openWordBankSub("dict") }
         }
 
         val learnedContainer = findViewById<LinearLayout>(R.id.layout_wordbank_learned)
@@ -471,7 +477,7 @@ class MainActivity : AppCompatActivity() {
             .sortedWith(String.CASE_INSENSITIVE_ORDER)
         if (learned.isEmpty()) {
             learnedContainer.addView(wordBankEmptyText(
-                "No learned words yet — long-press a suggestion in the strip to save one."
+                "No learned words yet — long-press a + word from suggestion."
             ))
         } else {
             learned.forEachIndexed { i, w ->
@@ -484,17 +490,89 @@ class MainActivity : AppCompatActivity() {
         val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
         learnedScroll.isNestedScrollingEnabled = false
         keepScrollInBox(learnedScroll)
-        val learnedRows = if (wbLearnedExpanded) learned.size
-        else learned.size.coerceAtMost(5)
-        learnedScroll.layoutParams.height = if (learned.isEmpty()) wbDp(42)
+        val learnedRows = learned.size.coerceAtMost(4)
+        // v2.10.7 — the empty box wraps its content now (was a
+        // fixed 42dp, which clipped even one line): the message
+        // may run to two lines and must never be cut off.
+        learnedScroll.layoutParams.height = if (learned.isEmpty())
+            ViewGroup.LayoutParams.WRAP_CONTENT
         else learnedRows * wbDp(32) + (learnedRows - 1) * wbDp(1)
         learnedScroll.requestLayout()
         findViewById<TextView>(R.id.text_wb_see_all_learned).apply {
-            visibility = if (learned.size > 5) View.VISIBLE else View.GONE
-            text = if (wbLearnedExpanded) "Show less" else "See all"
-            setOnClickListener {
-                wbLearnedExpanded = !wbLearnedExpanded
-                refreshWordBank()
+            visibility = if (learned.size > 4) View.VISIBLE else View.GONE
+            text = "See all"
+            setOnClickListener { openWordBankSub("learned") }
+        }
+        // Keep the separate full page in sync when the tab's data
+        // changes (a delete/edit inside it calls refreshWordBank).
+        if (isWordBankSubOpen()) refreshWordBankSub()
+    }
+
+    /** v2.10.7 — Dictionary "See all" separate full page (Murad,
+     *  10 Dec 2026): NOT a popup, no ✕ button — a full page like
+     *  the Settings sub-pages, back arrow at the top, search box
+     *  filtering the full list. Same row design and same
+     *  edit/delete behaviour as the tab's lists. */
+    private fun openWordBankSub(kind: String) {
+        wbSubKind = kind
+        wbSubQuery = ""
+        findViewById<EditText>(R.id.edit_wb_search).setText("")
+        findViewById<TextView>(R.id.text_wb_sub_title).text =
+            if (kind == "dict") "Dictionary with Shortcuts" else "Learned Dictionary"
+        findViewById<View>(R.id.page_wordbank).visibility = View.GONE
+        findViewById<View>(R.id.wordbank_sub).visibility = View.VISIBLE
+        findViewById<ScrollView>(R.id.wordbank_sub).scrollTo(0, 0)
+        refreshWordBankSub()
+    }
+
+    private fun closeWordBankSub() {
+        if (!isWordBankSubOpen()) return
+        wbSubKind = null
+        findViewById<EditText>(R.id.edit_wb_search).clearFocus()
+        findViewById<View>(R.id.wordbank_sub).visibility = View.GONE
+        findViewById<View>(R.id.page_wordbank).visibility = View.VISIBLE
+        refreshWordBank()
+    }
+
+    private fun isWordBankSubOpen(): Boolean =
+        findViewById<View>(R.id.wordbank_sub).visibility == View.VISIBLE
+
+    private fun refreshWordBankSub() {
+        val kind = wbSubKind ?: return
+        val container = findViewById<LinearLayout>(R.id.layout_wb_sub_list)
+        container.removeAllViews()
+        val q = wbSubQuery.trim().lowercase()
+        if (kind == "dict") {
+            val entries = SettingsStore.dictionaryEntries(this)
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.shortcut })
+                .filter { q.isEmpty() || it.shortcut.lowercase().contains(q) ||
+                    it.word.lowercase().contains(q) }
+            if (entries.isEmpty()) {
+                container.addView(wordBankEmptyText(
+                    if (q.isEmpty()) "No shortcuts yet." else "No matches found."))
+            } else {
+                entries.forEachIndexed { i, e ->
+                    if (i > 0) container.addView(wordBankDivider())
+                    container.addView(wordBankShortcutRow(e.shortcut, e.word, { showAddWordDialog(e) }) {
+                        confirmDeleteShortcut(e)
+                    })
+                }
+            }
+        } else {
+            val learned = SettingsStore.learnedDictionaryEntries(this)
+                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+                .filter { q.isEmpty() || it.lowercase().contains(q) }
+            if (learned.isEmpty()) {
+                container.addView(wordBankEmptyText(
+                    if (q.isEmpty()) "No learned words yet — long-press a + word from suggestion."
+                    else "No matches found."))
+            } else {
+                learned.forEachIndexed { i, w ->
+                    if (i > 0) container.addView(wordBankDivider())
+                    container.addView(wordBankRow(w) {
+                        deleteLearnedWord(w)
+                    })
+                }
             }
         }
     }
@@ -819,6 +897,19 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.btn_settings_back).setOnClickListener {
             closeSettingsSub()
         }
+
+        // v2.10.7 — Dictionary full page: back arrow + search box.
+        findViewById<LinearLayout>(R.id.btn_wb_back).setOnClickListener {
+            closeWordBankSub()
+        }
+        findViewById<EditText>(R.id.edit_wb_search).addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                wbSubQuery = s?.toString() ?: ""
+                refreshWordBankSub()
+            }
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
 
         // ---------- v2.8.0 — Bottom navigation (Home / Dictionary /
         // Help / Settings). The app opens on Home now, not Settings.
