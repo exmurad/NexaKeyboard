@@ -18,10 +18,21 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- v2.10.0 — Google লগইনের deep-link: Supabase
+                 authorize-এর পর এই scheme/host-এ ফেরত আসে
+                 (ServerConfig.OAUTH_REDIRECT); singleTop বলে
+                 onNewIntent-এ ধরা যায়। -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.murad.nexakeyboard" android:host="oauth2" />
             </intent-filter>
         </activity>
 

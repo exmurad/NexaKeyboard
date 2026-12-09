@@ -6378,6 +6378,9 @@ class NexaKeyboardService : InputMethodService() {
      * (বলার সময়ই লেখা); Live ফেল করলে ফাইল-পথ ফলব্যাক।
      */
     private fun startVoiceTyping() {
+        // v2.10.0 — প্রিমিয়াম গেট (শুধু এন্ট্রি চেক; ভয়েসের
+        // ভেতরের লজিক অপরিবর্তিত — v2.9.14 ফ্রোজেন)।
+        if (!requirePremiumAi()) return
         // v2.4 — BUG FIX: RECORD_AUDIO was declared in the manifest
         // but NEVER requested at runtime, so the mic "failed on
         // click". A service cannot request a permission itself, so
@@ -7443,6 +7446,18 @@ class NexaKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
+    /** v2.10.0 — প্রিমিয়াম গেট: AI ফিচার (ভয়েস টাইপিং,
+     *  গ্রামার/টোন/রিরাইট/Ask AI/ট্রান্সলেট) শুধু ট্রায়াল বা
+     *  পেইড ইউজারের জন্য। সার্ভার কনফিগার না থাকলে গেট খোলা
+     *  (LicenseManager.isPremium সবসময় true) — তখন আগের
+     *  আচরণ হুবহু এক থাকে। শুধু boolean চেক — ভয়েসের
+     *  ভেতরের ট্রান্সক্রিপশন/রিফাইন লজিক ছোঁয়া হয়নি। */
+    private fun requirePremiumAi(): Boolean {
+        if (LicenseManager.isPremium(this)) return true
+        toast("AI features need Premium — open the NexaKeyboard app, Account, to start your 7-day free trial")
+        return false
+    }
+
     private fun requireGeminiKey(): String? {
         val key = SettingsStore.geminiKey(this)
         if (key.isBlank()) {
@@ -7453,6 +7468,7 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun runGrammarFix() {
+        if (!requirePremiumAi()) return
         val key = requireGeminiKey() ?: return
         val (text, isSelection, length) = aiTargetText() ?: run {
             toast("Type something first")
@@ -7479,6 +7495,7 @@ class NexaKeyboardService : InputMethodService() {
             toast("Original — text will stay as it is")
             return
         }
+        if (!requirePremiumAi()) return
         val key = requireGeminiKey() ?: return
         val (text, isSelection, length) = aiTargetText() ?: run {
             toast("Type something first")
@@ -7510,6 +7527,7 @@ class NexaKeyboardService : InputMethodService() {
      *  words (same meaning), via Gemini. Same replace-the-sentence
      *  pattern as Grammar Fix / Tone Change. */
     private fun runRewrite() {
+        if (!requirePremiumAi()) return
         val key = requireGeminiKey() ?: return
         val (text, isSelection, length) = aiTargetText() ?: run {
             toast("Type something first")
@@ -7530,6 +7548,7 @@ class NexaKeyboardService : InputMethodService() {
      *  typed sentence is the question, the short answer replaces
      *  it. No full Ask AI panel, no ChatGPT. */
     private fun runAskAi() {
+        if (!requirePremiumAi()) return
         val key = requireGeminiKey() ?: return
         val (text, isSelection, length) = aiTargetText() ?: run {
             toast("Type the question first")
@@ -7582,6 +7601,7 @@ class NexaKeyboardService : InputMethodService() {
      *  ডিলিট হয়ে অনুবাদ বসে)। কী না থাকলে / Gemini ব্যর্থ
      *  হলে আসল লেখা অক্ষত থাকে; কাজ করার সময় বাটন পালস করে। */
     private fun runTranslate() {
+        if (!requirePremiumAi()) return
         val key = requireGeminiKey() ?: return
         val (text, isSelection, length) = translateTargetText() ?: run {
             toast("Type something first")

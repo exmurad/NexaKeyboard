@@ -39,6 +39,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.widget.NestedScrollView
+import java.net.URLEncoder
 
 /**
  * NexaKeyboard app (v2.8.0 — Home + bottom navigation).
@@ -243,7 +244,7 @@ class MainActivity : AppCompatActivity() {
         R.id.block_key_font_size, R.id.block_keyboard_height,
         R.id.block_theme_preset, R.id.block_key_colour,
         R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key,
-        R.id.block_ai_writing_mode
+        R.id.block_ai_writing_mode, R.id.block_account
     )
 
     private fun openSettingsSub(blockId: Int, title: String) {
@@ -333,6 +334,9 @@ class MainActivity : AppCompatActivity() {
             activeKey?.name ?: "No key added"
         findViewById<TextView>(R.id.text_sub_ai_writing_mode).text =
             SettingsStore.tone(this)
+        // v2.10.0 — Account row: logged-in email, else licence status.
+        findViewById<TextView>(R.id.text_sub_account).text =
+            AuthRepository.currentEmail(this) ?: LicenseManager.statusText(this)
     }
 
     private fun isKeyboardEnabled(): Boolean {
@@ -728,6 +732,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_ai_writing_mode).setOnClickListener {
             openSettingsSub(R.id.block_ai_writing_mode, "AI Writing Mode")
         }
+        // v2.10.0 — Account (login + packages).
+        findViewById<LinearLayout>(R.id.row_account).setOnClickListener {
+            openSettingsSub(R.id.block_account, "Account")
+            refreshAccountUi()
+        }
         // v2.9.8-diag — Voice diagnostics log শেয়ার (Live
         // তদন্ত): filesDir-এর voice-diag.log FileProvider
         // দিয়ে শেয়ার-চুজারে যায় (WhatsApp-এ সাকিনকে
@@ -798,6 +807,9 @@ class MainActivity : AppCompatActivity() {
         showPage(0)
         refreshHomeStatus()
         refreshWordBank()
+        // v2.10.0 — Account page + Google লগইনের deep-link ফেরত।
+        refreshAccountUi()
+        handleOAuthIntent(intent)
 
         // ---------- 2. Gemini API key — v2.5.13 new design
         // (Murad's picture): multiple keys, masked key on a card,
@@ -1055,6 +1067,7 @@ class MainActivity : AppCompatActivity() {
         refreshHomeStatus()
         refreshWordBank()
         refreshSettingsRows()
+        refreshAccountUi()
     }
 
     // refreshDictionaryList — v2.7.10 (২)-এ তোলা। v2.8.9: কীবোর্ডের
@@ -1190,6 +1203,390 @@ class MainActivity : AppCompatActivity() {
             card.layoutParams = params
         }
         refreshSettingsRows()
+    }
+
+    // ---------- v2.10.0 — Account (login + packages) ----------
+    // লগইন প্যানেল + প্যাকেজের স্ট্রাকচার (মুরাদের সিদ্ধান্ত,
+    // ৯ ডিসেম্বর ২০২৬): ইমেইল+পাসওয়ার্ড আর Google ওয়ান-ট্যাপ;
+    // ৭ দিনের ফ্রি ট্রায়াল (এক ডিভাইসে একবারই); প্যাকেজ
+    // Monthly ৳৯৯ / Yearly ৳৪৯৯ / Lifetime ৳৯৯৯ (ডিফল্ট দাম);
+    // পেমেন্ট বিকাশে (আপাতত ম্যানুয়াল TrxID — মুরাদ যাচাই
+    // করে প্যাকেজ চালু করবেন)। সার্ভার কনফিগার না থাকলে সব
+    // বাটন "Server not set up yet" জানায় আর AI ফিচার ফ্রি
+    // থাকে (LicenseManager.isPremium) — কীবোর্ডের বেসিক
+    // ফাংশনে (টাইপিং/সাজেশন/টুলবার/ডিকশনারি/ক্লিপবোর্ড/
+    // লেআউট/ভয়েসের ভেতরের লজিক) এই পেজ কিছু বদলায় না।
+    private var accountSelectedPackage: String = "monthly"
+    private var accountMsgView: TextView? = null
+
+    private fun isValidAccountEmail(email: String): Boolean {
+        val at = email.indexOf("@")
+        return at > 0 && email.indexOf(".", at) > at + 1
+    }
+
+    private fun accountMsg(text: String, ok: Boolean) {
+        accountMsgView?.let {
+            it.text = text
+            it.setTextColor(Color.parseColor(if (ok) "#81C784" else "#FF8A80"))
+            it.visibility = View.VISIBLE
+        }
+    }
+
+    private fun accountButton(text: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            setBackgroundResource(R.drawable.bg_dark_button)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(wbDp(16), wbDp(10), wbDp(16), wbDp(10))
+            setOnClickListener { onClick() }
+        }
+
+    private fun accountSectionTitle(text: String): TextView =
+        TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor("#A3B4C2"))
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, wbDp(16), 0, wbDp(8))
+        }
+
+    private fun accountCard(): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_dark_panel)
+            setPadding(wbDp(16), wbDp(12), wbDp(16), wbDp(12))
+        }
+
+    private fun accountText(text: String, size: Float = 15f, color: String = "#FFFFFF"): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(Color.parseColor(color))
+        }
+
+    /** Google লগইনের deep-link ফেরত: Supabase authorize-এর
+     *  পর ব্রাউজার com.murad.nexakeyboard://oauth2-এ ফেরায়;
+     *  onCreate (ঠান্ডা শুরু) আর onNewIntent (গরম) — দুই
+     *  জায়গা থেকেই ধরা হয়। */
+    private fun handleOAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "com.murad.nexakeyboard" || data.host != "oauth2") return
+        AuthRepository.handleOAuthRedirect(this, data) { result ->
+            when (result) {
+                is AuthRepository.AuthResult.Ok -> {
+                    refreshAccountUi()
+                    refreshSettingsRows()
+                    Toast.makeText(
+                        this, "Logged in as ${result.session.email}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                is AuthRepository.AuthResult.Fail -> {
+                    Toast.makeText(this, result.reason, Toast.LENGTH_LONG).show()
+                    refreshAccountUi()
+                }
+                AuthRepository.AuthResult.NeedsEmailConfirmation -> {
+                    refreshAccountUi()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    /** Account সাব-পেজটা পুরো কোডে বানানো হয় (layout_account)
+     *  — লগইন ফরম / প্যাকেজ / ট্রায়াল / বিকাশ পেমেন্ট। */
+    private fun refreshAccountUi() {
+        val container = findViewById<LinearLayout>(R.id.layout_account)
+        container.removeAllViews()
+        accountMsgView = null
+        val msg = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 14f
+            setPadding(0, wbDp(12), 0, 0)
+        }
+        accountMsgView = msg
+
+        // Status card.
+        val statusCard = accountCard()
+        if (!ServerConfig.isConfigured) {
+            statusCard.addView(accountText(
+                "Server not set up yet — Murad will add the Supabase details. " +
+                "Until then, AI features are free for everyone.", 14f, "#FFB74D"))
+        }
+        val email = AuthRepository.currentEmail(this)
+        if (email != null) {
+            statusCard.addView(accountText(email, 16f))
+            statusCard.addView(accountText(LicenseManager.statusText(this), 14f, "#97A8B4").apply {
+                setPadding(0, wbDp(4), 0, 0)
+            })
+        } else {
+            statusCard.addView(accountText("Not logged in", 16f))
+            statusCard.addView(accountText(LicenseManager.statusText(this), 14f, "#97A8B4").apply {
+                setPadding(0, wbDp(4), 0, 0)
+            })
+        }
+        container.addView(statusCard)
+
+        if (email == null) {
+            // ----- Login / signup form -----
+            container.addView(accountSectionTitle("LOG IN / SIGN UP"))
+            val form = accountCard()
+            val emailInput = EditText(this).apply {
+                hint = "Email"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#97A8B4"))
+            }
+            val passInput = EditText(this).apply {
+                hint = "Password (at least 6 characters)"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#97A8B4"))
+            }
+            form.addView(emailInput)
+            form.addView(passInput)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, wbDp(12), 0, 0)
+            }
+            val loginBtn = accountButton("Log in") {
+                val e = emailInput.text.toString().trim()
+                val p = passInput.text.toString()
+                if (!isValidAccountEmail(e)) {
+                    accountMsg("Enter a valid email", false); return@accountButton
+                }
+                if (p.length < 6) {
+                    accountMsg("Password must be at least 6 characters", false)
+                    return@accountButton
+                }
+                accountMsg("Logging in…", true)
+                AuthRepository.signIn(this, e, p) { result ->
+                    when (result) {
+                        is AuthRepository.AuthResult.Ok -> {
+                            refreshAccountUi()
+                            refreshSettingsRows()
+                            accountMsg("Logged in as $e", true)
+                        }
+                        is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
+                        AuthRepository.AuthResult.NeedsEmailConfirmation ->
+                            accountMsg("Check your email to confirm, then log in", false)
+                    }
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginEnd = wbDp(8) }
+            }
+            val signupBtn = accountButton("Sign up") {
+                val e = emailInput.text.toString().trim()
+                val p = passInput.text.toString()
+                if (!isValidAccountEmail(e)) {
+                    accountMsg("Enter a valid email", false); return@accountButton
+                }
+                if (p.length < 6) {
+                    accountMsg("Password must be at least 6 characters", false)
+                    return@accountButton
+                }
+                accountMsg("Creating account…", true)
+                AuthRepository.signUp(this, e, p) { result ->
+                    when (result) {
+                        is AuthRepository.AuthResult.Ok -> {
+                            refreshAccountUi()
+                            refreshSettingsRows()
+                            accountMsg("Account created — logged in as $e", true)
+                        }
+                        is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
+                        AuthRepository.AuthResult.NeedsEmailConfirmation -> {
+                            accountMsg(
+                                "Account created — check your email to confirm, then log in",
+                                true
+                            )
+                        }
+                    }
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginStart = wbDp(8) }
+            }
+            row.addView(loginBtn)
+            row.addView(signupBtn)
+            form.addView(row)
+            form.addView(accountButton("Continue with Google") {
+                val url = AuthRepository.googleAuthUrl()
+                if (url == null) {
+                    accountMsg("Server not set up yet", false); return@accountButton
+                }
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = wbDp(12) }
+            })
+            val forgot = TextView(this).apply {
+                text = "Forgot password?"
+                textSize = 14f
+                setTextColor(Color.parseColor("#97A8B4"))
+                setPadding(0, wbDp(12), 0, 0)
+                setOnClickListener {
+                    val e = emailInput.text.toString().trim()
+                    if (!isValidAccountEmail(e)) {
+                        accountMsg("Enter your email above first", false); return@setOnClickListener
+                    }
+                    accountMsg("Sending reset link…", true)
+                    AuthRepository.resetPassword(e) { ok, m -> accountMsg(m, ok) }
+                }
+            }
+            form.addView(forgot)
+            container.addView(form)
+        } else {
+            // ----- Logged in: log out -----
+            container.addView(accountButton("Log out") {
+                AuthRepository.signOut(this)
+                refreshAccountUi()
+                refreshSettingsRows()
+                accountMsg("Logged out", true)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = wbDp(12) }
+            })
+
+            // ----- Free trial -----
+            container.addView(accountSectionTitle("FREE TRIAL"))
+            val trialCard = accountCard()
+            if (LicenseManager.isTrialAvailable(this)) {
+                trialCard.addView(accountText(
+                    "Try all AI features free for 7 days — no payment needed.",
+                    14f, "#97A8B4"))
+                trialCard.addView(accountButton("Start 7-day free trial") {
+                    if (LicenseManager.startTrial(this)) {
+                        refreshAccountUi()
+                        refreshSettingsRows()
+                        accountMsg("Free trial started — 7 days of AI features", true)
+                    } else {
+                        accountMsg("Free trial already used on this device", false)
+                    }
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = wbDp(12) }
+                })
+            } else if (LicenseManager.trialDaysLeft(this) > 0) {
+                trialCard.addView(accountText(
+                    "Your free trial is running — " +
+                    "${LicenseManager.trialDaysLeft(this)} day(s) left.",
+                    14f, "#97A8B4"))
+            } else {
+                trialCard.addView(accountText(
+                    "Free trial already used on this device.",
+                    14f, "#97A8B4"))
+            }
+            container.addView(trialCard)
+
+            // ----- Packages -----
+            container.addView(accountSectionTitle("PACKAGES"))
+            val packagesContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(
+                    this@MainActivity, R.drawable.bg_dark_panel
+                )
+            }
+            setupOptionRows(
+                packagesContainer,
+                LicenseManager.PACKAGES.map {
+                    Triple(it.id, "${it.name} — ৳${it.priceBdt}", it.blurb)
+                },
+                accountSelectedPackage
+            ) { v -> accountSelectedPackage = v }
+            container.addView(packagesContainer)
+
+            // ----- bKash payment (manual TrxID) -----
+            container.addView(accountSectionTitle("PAY WITH BKASH"))
+            val payCard = accountCard()
+            val bkashNumber = ServerConfig.BKASH_NUMBER
+            payCard.addView(accountText(
+                if (bkashNumber.isBlank()) {
+                    "Send money to this bKash number: (number will be added soon)"
+                } else {
+                    "Send money to this bKash number: $bkashNumber"
+                }, 14f, "#97A8B4"))
+            val trxInput = EditText(this).apply {
+                hint = "bKash transaction ID (TrxID)"
+                inputType = InputType.TYPE_CLASS_TEXT
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#97A8B4"))
+                setPadding(0, wbDp(8), 0, 0)
+            }
+            payCard.addView(trxInput)
+            payCard.addView(accountButton("I have paid — submit TrxID") {
+                val def = LicenseManager.packageById(accountSelectedPackage)
+                if (def == null) {
+                    accountMsg("Choose a package first", false); return@accountButton
+                }
+                accountMsg("Submitting…", true)
+                LicenseManager.submitBkashPayment(
+                    this, trxInput.text.toString(), accountSelectedPackage
+                ) { ok, m ->
+                    accountMsg(m, ok)
+                    if (ok) {
+                        trxInput.setText("")
+                        refreshAccountUi()
+                        accountMsg(m, ok)
+                    }
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = wbDp(12) }
+            })
+            payCard.addView(accountButton("Send TrxID via WhatsApp") {
+                val def = LicenseManager.packageById(accountSelectedPackage)
+                    ?: run { accountMsg("Choose a package first", false); return@accountButton }
+                val trx = trxInput.text.toString().trim()
+                val text = URLEncoder.encode(
+                    "NexaKeyboard ${def.name} package (৳${def.priceBdt}) — " +
+                    "bKash TrxID: ${if (trx.isEmpty()) "(not entered yet)" else trx}",
+                    "UTF-8"
+                )
+                startActivity(Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse(whatsappLink(WHATSAPP_NUMBER) + "?text=$text")
+                ))
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = wbDp(8) }
+            })
+            container.addView(payCard)
+
+            // ----- Pending payments -----
+            val pending = LicenseManager.pendingPayments(this)
+            if (pending.isNotEmpty()) {
+                container.addView(accountSectionTitle("PENDING PAYMENTS"))
+                val pendingCard = accountCard()
+                pending.forEach { p ->
+                    val def = LicenseManager.packageById(p.packageId)
+                    pendingCard.addView(accountText(
+                        "${def?.name ?: p.packageId} — TrxID ${p.trxId} (pending verification)",
+                        14f, "#97A8B4"))
+                }
+                container.addView(pendingCard)
+            }
+        }
+        container.addView(msg)
     }
 
     /**
