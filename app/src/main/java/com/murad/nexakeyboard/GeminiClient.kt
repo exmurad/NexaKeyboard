@@ -254,6 +254,7 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
                         "Write each word in the script of the language it was spoken in: " +
                         "Bengali words in Bengali script — never write a Bengali word in Latin letters (never Banglish; never write 'Kemom asen vai?' — write 'কেমন আছেন ভাই?'). " +
                         "English words in English (Latin) script (for example GitHub, Gboard, NexaKeyboard). " +
+                        "Mixed sentences: even when English words appear in the same sentence, each Bengali word must still be written in Bengali script — English words never change the script of Bengali words. Example: 'Phone OTP pathate ki abar taka poisa lage?' must be written as 'Phone OTP পাঠাতে কি আবার টাকা পয়সা লাগে?', never in Latin letters. " +
                         "Never use Arabic script. Never use Devanagari script. " +
                         "Examples: 'আমি GitHub-এ কোড রাখি' stays 'আমি GitHub-এ কোড রাখি'. " +
                         "'কেমন আছেন ভাই?' stays 'কেমন আছেন ভাই?'. " +

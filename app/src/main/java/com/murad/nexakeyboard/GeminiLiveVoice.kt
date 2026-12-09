@@ -530,14 +530,14 @@ object LiveSetupBuilder {
     // সব মডেলের জন্য একই নির্দেশনা (SVW se1.java — প্রাইমারি
     // সহ সবসময় systemInstruction; temperature 0.3 সবসময়)।
     private const val INSTRUCTION_GENERIC =
-        "You are a strict transcription engine. Transcribe the spoken audio exactly, word for word, in the language spoken. Bengali words in Bengali script, English words in English script. Never translate. Output only the transcript, nothing else."
+        "You are a strict transcription engine. Transcribe the spoken audio exactly, word for word. SCRIPT RULE (most important): write EVERY word in the script of the language it was spoken in. Bengali words MUST always stay in Bengali script, even when English words appear in the same sentence. NEVER write a Bengali word in Latin letters (never Banglish). English words MUST always stay in English (Latin) script. A mixed sentence keeps each word in its own script. Example: 'Phone OTP pathate ki abar taka poisa lage?' must be written as 'Phone OTP পাঠাতে কি আবার টাকা পয়সা লাগে?', never in Latin letters. Never translate. Output only the transcript, nothing else."
 
     /** setup JSON — হুবহু SVW-র আকৃতি (se1.java):
      *  temperature 0.3 সবসময়; systemInstruction সবসময়;
      *  realtimeInputConfig automaticActivityDetection
      *  disabled=true (অটো VAD নয় — activityStart/
-     *  activityEnd-এ টার্ন চলে); inputAudioTranscription শুধু
-     *  এক ভাষা (লেআউটের ভাষা) — liveTranscript চাইলে আর
+     *  activityEnd-এ টার্ন চলে); inputAudioTranscription দুটো ভাষাই
+     *  (bn-BD + en-US, v2.10.1) — liveTranscript চাইলে আর
      *  languageHint থাকলে languageCodes, নইলে খালি {}।
      *  mode/customVocabulary নেই। responseModalities
      *  প্যারামিটার (v2.9.9 — TEXT/AUDIO, SVW se1.java:45)।
@@ -566,9 +566,14 @@ object LiveSetupBuilder {
         sb.append("\"}]},")
         sb.append("\"realtimeInputConfig\":{\"automaticActivityDetection\":{\"disabled\":true}},")
         if (liveTranscript && languageHint) {
-            sb.append("\"inputAudioTranscription\":{\"languageCodes\":[\"")
-            sb.append(languageTag)
-            sb.append("\"]}")
+            // v2.10.1 — দুটো ভাষাই (৭ ডিসেম্বরের নিয়ম: ট্রান্সক্রিপশন
+            // কমান্ডে শুধু bn + en): শুধু মনে-রাখা একটা কোড পাঠালে
+            // en-US-এ আটকে গেলে বাংলা কথাও লাতিনে (বাংলিশ) আসে
+            // (voice-diag-ee59b90a.log — en-US হিন্ট + বাক্যে ইংরেজি
+            // শব্দ ঢুকলে পুরো বাক্য লাতিন হয়)। দুটো কোড থাকলে মডেল
+            // দুই script-ই খোলা রাখে; languageTag এখন শুধু সিগনেচারের
+            // জন্য রাখা (কোডে আর ব্যবহৃত হয় না)।
+            sb.append("\"inputAudioTranscription\":{\"languageCodes\":[\"bn-BD\",\"en-US\"]}")
         } else {
             sb.append("\"inputAudioTranscription\":{}")
         }
