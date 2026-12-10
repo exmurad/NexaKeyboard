@@ -106,8 +106,40 @@ object LicenseManager {
 
     fun trialDaysLeft(context: Context): Long {
         if (storedPackage(context) != "trial") return 0
-        val left = storedExpiryMs(context) - System.currentTimeMillis()
-        return if (left <= 0) 0 else (left + 86_400_000L - 1) / 86_400_000L
+        return trialDaysLeftFromExpiry(
+            storedExpiryMs(context), System.currentTimeMillis()
+        )
+    }
+
+    /** v2.10.22 (1) — ট্রায়াল গার্ডের খাঁটি যুক্তি
+     *  (kotlinc-এ টেস্ট করা যায়, Context লাগে না):
+     *  (ক) বাকি দিন কখনো ৭-এর বেশি নয় — Supabase-এ বাসি
+     *  মেয়াদ (যেমন Yearly-র) থেকে গেলেও Status-এ "৩৬৪ দিন"
+     *  দেখাবে না।
+     *  (খ) ট্রায়ালের কার্যকর মেয়াদ = min(সার্ভার মেয়াদ,
+     *  trial_started_at + ৭ দিন); সার্ভার মেয়াদ না থাকলে
+     *  trial_started_at + ৭ দিনই মেয়াদ।
+     *  (গ) activation = trial_started_at থাকলে সেটাই; না
+     *  থাকলে মেয়াদ − ৭ দিন — শুধু মেয়াদ ভবিষ্যতে এবং এখন
+     *  থেকে ৭ দিনের মধ্যে হলে; নইলে 0 (Activated on-এর রো
+     *  লুকাবে — আন্দাজে তারিখ নয়)। */
+    fun trialDaysLeftFromExpiry(expiryMs: Long, nowMs: Long): Long {
+        val left = expiryMs - nowMs
+        if (left <= 0) return 0
+        return minOf(TRIAL_DAYS, (left + 86_400_000L - 1) / 86_400_000L)
+    }
+
+    fun effectiveTrialExpiry(serverExpiryMs: Long, trialStartedMs: Long): Long {
+        val cap = trialStartedMs + TRIAL_DAYS * 86_400_000L
+        return if (serverExpiryMs > 0) minOf(serverExpiryMs, cap) else cap
+    }
+
+    fun trialActivationMs(expiryMs: Long, trialStartedMs: Long, nowMs: Long): Long {
+        if (trialStartedMs > 0) return trialStartedMs
+        if (expiryMs > nowMs && expiryMs - nowMs <= TRIAL_DAYS * 86_400_000L) {
+            return expiryMs - TRIAL_DAYS * 86_400_000L
+        }
+        return 0L
     }
 
     /** AI ফিচার খোলা কি না — গেটের একমাত্র চেক।
@@ -351,10 +383,28 @@ object LicenseManager {
         if (pkg == "free" && localPkg == "trial" &&
             localExpiry > System.currentTimeMillis()
         ) return
+        // v2.10.22 (1) — trial: বাসি সার্ভার মেয়াদ (যেমন
+        // Yearly-র ৯ Dec 2027) যাতে ফোনে "৩৬৪ দিন" না দেখায় —
+        // মেয়াদ trial_started_at + ৭ দিনে বেঁধে দাও, আর
+        // activation-ও নতুন নিয়মে (trial_started_at থাকলে
+        // সেটাই, নইলে মেয়াদ − ৭ দিন শুধু মেয়াদ ৭ দিনের মধ্যে
+        // হলে)। Status / Expires / Activated তিনটাই মিলবে।
+        if (pkg == "trial") {
+            val effectiveExpiry = if (trialStartedMs > 0) {
+                effectiveTrialExpiry(expiryMs, trialStartedMs)
+            } else expiryMs
+            p.edit().putString("package", pkg)
+                .putLong("expiry_ms", effectiveExpiry).apply()
+            p.edit().putLong(
+                "activation_ms",
+                trialActivationMs(
+                    effectiveExpiry, trialStartedMs, System.currentTimeMillis()
+                )
+            ).apply()
+            return
+        }
         p.edit().putString("package", pkg).putLong("expiry_ms", expiryMs).apply()
         val activation = when (pkg) {
-            "trial" -> if (trialStartedMs > 0) trialStartedMs
-            else if (expiryMs > 0) expiryMs - TRIAL_DAYS * 86_400_000L else 0L
             "monthly", "yearly", "lifetime", "insider" -> updatedMs
             else -> 0L
         }

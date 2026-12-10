@@ -40,6 +40,16 @@ package com.murad.nexakeyboard
  * অক্ষর আর মেশে না। তালিকার বাইরের সংক্ষিপ্ত রূপ/নাম
  * transliteration-এই ভরসা।
  *
+ * v2.10.22 (5+6) — দেবনাগরী + আরবি গার্ড (মুরাদের
+ * সিদ্ধান্ত, ১০ ডিসেম্বর ২০২৬, ২৩:২০/২৩:২৪): মাইকে কথা
+ * বললে শুধু বাংলা আর ইংরেজি আসবে — দেবনাগরী বা আরবি
+ * অক্ষর কখনোই নয়। fix()-এর আগে একবার দেবনাগরী/আরবি
+ * টোকেন বাংলা অক্ষরে রূপান্তর হয় (আরবি পরিচিত বাক্যাংশ
+ * হাতে-লেখা ম্যাপে, বাকিটা অক্ষরে অক্ষরে)। এটা
+ * অক্ষর-রূপান্তর, অনুবাদ নয় — হিন্দি/আরবি শব্দ হিন্দি/
+ * আরবিই থাকবে, শুধু বাংলা অক্ষরে লেখা হবে (যেমন मुझे →
+ * মুঝে, السلام عليكم → আসসালামু আলাইকুম)।
+ *
  * Pure Kotlin — Android-এর কিছু ছোঁয় না; kotlinc-এ
  * সরাসরি টেস্ট করা যায়। ভয়েসের আর কিছু (punctuation,
  * hallucination guard, গতি) এটা ছোঁয় না।
@@ -476,6 +486,361 @@ object VoiceScriptFix {
         map
     }
 
+    // ---------- দেবনাগরী + আরবি গার্ড (v2.10.22) ----------
+    // মুরাদের নিয়ম (১০ ডিসেম্বর ২০২৬): মাইকে কথা বললে শুধু
+    // বাংলা আর ইংরেজি আসবে — দেবনাগরী (U+0900–U+097F) বা
+    // আরবি (U+0600–U+06FF) অক্ষর কখনোই নয়। fix()-এর আগে
+    // একবার convertForeignScripts() চলে: আরবি পরিচিত
+    // বাক্যাংশ হাতে-লেখা ম্যাপে, বাকি সব অক্ষরে অক্ষরে।
+    // দাঁড়ি (। U+0964) ম্যাপে নেই বলে হুবহু থাকে — বাক্য
+    // ভাগ অটুট থাকে। অক্ষর-রূপান্তর, অনুবাদ নয়।
+
+    /** দেবনাগরী অক্ষর → বাংলা অক্ষর (চাবি \u escape-এ —
+     *  দেখতে একরকম অক্ষর গুলিয়ে যাওয়া ঠেকাতে)। */
+    private val devanagariToBangla: Map<Char, String> = mapOf(
+        '\u0904' to "অ", '\u0905' to "অ", '\u0906' to "আ",
+        '\u0907' to "ই", '\u0908' to "ঈ", '\u0909' to "উ",
+        '\u090A' to "ঊ", '\u090B' to "ঋ", '\u090C' to "ঌ",
+        '\u090D' to "অ্যা", '\u090E' to "এ", '\u090F' to "এ",
+        '\u0910' to "ঐ", '\u0911' to "ও", '\u0912' to "অ",
+        '\u0913' to "ও", '\u0914' to "ঔ",
+        '\u0915' to "ক", '\u0916' to "খ", '\u0917' to "গ",
+        '\u0918' to "ঘ", '\u0919' to "ঙ", '\u091A' to "চ",
+        '\u091B' to "ছ", '\u091C' to "জ", '\u091D' to "ঝ",
+        '\u091E' to "ঞ", '\u091F' to "ট", '\u0920' to "ঠ",
+        '\u0921' to "ড", '\u0922' to "ঢ", '\u0923' to "ণ",
+        '\u0924' to "ত", '\u0925' to "থ", '\u0926' to "দ",
+        '\u0927' to "ধ", '\u0928' to "ন", '\u092A' to "প",
+        '\u092B' to "ফ", '\u092C' to "ব", '\u092D' to "ভ",
+        '\u092E' to "ম", '\u092F' to "য", '\u0930' to "র",
+        '\u0931' to "ল", '\u0933' to "ড়", '\u0934' to "ঢ়",
+        '\u0935' to "ব", '\u0936' to "শ", '\u0937' to "ষ",
+        '\u0938' to "স", '\u0939' to "হ",
+        '\u0958' to "ক", '\u0959' to "খ", '\u095A' to "গ",
+        '\u095B' to "জ", '\u095C' to "ড়", '\u095D' to "ঢ়",
+        '\u095E' to "ফ", '\u095F' to "য়",
+        '\u093E' to "া", '\u093F' to "ি", '\u0940' to "ী",
+        '\u0941' to "ু", '\u0942' to "ূ", '\u0943' to "ৃ",
+        '\u0944' to "ৄ", '\u0945' to "্যা", '\u0946' to "ে",
+        '\u0947' to "ে", '\u0948' to "ৈ", '\u0949' to "ো",
+        '\u094A' to "ো", '\u094B' to "ো", '\u094C' to "ৌ",
+        '\u094E' to "ে", '\u094F' to "ো",
+        '\u0901' to "ঁ", '\u0902' to "ং", '\u0903' to "ঃ",
+        '\u093C' to "়", '\u094D' to "্",
+        '\u0950' to "ওঁ",
+        '\u0960' to "ৠ", '\u0961' to "ৡ",
+        '\u0962' to "ৢ", '\u0963' to "ৣ"
+    )
+
+    /** আরবি অক্ষর → বাংলা অক্ষর (fallback — হাতে-লেখা
+     *  বাক্যাংশে না থাকলে)। হরকত/হামজা একা বাদ যায়। */
+    private val arabicToBangla: Map<Char, String> = mapOf(
+        '\u0627' to "আ", '\u0623' to "আ", '\u0625' to "ই",
+        '\u0622' to "আ", '\u0624' to "ও", '\u0626' to "ই",
+        '\u0621' to "",
+        '\u0628' to "ব", '\u0629' to "া", '\u062A' to "ত",
+        '\u062B' to "স", '\u062C' to "জ", '\u062D' to "হ",
+        '\u062E' to "খ", '\u062F' to "দ", '\u0630' to "জ",
+        '\u0631' to "র", '\u0632' to "জ", '\u0633' to "স",
+        '\u0634' to "শ", '\u0635' to "স", '\u0636' to "দ",
+        '\u0637' to "ত", '\u0638' to "জ", '\u0639' to "আ",
+        '\u063A' to "গ", '\u0641' to "ফ", '\u0642' to "ক",
+        '\u0643' to "ক", '\u0644' to "ল", '\u0645' to "ম",
+        '\u0646' to "ন", '\u0647' to "হ", '\u0648' to "ও",
+        '\u0649' to "ই", '\u064A' to "ই",
+        '\u064B' to "", '\u064C' to "", '\u064D' to "",
+        '\u064E' to "", '\u064F' to "", '\u0650' to "",
+        '\u0651' to "", '\u0652' to "",
+        '\u0670' to "া", '\u0671' to "আ",
+        '\u067E' to "প", '\u0686' to "চ", '\u0698' to "জ",
+        '\u06AF' to "গ", '\u06D2' to "এ", '\u06BA' to "ং",
+        '\u06BE' to "হ",
+        // আরবি যতিচিহ্ন → সমার্থক চিহ্ন (؟ → ? হলে বাক্য ভাগও চলে)।
+        '\u061F' to "?", '\u06D4' to "।",
+        '\u060C' to ",", '\u061B' to ";"
+    )
+
+    /** পরিচিত আরবি শব্দ/বাক্যাংশ → বাংলা লেখা (অক্ষরে
+     *  অক্ষরে ভাঙলে ভুল বানান আসে বলেই হাতে-লেখা — যেমন
+     *  السلام عليكم অক্ষরে ভাঙলে "আলসলাম আলইকম" হতো)।
+     *  মেলানোর সময় সবচেয়ে লম্বা বাক্যাংশ আগে। */
+    private val arabicPhrases: Map<String, String> = mapOf(
+        "بسم الله الرحمن الرحيم" to "বিসমিল্লাহির রাহমানির রাহিম",
+        "السلام عليكم ورحمة الله" to "আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহ",
+        "الحمد لله رب العالمين" to "আলহামদুলিল্লাহি রাব্বিল আলামিন",
+        "أعوذ بالله من الشيطان الرجيم" to "আউযু বিল্লাহি মিনাশ শাইতানির রাজিম",
+        "لا حول ولا قوة إلا بالله" to "লা হাওলা ওয়ালা কুওয়াতা ইল্লা বিল্লাহ",
+        "صلى الله عليه وسلم" to "সাল্লাল্লাহু আলাইহি ওয়া সাল্লাম",
+        "لا إله إلا الله" to "লা ইলাহা ইল্লাল্লাহ",
+        "السلام عليكم" to "আসসালামু আলাইকুম",
+        "وعليكم السلام" to "ওয়া আলাইকুমুস সালাম",
+        "إن شاء الله" to "ইনশাআল্লাহ",
+        "ما شاء الله" to "মাশাআল্লাহ",
+        "الحمد لله" to "আলহামদুলিল্লাহ",
+        "سبحان الله" to "সুবহানাল্লাহ",
+        "بسم الله" to "বিসমিল্লাহ",
+        "الله أكبر" to "আল্লাহু আকবার",
+        "رسول الله" to "রাসুলুল্লাহ",
+        "عبد الله" to "আব্দুল্লাহ",
+        "جزاك الله خيرا" to "জাযাকাল্লাহু খাইরান",
+        "استغفر الله" to "আস্তাগফিরুল্লাহ",
+        "أستغفر الله" to "আস্তাগফিরুল্লাহ",
+        "أعوذ بالله" to "আউযু বিল্লাহ",
+        "عيد مبارك" to "ঈদ মুবারক",
+        "الرحمن" to "আর রহমান",
+        "الرحيم" to "আর রহিম",
+        "الصلاة" to "সালাত",
+        "الزكاة" to "যাকাত",
+        "الصيام" to "সিয়াম",
+        "الحج" to "হজ্জ",
+        "الإيمان" to "ঈমান",
+        "الإسلام" to "ইসলাম",
+        "السنة" to "সুন্নাহ",
+        "الحديث" to "হাদিস",
+        "الشيطان" to "শয়তান",
+        "الجنة" to "জান্নাত",
+        "الدنيا" to "দুনিয়া",
+        "الآخرة" to "আখিরাত",
+        "رمضان" to "রমজান",
+        "القرآن" to "কুরআন",
+        "قرآن" to "কুরআন",
+        "مسجد" to "মসজিদ",
+        "رسول" to "রাসুল",
+        "محمد" to "মুহাম্মদ",
+        "السلام" to "আসসালামু",
+        "عليكم" to "আলাইকুম",
+        "شكرا" to "শুকরান",
+        "يا الله" to "ইয়া আল্লাহ",
+        "الله" to "আল্লাহ",
+        "آمين" to "আমিন",
+        "عيد" to "ঈদ",
+        "مبارك" to "মুবারক",
+        "جمعة" to "জুম্মা",
+        "نبي" to "নবী",
+        "صحابة" to "সাহাবা",
+        "كتاب" to "কিতাব",
+        "مدرسة" to "মাদ্রাসা",
+        "حبيب" to "হাবিব",
+        "نور" to "নূর",
+        "رحمة" to "রহমত",
+        "بركة" to "বরকত",
+        "دعاء" to "দোয়া",
+        "شكر" to "শুকর",
+        "حمد" to "হামদ",
+        "سلام" to "সালাম",
+        "كلام" to "কালাম",
+        "حرام" to "হারাম",
+        "حلال" to "হালাল"
+    )
+
+    private val arabicPhrasesSorted: List<Pair<String, String>> by lazy {
+        arabicPhrases.entries.sortedByDescending { it.key.length }
+            .map { it.toPair() }
+    }
+
+    /** আরবি presentation form (U+FB50–U+FDFF, U+FE70–
+     *  U+FEFF) → standard অক্ষর। রেঞ্জগুলো Unicode ডেটা
+     *  দিয়ে যাচাই করা (১০ ডিসেম্বর ২০২৬)। FB50–FBFF-এর
+     *  dotless/legacy রূপগুলো (খুব কম আসে) এখানে নেই —
+     *  সেগুলো অপরিবর্তিত থাকে (সীমা হিসেবে রিপোর্টে লেখা)। */
+    private fun normalizeArabicPresentationChar(ch: Char): String? {
+        val c = ch.code
+        return when {
+            c == 0xFE80 -> "\u0621"
+            c in 0xFE81..0xFE82 -> "\u0622"
+            c in 0xFE83..0xFE84 -> "\u0623"
+            c in 0xFE85..0xFE86 -> "\u0624"
+            c in 0xFE87..0xFE88 -> "\u0625"
+            c in 0xFE89..0xFE8C -> "\u0626"
+            c in 0xFE8D..0xFE8E -> "\u0627"
+            c in 0xFE8F..0xFE92 -> "\u0628"
+            c in 0xFE93..0xFE94 -> "\u0629"
+            c in 0xFE95..0xFE98 -> "\u062A"
+            c in 0xFE99..0xFE9C -> "\u062B"
+            c in 0xFE9D..0xFEA0 -> "\u062C"
+            c in 0xFEA1..0xFEA4 -> "\u062D"
+            c in 0xFEA5..0xFEA8 -> "\u062E"
+            c in 0xFEA9..0xFEAA -> "\u062F"
+            c in 0xFEAB..0xFEAC -> "\u0630"
+            c in 0xFEAD..0xFEAE -> "\u0631"
+            c in 0xFEAF..0xFEB0 -> "\u0632"
+            c in 0xFEB1..0xFEB4 -> "\u0633"
+            c in 0xFEB5..0xFEB8 -> "\u0634"
+            c in 0xFEB9..0xFEBC -> "\u0635"
+            c in 0xFEBD..0xFEC0 -> "\u0636"
+            c in 0xFEC1..0xFEC4 -> "\u0637"
+            c in 0xFEC5..0xFEC8 -> "\u0638"
+            c in 0xFEC9..0xFECC -> "\u0639"
+            c in 0xFECD..0xFED0 -> "\u063A"
+            c in 0xFED1..0xFED4 -> "\u0641"
+            c in 0xFED5..0xFED8 -> "\u0642"
+            c in 0xFED9..0xFEDC -> "\u0643"
+            c in 0xFEDD..0xFEE0 -> "\u0644"
+            c in 0xFEE1..0xFEE4 -> "\u0645"
+            c in 0xFEE5..0xFEE8 -> "\u0646"
+            c in 0xFEE9..0xFEEC -> "\u0647"
+            c in 0xFEED..0xFEEE -> "\u0648"
+            c in 0xFEEF..0xFEF0 -> "\u0649"
+            c in 0xFEF1..0xFEF4 -> "\u064A"
+            c in 0xFEF5..0xFEF6 -> "\u0644\u0622"
+            c in 0xFEF7..0xFEF8 -> "\u0644\u0623"
+            c in 0xFEF9..0xFEFA -> "\u0644\u0625"
+            c in 0xFEFB..0xFEFC -> "\u0644\u0627"
+            c == 0xFDF0 -> "\u0635\u0644\u0649"
+            c == 0xFDF1 -> "\u0642\u0627\u0644"
+            c == 0xFDF2 -> "\u0627\u0644\u0644\u0647"
+            c == 0xFDF3 -> "\u0623\u0643\u0628\u0631"
+            c == 0xFDF4 -> "\u0645\u062D\u0645\u062F"
+            c == 0xFDF5 -> "\u0633\u0644\u0627\u0645"
+            c == 0xFDF6 -> "\u0631\u0633\u0648\u0644"
+            c == 0xFDF7 -> "\u0639\u0644\u064A\u0647"
+            c == 0xFDF8 -> "\u0648\u0633\u0644\u0645"
+            c == 0xFDF9 -> "\u0635\u0644\u0649"
+            c == 0xFDFA -> "\u0635\u0644\u0649 \u0627\u0644\u0644\u0647 \u0639\u0644\u064A\u0647 \u0648\u0633\u0644\u0645"
+            c == 0xFDFB -> "\u062C\u0644 \u062C\u0644\u0627\u0644\u0647"
+            c == 0xFDFD -> "\u0628\u0633\u0645 \u0627\u0644\u0644\u0647 \u0627\u0644\u0631\u062D\u0645\u0646 \u0627\u0644\u0631\u062D\u064A\u0645"
+            c == 0xFDFE -> "\u0633\u0628\u062D\u0627\u0646\u0647 \u0648\u062A\u0639\u0627\u0644\u0649"
+            c == 0xFDFF -> "\u0639\u0632 \u0648\u062C\u0644"
+            c in 0xFB50..0xFB51 -> "\u0627"
+            else -> null
+        }
+    }
+
+    /** আরবি presentation form আগে standard অক্ষরে আনো;
+     *  হরকত (U+064B–U+0652, U+0670) বাদ দাও — নইলে
+     *  হাতে-লেখা বাক্যাংশ মিলবে না ("السَّلَامُ" → "السلام")। */
+    private fun normalizeArabicForms(text: String): String {
+        var changed = false
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            val code = ch.code
+            if (code in 0x064B..0x0652 || code == 0x0670) {
+                changed = true
+                continue
+            }
+            val std = normalizeArabicPresentationChar(ch)
+            if (std != null) {
+                changed = true
+                sb.append(std)
+            } else {
+                sb.append(ch)
+            }
+        }
+        return if (changed) sb.toString() else text
+    }
+
+    /** আরবি অক্ষর কি না (বাক্যাংশের সীমানা যাচাইয়ের জন্য)। */
+    private fun isArabicScriptChar(ch: Char): Boolean {
+        val c = ch.code
+        return c in 0x0600..0x06FF || c in 0x0750..0x077F ||
+            c in 0xFB50..0xFDFF || c in 0xFE70..0xFEFF
+    }
+
+    /** আরবি শব্দের অংশ কি না (বাক্যাংশের সীমানায়): অক্ষর/
+     *  সংখ্যা — যতিচিহ্ন (؟ ، ؛ ۔) নয়, নইলে "السلام؟"-এ
+     *  বাক্যাংশ মিলত না। */
+    private fun isArabicWordChar(ch: Char): Boolean {
+        val c = ch.code
+        return (c in 0x0600..0x06FF && ch.isLetterOrDigit()) ||
+            c in 0xFB50..0xFDFF || c in 0xFE70..0xFEFF
+    }
+
+    /** দেবনাগরী + আরবি → বাংলা অক্ষর (fix()-এর আগে
+     *  একবার): আরবি হাতে-লেখা বাক্যাংশ (সবচেয়ে লম্বাটা
+     *  আগে, শব্দের সীমানা মেনে) → বাংলা; নইলে অক্ষরে
+     *  অক্ষরে (দেবনাগরী ম্যাপ / আরবি ম্যাপ / সংখ্যা)। */
+    private fun convertForeignScripts(text: String): String {
+        val normalized = normalizeArabicForms(text)
+        var hasForeign = false
+        for (ch in normalized) {
+            if (ch in devanagariToBangla || ch in arabicToBangla ||
+                isArabicScriptChar(ch)
+            ) {
+                hasForeign = true
+                break
+            }
+        }
+        if (!hasForeign) return normalized
+        val sb = StringBuilder(normalized.length)
+        var i = 0
+        while (i < normalized.length) {
+            val ch = normalized[i]
+            // আরবি বাক্যাংশ (সবচেয়ে লম্বা আগে)।
+            if (isArabicScriptChar(ch)) {
+                var matched: Pair<String, String>? = null
+                for ((phrase, bengali) in arabicPhrasesSorted) {
+                    if (normalized.startsWith(phrase, i)) {
+                        val beforeOk = i == 0 ||
+                            !isArabicWordChar(normalized[i - 1])
+                        val after = i + phrase.length
+                        val afterOk = after >= normalized.length ||
+                            !isArabicWordChar(normalized[after])
+                        if (beforeOk && afterOk) {
+                            matched = phrase to bengali
+                            break
+                        }
+                    }
+                }
+                if (matched != null) {
+                    sb.append(matched.second)
+                    i += matched.first.length
+                    continue
+                }
+            }
+            // य (ya) — স্বর-চিহ্নের পরে ব্যঞ্জন না থাকলে য়
+            // (रुपये → রুপয়ে, ये → য়ে, किया → কিয়া); নইলে
+            // য (यात्रा → যাত্রা, योग → যোগ)। টেস্টে ধরা পড়ে
+            // (১০ ডিসেম্বর ২০২৬): সবসময় য দিলে "রুপযে" হতো।
+            if (ch == '\u092F') {
+                val next = normalized.getOrNull(i + 1)
+                val nextIsVowelSign = next != null &&
+                    next.code in 0x093E..0x094C && next.code != 0x094D
+                if (nextIsVowelSign) {
+                    val after = normalized.getOrNull(i + 2)
+                    val afterIsConsonant = after != null &&
+                        ((after.code in 0x0915..0x0939) ||
+                            (after.code in 0x0958..0x095F) ||
+                            after.code == 0x094D)
+                    sb.append(if (afterIsConsonant) "য" else "য়")
+                } else {
+                    sb.append("য")
+                }
+                i++
+                continue
+            }
+            val deva = devanagariToBangla[ch]
+            if (deva != null) {
+                sb.append(deva)
+                i++
+                continue
+            }
+            val arab = arabicToBangla[ch]
+            if (arab != null) {
+                sb.append(arab)
+                i++
+                continue
+            }
+            // দেবনাগরী/আরবি সংখ্যা → বাংলা সংখ্যা।
+            val code = ch.code
+            if (code in 0x0966..0x096F) {
+                sb.append((0x09E6 + (code - 0x0966)).toChar())
+                i++
+                continue
+            }
+            if (code in 0x0660..0x0669 || code in 0x06F0..0x06F9) {
+                val base = if (code < 0x06F0) 0x0660 else 0x06F0
+                sb.append((0x09E6 + (code - base)).toChar())
+                i++
+                continue
+            }
+            sb.append(ch)
+            i++
+        }
+        // টাইপ করা "য়"/"ড়"-এর decomposed রূপ (য+়) থাকলে
+        // precomposed করো — নইলে "রুপয়ে"/"ওয়া" তুলনায় ফেল।
+        return normalizeRra(sb.toString())
+    }
+
     private data class Seg(val text: String, val isWord: Boolean)
 
     /** ইমেইল / URL / ডোমেইন / ফাইলনাম — i থেকে শুরু হলে তার
@@ -570,7 +935,10 @@ object VoiceScriptFix {
      *  খণ্ড (ইমেইল/URL/সংখ্যা) হুবহু থাকে। */
     fun fix(text: String): String {
         if (text.isEmpty()) return text
-        val segs = tokenize(text)
+        // v2.10.22 (5+6) — দেবনাগরী/আরবি আগে বাংলা অক্ষরে
+        // আনো; তারপর স্বাভাবিক বাক্য-স্তরের নিয়ম চলে।
+        val normalized = convertForeignScripts(text)
+        val segs = tokenize(normalized)
         val out = StringBuilder(text.length)
         var start = 0
         var i = 0
@@ -662,10 +1030,20 @@ object VoiceScriptFix {
 
     /** শব্দের অংশ কি না: অক্ষর, বা বাংলা ব্লকের যেকোনো
      *  চিহ্ন (কার-চিহ্ন/হসন্ত/চন্দ্রবিন্দু — isLetter()
-     *  এগুলোকে অক্ষর ধরে না, তাই আলাদা করে ধরতে হয়)। */
+     *  এগুলোকে অক্ষর ধরে না, তাই আলাদা করে ধরতে হয়)।
+     *  v2.10.22 — দেবনাগরী/আরবি চিহ্নও (কার-চিহ্ন/হরকত —
+     *  isLetter() এগুলোকে অক্ষর ধরে না): নইলে fixToken()
+     *  "मुझे"-র ে ছাঁটত, আর সেটা দেবনাগরীই থেকে যেত। */
     private fun isWordChar(ch: Char): Boolean {
         if (ch.isLetter()) return true
-        return ch.code in 0x0980..0x09FF
+        val code = ch.code
+        // দেবনাগরী 0x0900..0x0963 (দাঁড়ি 0964/0965 বাদ —
+        // নইলে "আছি।" এক টোকেন হয়ে বাক্য ভাগ হতো না);
+        // আরবি যতিচিহ্ন (؟ ، ؛ ۔) শব্দের অংশই থাকে, যাতে
+        // fixToken() সেগুলো ছাঁটার বদলে fix()-এ রূপান্তর হয়।
+        return code in 0x0980..0x09FF || code in 0x0900..0x0963 ||
+            code in 0x0600..0x06FF || code in 0xFB50..0xFDFF ||
+            code in 0xFE70..0xFEFF
     }
 
     // ---------- transliteration ----------

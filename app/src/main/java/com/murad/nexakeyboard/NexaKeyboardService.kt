@@ -2731,6 +2731,12 @@ class NexaKeyboardService : InputMethodService() {
             // বসবে (tapFarOutsideKey-এর নিয়ম — অক্ষরের কি-র
             // মতোই), আর মাল্টি-টাচে দ্বিতীয় আঙুলও ধরা হবে।
             var plainPointerId = -1
+            // v2.10.22 (4) — গ্লাইডের প্রথম কি-র ধূসর মোছা:
+            // DOWN-এর জায়গা (গ্লাইড-শুরুর জায়গা) আর ধূসর
+            // একবার মোছা হয়েছে কিনা — DOWN-এ reset হয়।
+            var plainGlideDownX = 0f
+            var plainGlideDownY = 0f
+            var plainGlideGreyCleared = false
             // v2.10.12 (9) — স্পেসবার-স্লাইড কার্সর: DOWN-এর x,
             // স্লাইড শুরু হয়েছে কিনা, জমা dx, আর DOWN-টা আসল
             // (ফাঁকা থেকে স্লাইড করে আসা সিনথেটিক DOWN নয়) কিনা।
@@ -2819,6 +2825,11 @@ class NexaKeyboardService : InputMethodService() {
                         // v2.10.12 (14) — গ্লাইড স্ট্রোক শুরু
                         // (ইংরেজি অক্ষরে; ট্যাপে কিছু বদলায় না)।
                         val (prx, pry) = pointerRawCoords(key, event, plainPointerId)
+                        // v2.10.22 (4) — গ্লাইড-শুরুর জায়গা মনে
+                        // রাখো; ধূসর-মোছার flag reset।
+                        plainGlideDownX = prx
+                        plainGlideDownY = pry
+                        plainGlideGreyCleared = false
                         glideStrokeStart(plainPointerId, label, downCommitted, prx, pry)
                         true
                     }
@@ -2852,6 +2863,11 @@ class NexaKeyboardService : InputMethodService() {
                                 )
                             }
                             val (prx, pry) = pointerRawCoords(key, event, plainPointerId)
+                            // v2.10.22 (4) — গ্লাইড-শুরুর জায়গা মনে
+                            // রাখো; ধূসর-মোছার flag reset।
+                            plainGlideDownX = prx
+                            plainGlideDownY = pry
+                            plainGlideGreyCleared = false
                             glideStrokeStart(plainPointerId, label, downCommitted, prx, pry)
                         }
                         true
@@ -2862,6 +2878,25 @@ class NexaKeyboardService : InputMethodService() {
                             if (idx >= 0 && spaceDownFresh) spaceSlideMove(event.getX(idx))
                         } else if (plainPointerId != -1 && plainPointerId == glidePointerId) {
                             val (rx, ry) = pointerRawCoords(key, event, plainPointerId)
+                            // v2.10.22 (4) — আসল ফিক্স: v2.10.20-এর
+                            // মোছা অন্য লিসনারে (alt-ওয়ালা কি) ছিল,
+                            // কিন্তু C-সহ বেশিরভাগ ইংরেজি অক্ষরের
+                            // alt নেই বলে ওরা এই plain লিসনার
+                            // ব্যবহার করে — যার MOVE-এ মোছার কোড
+                            // ছিল না। আঙুল glide-শুরুর জায়গা থেকে
+                            // touch slop পেরোলেই একবার ধূসর
+                            // (pressed) মুছে দাও — শুধু লেজ যাবে;
+                            // ট্যাপে ধূসর ফ্ল্যাশ আগের মতোই থাকে
+                            // (স্লপের ভেতরে মোছা হয় না)।
+                            if (!plainGlideGreyCleared) {
+                                val slop = ViewConfiguration.get(this).scaledTouchSlop
+                                if (kotlin.math.abs(rx - plainGlideDownX) > slop ||
+                                    kotlin.math.abs(ry - plainGlideDownY) > slop
+                                ) {
+                                    setKeyPressedVisual(false)
+                                    plainGlideGreyCleared = true
+                                }
+                            }
                             glideStrokeMove(rx, ry)
                         }
                         true

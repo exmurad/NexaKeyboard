@@ -116,6 +116,20 @@ object AuthRepository {
         }
     }
 
+    private fun put(path: String, body: JSONObject, token: String): Pair<Int, String?> {
+        val url = ServerConfig.SUPABASE_URL.trimEnd('/') + path
+        val req = Request.Builder()
+            .url(url)
+            .addHeader("apikey", ServerConfig.SUPABASE_ANON_KEY)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "application/json")
+            .put(body.toString().toRequestBody(JSON))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            return resp.code to resp.body?.string()
+        }
+    }
+
     private fun get(path: String, token: String): Pair<Int, String?> {
         val url = ServerConfig.SUPABASE_URL.trimEnd('/') + path
         val req = Request.Builder()
@@ -359,6 +373,77 @@ object AuthRepository {
                 false to "Reset failed — ${e.message ?: "network error"}"
             }
             mainHandler.post { callback(result.first, result.second) }
+        }.start()
+    }
+
+    /** v2.10.22 (2) — রিসেট-লিংকের deep-link চেনো:
+     *  fragment-এ type=recovery থাকলে access_token ফেরত দাও
+     *  (লগইন নয় — নতুন পাসওয়ার্ডের ফরম খুলবে); অন্য type
+     *  (বা type নেই — Google লগইন) হলে null। টোকেনটা কোথাও
+     *  সেভ করা হয় না — শুধু updatePassword-এর একবারের কাজে। */
+    fun recoveryToken(uri: Uri): String? {
+        val fragment = uri.fragment ?: uri.encodedFragment ?: ""
+        val params = fragment.split("&").mapNotNull {
+            val kv = it.split("=", limit = 2)
+            if (kv.size == 2) kv[0] to Uri.decode(kv[1]) else null
+        }.toMap()
+        if (params["type"] != "recovery") return null
+        return params["access_token"]?.takeIf { it.isNotBlank() }
+    }
+
+    /** v2.10.22 (2+3) — নতুন পাসওয়ার্ড বসাও (PUT /auth/v1/user):
+     *  recovery টোকেনে (রিসেট-ফরম) বা বর্তমান সেশনের টোকেনে
+     *  (Change password)। সফল হলে 200 + ইউজার JSON আসে। */
+    fun updatePassword(accessToken: String, newPassword: String, callback: (Boolean, String) -> Unit) {
+        if (!ServerConfig.isConfigured) {
+            mainHandler.post { callback(false, "Server not set up yet") }
+            return
+        }
+        Thread {
+            val result: Pair<Boolean, String> = try {
+                val (code, body) = put(
+                    "/auth/v1/user",
+                    JSONObject().put("password", newPassword),
+                    accessToken
+                )
+                if (code in 200..299) {
+                    true to "Password changed"
+                } else {
+                    false to errorReason(code, body)
+                }
+            } catch (e: java.net.UnknownHostException) {
+                false to "No internet — check connection"
+            } catch (e: Exception) {
+                false to "Password change failed — ${e.message ?: "network error"}"
+            }
+            mainHandler.post { callback(result.first, result.second) }
+        }.start()
+    }
+
+    /** v2.10.22 (3) — /auth/v1/user থেকে app_metadata.providers:
+     *  শুধু ["google"] হলে অ্যাকাউন্টের পাসওয়ার্ড নেই (Google
+     *  দিয়ে সাইন-আপ) — Change password তখন "Set password"
+     *  হিসেবে দেখাবে। null = জানা যায়নি (তখন পুরোনো
+     *  পাসওয়ার্ডসহ ফরমই — নিরাপদ ডিফল্ট)। */
+    fun fetchUserProviders(accessToken: String, callback: (List<String>?) -> Unit) {
+        if (!ServerConfig.isConfigured || accessToken.isBlank()) {
+            mainHandler.post { callback(null) }
+            return
+        }
+        Thread {
+            val providers: List<String>? = try {
+                val (code, body) = get("/auth/v1/user", accessToken)
+                if (code !in 200..299) null
+                else {
+                    val meta = JSONObject(body ?: "{}").optJSONObject("app_metadata")
+                    val arr = meta?.optJSONArray("providers")
+                    if (arr == null) null
+                    else (0 until arr.length()).map { arr.optString(it) }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            mainHandler.post { callback(providers) }
         }.start()
     }
 

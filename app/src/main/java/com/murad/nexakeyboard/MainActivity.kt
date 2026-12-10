@@ -2191,6 +2191,13 @@ class MainActivity : AppCompatActivity() {
     private fun handleOAuthIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme != "com.murad.nexakeyboard" || data.host != "oauth2") return
+        // v2.10.22 (2) — রিসেট-লিংক (type=recovery): লগইন নয়,
+        // সরাসরি নতুন পাসওয়ার্ডের ফরম খুলবে।
+        val recoveryToken = AuthRepository.recoveryToken(data)
+        if (recoveryToken != null) {
+            showResetPasswordDialog(recoveryToken)
+            return
+        }
         AuthRepository.handleOAuthRedirect(this, data) { result ->
             when (result) {
                 is AuthRepository.AuthResult.Ok -> {
@@ -2210,6 +2217,150 @@ class MainActivity : AppCompatActivity() {
                 }
                 AuthRepository.AuthResult.AlreadyExists -> {
                     refreshAccountUi()
+                }
+            }
+        }
+    }
+
+    /** v2.10.22 (2) — রিসেট-লিংক থেকে আসা নতুন পাসওয়ার্ডের
+     *  ফরম (ডায়ালগ): নতুন পাসওয়ার্ড + আবার লিখে নিশ্চিত করা,
+     *  চোখের আইকনসহ (passwordField)। recovery টোকেন দিয়ে
+     *  updateUser ডাকা হয় — সেশন সেভ হয় না, লগইন হয় না।
+     *  সফল হলে ডায়ালগ বন্ধ হয়ে লগইন প্যানেলে নিয়ে যাওয়া হয়
+     *  (অটো-লগইন নয় — নতুন পাসওয়ার্ডে লগইন করতে হবে)।
+     *  নিয়ম signup-এর মতো: কমপক্ষে ৬ অক্ষর, দুইবার মিলতে হবে;
+     *  ব্যর্থ হলে এরর পপআপ (লগইন এরর পপআপের ধাঁচে)। */
+    private fun showResetPasswordDialog(recoveryToken: String) {
+        val (newRow, newInput) = passwordField("New password (at least 6 characters)")
+        val (confirmRow, confirmInput) = passwordField("Retype new password")
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(wbDp(4), wbDp(8), wbDp(4), 0)
+            addView(newRow)
+            addView(confirmRow)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Set a new password")
+            .setView(form)
+            .setPositiveButton("Set password", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+        val okButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        okButton.setOnClickListener {
+            val pw = newInput.text.toString()
+            val cp = confirmInput.text.toString()
+            if (pw.length < 6) {
+                accountErrorPopup("Password must be at least 6 characters")
+                return@setOnClickListener
+            }
+            if (pw != cp) {
+                accountErrorPopup("Passwords don't match")
+                return@setOnClickListener
+            }
+            okButton.isEnabled = false
+            AuthRepository.updatePassword(recoveryToken, pw) { ok, m ->
+                if (!ok) {
+                    okButton.isEnabled = true
+                    accountErrorPopup(m)
+                } else {
+                    dialog.dismiss()
+                    accountShowSignup = false
+                    showPage(3)
+                    openSettingsSub(R.id.block_account, "Account")
+                    refreshAccountUi()
+                    refreshSettingsRows()
+                    accountMsg("Password changed — log in with your new password", true)
+                }
+            }
+        }
+    }
+
+    /** v2.10.22 (3) — Change password বাটনের ফরম: প্রথমে
+     *  providers দেখে Google-অ্যাকাউন্ট কিনা ঠিক করো — শুধু
+     *  google হলে পুরোনো পাসওয়ার্ডের ঘর ছাড়াই "Set password"
+     *  ফরম; জানা না গেলে পুরোনো-ঘরসহ ফরমই (নিরাপদ ডিফল্ট)। */
+    private fun showChangePasswordDialog() {
+        val session = AuthRepository.currentSession(this) ?: return
+        AuthRepository.fetchUserProviders(session.accessToken) { providers ->
+            val googleOnly = providers != null &&
+                providers.size == 1 && providers[0] == "google"
+            showChangePasswordForm(googleOnly)
+        }
+    }
+
+    private fun showChangePasswordForm(googleOnly: Boolean) {
+        val email = AuthRepository.currentEmail(this) ?: return
+        val (oldRow, oldInput) = passwordField("Old password")
+        val (newRow, newInput) = passwordField("New password (at least 6 characters)")
+        val (confirmRow, confirmInput) = passwordField("Retype new password")
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(wbDp(4), wbDp(8), wbDp(4), 0)
+            if (!googleOnly) addView(oldRow)
+            addView(newRow)
+            addView(confirmRow)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (googleOnly) "Set password" else "Change password")
+            .setView(form)
+            .setPositiveButton(if (googleOnly) "Set password" else "Change password", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+        val okButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        okButton.setOnClickListener {
+            val npw = newInput.text.toString()
+            val cpw = confirmInput.text.toString()
+            if (npw.length < 6) {
+                accountErrorPopup("Password must be at least 6 characters")
+                return@setOnClickListener
+            }
+            if (npw != cpw) {
+                accountErrorPopup("Passwords don't match")
+                return@setOnClickListener
+            }
+            // সফল হলে বর্তমান সেশনের টোকেনে updateUser।
+            val doUpdate = {
+                okButton.isEnabled = false
+                val token = AuthRepository.currentSession(this)?.accessToken ?: ""
+                AuthRepository.updatePassword(token, npw) { ok, m ->
+                    if (!ok) {
+                        okButton.isEnabled = true
+                        accountErrorPopup(m)
+                    } else {
+                        dialog.dismiss()
+                        accountMsg("Password changed", true)
+                    }
+                }
+            }
+            if (googleOnly) {
+                doUpdate()
+            } else {
+                val old = oldInput.text.toString()
+                if (old.isEmpty()) {
+                    accountErrorPopup("Enter your old password")
+                    return@setOnClickListener
+                }
+                // পুরোনো পাসওয়ার্ড যাচাই: বর্তমান ইমেইল +
+                // পুরোনো পাসওয়ার্ড দিয়ে আবার সাইন-ইন চেষ্টা।
+                okButton.isEnabled = false
+                AuthRepository.signIn(this, email, old) { result ->
+                    when (result) {
+                        is AuthRepository.AuthResult.Ok -> doUpdate()
+                        is AuthRepository.AuthResult.Fail -> {
+                            okButton.isEnabled = true
+                            if (result.reason.contains("No internet")) {
+                                accountErrorPopup(result.reason)
+                            } else {
+                                accountErrorPopup("পুরোনো পাসওয়ার্ড ভুল")
+                            }
+                        }
+                        else -> {
+                            okButton.isEnabled = true
+                            accountErrorPopup("পুরোনো পাসওয়ার্ড ভুল")
+                        }
+                    }
                 }
             }
         }
@@ -2489,6 +2640,16 @@ class MainActivity : AppCompatActivity() {
                     ).apply { topMargin = wbDp(12) }
                 })
             }
+            // v2.10.22 (3) — Change password (Account কার্ডের
+            // নিচে, Upgrade/Log out-এর কাছে)।
+            container.addView(accountButton("Change password") {
+                showChangePasswordDialog()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = wbDp(12) }
+            })
             // ----- Logged in: log out -----
             container.addView(accountButton("Log out") {
                 AuthRepository.signOut(this)
