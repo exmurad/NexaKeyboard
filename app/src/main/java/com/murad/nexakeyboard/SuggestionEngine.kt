@@ -575,6 +575,10 @@ object SuggestionEngine {
     /** v2.10.18 (4) — গ্লাইড ডিকোডারের জন্য পুরো ইংরেজি
      *  শব্দতালিকা (শেখা শব্দ আলাদা করে যোগ হয়)। */
     fun allEnglishWords(): List<String> = englishWords
+
+    /** v2.10.19 (4) — গ্লাইডের allEnglishWords()-এর মতোই:
+     *  ভয়েস script-ফিক্সের জন্য পুরো বাংলা শব্দতালিকা। */
+    fun allBanglaWords(): List<String> = banglaWords
     private val banglaPairs: List<Pair<String, String>> by lazy { banglaWords.map { it to it.lowercase() } }
 
     private data class FuzzyCand(val word: String, val dist: Int, val kind: Int, val prefixLen: Int)

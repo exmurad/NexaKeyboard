@@ -6651,6 +6651,9 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun onCharKey(def: KeyDef) {
+        // v2.10.19 (3) — যেকোনো অক্ষর কি অটো-স্পেসের ফ্ল্যাগ
+        // মুছে দেয় (তারপর ডট চাপলেও স্পেস আর মুছবে না)।
+        suggestionSpacePending = false
         // v2.10.12 (11) — ইমোজি সার্চ চালু থাকলে (ইমোজি মোডে)
         // অক্ষর ফিল্ডে নয়, সার্চ-কোয়েরিতে যায়; ইমোজি কি
         // চাপলে সেটা ফিল্ডে বসে সার্চ বন্ধ হয়।
@@ -6784,6 +6787,10 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun onSpecialKey(type: SpecialKey) {
+        // v2.10.19 (3) — ডট ছাড়া যেকোনো স্পেশাল কি
+        // অটো-স্পেসের ফ্ল্যাগ মুছে দেয় (DOT শাখা নিজে
+        // ফ্ল্যাগ পড়ে, তাই সেটা এই নিয়মের বাইরে)।
+        if (type != SpecialKey.DOT) suggestionSpacePending = false
         // v2.7.41 (1) — Mode বাটন: প্যানেল টগল — closeToolbarPanel()
         // (নিচে) মোড-প্যানেলও বন্ধ করে, তাই টগলের আগে এখানেই
         // ধরা হলো; নইলে খোলা প্যানেলে Mode চাপলে বন্ধ না হয়ে
@@ -7065,7 +7072,26 @@ class NexaKeyboardService : InputMethodService() {
                 // v2.7.13 (১) — শব্দ শেষ হলো: শেখো।
                 learnCurrentWord()
                 pushUndoSnapshot()
-                ic?.commitText(if (mode == Mode.BANGLA) "।" else ".", 1)
+                // v2.10.19 (3) — সাজেশন ট্যাপের অটো-স্পেসের
+                // পরে ডট/দাঁড়ি: ফ্ল্যাগ সেট থাকলে আর কার্সরের
+                // আগের অক্ষর স্পেস হলে স্পেসটা মুছে চিহ্নটা
+                // শব্দের গায়ে বসাও ("word." / "শব্দ।")।
+                // ব্যবহারকারীর নিজের স্পেস মুছবে না — ফ্ল্যাগ
+                // শুধু অটো-স্পেসেই সেট হয়।
+                val mark = if (mode == Mode.BANGLA) "।" else "."
+                if (suggestionSpacePending) {
+                    val before = try {
+                        ic?.getTextBeforeCursor(1, 0)?.toString()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (before == " ") {
+                        ic?.deleteSurroundingText(1, 0)
+                        if (fieldTextMirror != null) fieldTextMirror = fieldTextMirror!!.dropLast(1)
+                    }
+                }
+                suggestionSpacePending = false
+                ic?.commitText(mark, 1)
                 // v2.7.42 (1c-iii) — মিররে ডট/দাঁড়ি যোগ করো।
                 if (ic != null && fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + if (mode == Mode.BANGLA) "।" else ".").takeLast(500)
                 updateSuggestions()
@@ -8380,6 +8406,18 @@ class NexaKeyboardService : InputMethodService() {
             last == '?' || last == '…' || last == ','
     }
 
+    /** v2.10.19 (4) — ভয়েসের চূড়ান্ত লেখা বসানোর একটাই
+     *  পয়েন্ট: script-ফিক্স (VoiceScriptFix) + শেষে একটা
+     *  স্পেস। Live / REST / refine-replace — সব ভয়েস কমিট
+     *  এখান দিয়ে যায়, তাই কোনো মোডে/পথেই বাংলিশ বা
+     *  উল্টো-অক্ষরের শব্দ বসবে না। খালি লেখা বসায় না।
+     *  যতিচিহ্ন/guard/গতি — কিছুই বদলায় না। */
+    private fun commitVoiceFinal(ic: InputConnection, text: String) {
+        val fixed = VoiceScriptFix.fix(text.trim())
+        if (fixed.isEmpty()) return
+        ic.commitText("$fixed ", 1)
+    }
+
     private fun commitVoiceTextNow(text: String, commitSessionAtStop: Int): String {
         val clean = text.trim()
         if (clean.isEmpty()) return clean
@@ -8389,8 +8427,12 @@ class NexaKeyboardService : InputMethodService() {
         // যতিচিহ্নসহ ফাইনাল হুবহু থাকবে (ডাবল দাঁড়ি নয়)।
         // ফেরত: আসলে যা বসানো হবে (Professional refine-এর
         // replace-চেক ওই লেখাটাই খুঁজবে)।
-        val committed = if (hasTrailingPunctuation(clean)) clean
+        val committedRaw = if (hasTrailingPunctuation(clean)) clean
             else punctuateVoiceBuffer(listOf(clean), isBanglaSpoken(clean))
+        // v2.10.19 (4) — script-ফিক্স: ফেরত-মানটাও ফিক্সড
+        // লেখাই (Professional refine-এর replace-চেক ওই
+        // লেখাটাই খুঁজবে)।
+        val committed = VoiceScriptFix.fix(committedRaw)
         voiceFileHandler.post {
             if (commitSessionAtStop != voiceCommitSession) return@post
             voiceStopping = false
@@ -8410,13 +8452,13 @@ class NexaKeyboardService : InputMethodService() {
                 // লেখাই চূড়ান্ত।
                 toast("No Gemini key — voice text kept as heard (set a key in Settings for AI refine)")
                 pushUndoSnapshot()
-                ic.commitText("$committed ", 1)
+                commitVoiceFinal(ic, committed)
                 stopMicAnimation()
                 updateSuggestions()
                 return@post
             }
             pushUndoSnapshot()
-            ic.commitText("$committed ", 1)
+            commitVoiceFinal(ic, committed)
             stopMicAnimation()
             updateSuggestions()
         }
@@ -8443,7 +8485,7 @@ class NexaKeyboardService : InputMethodService() {
             if (before.toString() != "$cleanOld ") return@post
             pushUndoSnapshot()
             ic.deleteSurroundingText(cleanOld.length + 1, 0)
-            ic.commitText("$cleanNew ", 1)
+            commitVoiceFinal(ic, cleanNew)
             updateSuggestions()
         }
     }
@@ -8552,7 +8594,7 @@ class NexaKeyboardService : InputMethodService() {
                 return
             }
             pushUndoSnapshot()
-            ic.commitText("${punctuateVoiceBuffer(segments, isBanglaSpoken(segments.joinToString(" ")))} ", 1)
+            commitVoiceFinal(ic, punctuateVoiceBuffer(segments, isBanglaSpoken(segments.joinToString(" "))))
             stopMicAnimation()
             updateSuggestions()
             return
@@ -8568,7 +8610,7 @@ class NexaKeyboardService : InputMethodService() {
                 return
             }
             pushUndoSnapshot()
-            ic.commitText("${segments.joinToString(" ").trim()} ", 1)
+            commitVoiceFinal(ic, segments.joinToString(" ").trim())
             stopMicAnimation()
             updateSuggestions()
             return
@@ -8606,7 +8648,7 @@ class NexaKeyboardService : InputMethodService() {
             if (!isVoiceListening) stopMicAnimation()
             val target = currentInputConnection ?: return
             pushUndoSnapshot()
-            target.commitText("${refinedParts.filterNotNull().joinToString(" ")} ", 1)
+            commitVoiceFinal(target, refinedParts.filterNotNull().joinToString(" "))
             if (anyRefineFailed) {
                 toast("Part of AI refine failed — the original text was kept for that part")
             }
@@ -8689,11 +8731,11 @@ class NexaKeyboardService : InputMethodService() {
                     if (voiceRefinedTooShort(rawVoiceText, result.text)) {
                         voiceDiag("GUARD single raw=${countWords(rawVoiceText)} refined=${countWords(result.text)} — using raw")
                         pushUndoSnapshot()
-                        target.commitText("${punctuateVoiceBuffer(chunkSegments, isBangla)} ", 1)
+                        commitVoiceFinal(target, punctuateVoiceBuffer(chunkSegments, isBangla))
                     } else {
                         voiceDiag("GEMINI single in=${countWords(rawVoiceText)} out=${countWords(result.text)}")
                         pushUndoSnapshot()
-                        target.commitText("${result.text} ", 1)
+                        commitVoiceFinal(target, result.text)
                     }
                 }
                 is GeminiClient.GeminiResult.Fail -> {
@@ -8712,7 +8754,7 @@ class NexaKeyboardService : InputMethodService() {
                         return@refineVoiceChunk
                     }
                     pushUndoSnapshot()
-                    target.commitText("${punctuateVoiceBuffer(chunkSegments, isBangla)} ", 1)
+                    commitVoiceFinal(target, punctuateVoiceBuffer(chunkSegments, isBangla))
                     // v2.7.5 — ব্যর্থতা নীরবে নয়: লম্বা টোস্টে
                     // কারণসহ জানাও (আসল লেখাটাই বসেছে)।
                     toast("AI refine failed (${result.reason}) — original text kept")
@@ -9380,6 +9422,13 @@ class NexaKeyboardService : InputMethodService() {
     // ট্যাপে পুরো শব্দটাই বদলাবে।
     private var tapCorrectionWord: String? = null
     private var tapCorrectionAfterLen: Int = 0
+    // v2.10.19 (3) — সাজেশন ট্যাপের অটো-স্পেস: সাজেশন
+    // বসানোর পর একটা স্পেস আসে; তার ঠিক পরে ডট/দাঁড়ি
+    // চাপলে এই স্পেসটাই মুছে চিহ্নটা শব্দের গায়ে বসবে
+    // ("word." / "শব্দ।")। শুধু অটো-স্পেসেই সেট হয় —
+    // অন্য যেকোনো কি-তে মুছে যায়; ব্যবহারকারীর নিজের
+    // স্পেস কখনো মুছবে না।
+    private var suggestionSpacePending = false
     // v2.10.18 (3) — কপি করা লেখা থেকে আলাদা করা নম্বর/ইমেইল
     // (সাজেশন বারের আলাদা চিপে) আর তাদের ভিউ।
     private var clipboardEntityTexts: List<String> = emptyList()
@@ -10053,7 +10102,7 @@ class NexaKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
-    private fun onSuggestionClicked(suggestion: String) {
+    private fun onSuggestionClicked(suggestion: String, addSpace: Boolean = true) {
         if (suggestion.isEmpty()) return
         val ic = currentInputConnection
         // v2.7.25 (F2) — কানেকশন নেই বলে শুধু ফিরো না —
@@ -10086,11 +10135,19 @@ class NexaKeyboardService : InputMethodService() {
             ic.deleteSurroundingText(word.length, 0)
         }
         pendingPreBase = null
-        // v2.7.38 (5) — সাজেশন ট্যাপে শুধু শব্দটাই বসবে,
-        // শেষে কোনো স্পেস নয় (মুরাদ, ৪ ডিসেম্বর ১২:২৬ —
-        // স্পেস থাকলে "word ." হয়ে যেত; দরকার হলে তিনি
-        // কীবোর্ড থেকেই স্পেস দেবেন)।
-        ic.commitText(suggestion, 1)
+        // v2.10.19 (3) — সাজেশন ট্যাপে শব্দ + একটা স্পেস
+        // (৪ ডিসেম্বরের অফ-সিদ্ধান্ত বদলে, মুরাদ, ১০ ডিসেম্বর:
+        // প্রতিটা শব্দের পর আবার স্পেস চাপতে হচ্ছিল)।
+        // "word ." সমস্যার সমাধান DOT শাখায়: অটো-স্পেসের
+        // পরে ডট/দাঁড়ি চাপলে স্পেস মুছে চিহ্ন শব্দের গায়ে
+        // বসবে। DICT এক্সপ্যানশনে (addSpace=false) স্পেস নয়।
+        if (addSpace) {
+            ic.commitText("$suggestion ", 1)
+            suggestionSpacePending = true
+        } else {
+            ic.commitText(suggestion, 1)
+            suggestionSpacePending = false
+        }
         // v2.7.18 — সাজেশন ট্যাপে শব্দ + স্পেস বসে — স্পেস
         // চাপার মতোই, তাই টুলবার ফিরবে।
         stripTypingActive = false
@@ -10145,7 +10202,7 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /** v2.7.23 (৯) — লম্বা NORMAL স্লটের (ম্যানুয়াল ডিকশনারি
-     *  এক্সপ্যানশন, যেমন exmurad@gmail.com) ফিট-ডিসপ্লে:
+     *  এক্সপ্যানশন, যেমন Thank you very much!) ফিট-ডিসপ্লে:
      *  learnedDisplay-এর মতোই — @-এর আগে বা মাঝের স্পেসে
      *  ভেঙে দুই লাইন, v2.7.37 (5) — 16sp ফিক্সড (ছোট হয়
      *  না); দুই লাইনেও না ধরলে শুধু তখন মাঝখানে ছোটকরণ
@@ -10262,7 +10319,7 @@ class NexaKeyboardService : InputMethodService() {
                 stripTypingActive = false
                 when (slot.kind) {
                     SuggestionSlotKind.LEARNED -> commitLearnedEntry(slot.value)
-                    SuggestionSlotKind.DICT -> onSuggestionClicked(slot.value)
+                    SuggestionSlotKind.DICT -> onSuggestionClicked(slot.value, addSpace = false)
                     SuggestionSlotKind.EMOJI -> onSuggestionClicked(slot.value)
                     SuggestionSlotKind.NORMAL -> onSuggestionClicked(slot.value)
                 }
@@ -10277,7 +10334,7 @@ class NexaKeyboardService : InputMethodService() {
         if (slot == null) return
         when (slot.kind) {
             SuggestionSlotKind.LEARNED -> commitLearnedEntry(slot.value)
-            SuggestionSlotKind.DICT -> onSuggestionClicked(slot.value)
+            SuggestionSlotKind.DICT -> onSuggestionClicked(slot.value, addSpace = false)
             SuggestionSlotKind.EMOJI -> onSuggestionClicked(slot.value)
             SuggestionSlotKind.NORMAL -> onSuggestionClicked(slot.value)
         }
@@ -10340,7 +10397,7 @@ class NexaKeyboardService : InputMethodService() {
         }
         when (slot.kind) {
             SuggestionSlotKind.LEARNED -> commitLearnedEntry(value)
-            SuggestionSlotKind.DICT -> onSuggestionClicked(value)
+            SuggestionSlotKind.DICT -> onSuggestionClicked(value, addSpace = false)
             SuggestionSlotKind.NORMAL -> onSuggestionClicked(value)
             // v2.10.12 (12) — EMOJI এখানে পৌঁছায় না (উপরে early return),
             // তবু when-exhaustive রাখতে শাখা লাগে।
@@ -10362,10 +10419,11 @@ class NexaKeyboardService : InputMethodService() {
         val delLen = if (tokenLen > 0) tokenLen else currentWord().length
         if (delLen > 0) ic.deleteSurroundingText(delLen, 0)
         pendingPreBase = null
-        // v2.7.38 (5) — Learned এন্ট্রি ট্যাপেও শুধু এন্ট্রিটাই
-        // বসবে, শেষে কোনো স্পেস নয় (onSuggestionClicked-এর
-        // মতোই — সাজেশন ট্যাপে অটো-স্পেস বাদ)।
-        ic.commitText(entry, 1)
+        // v2.10.19 (3) — Learned এন্ট্রি ট্যাপেও এন্ট্রি +
+        // একটা স্পেস (onSuggestionClicked-এর মতোই); DICT
+        // এক্সপ্যানশন আর ক্লিপবোর্ড পেস্টেই শুধু স্পেস নয়।
+        ic.commitText("$entry ", 1)
+        suggestionSpacePending = true
         stripTypingActive = false
         updateSuggestions()
     }

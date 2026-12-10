@@ -706,7 +706,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- v2.10.8 — Dictionary Backup & Restore ----------
     // Backup file (JSON): {"version":1,
-    //   "shortcuts":[{"shortcut":"exm","word":"exmurad@gmail.com"}],
+    //   "shortcuts":[{"shortcut":"thx","word":"Thank you very much!"}],
     //   "learned":["word", ...]} — BOTH lists, so the words survive
     // an app delete or a wiped phone. Export uses the system file
     // picker (ACTION_CREATE_DOCUMENT — the user saves/sends the file
@@ -922,6 +922,10 @@ class MainActivity : AppCompatActivity() {
         // সিস্টেম Toast কীবোর্ড খোলা থাকলে কীবোর্ডের নিচে চাপা
         // পড়ে — এই TextView-ই নোটিশের ফিক্সড জায়গা।
         val dialogMsg = dialog.findViewById<TextView>(R.id.text_wb_dialog_msg)
+        // v2.10.19 (1) — "Saved" টাইটেলের পাশের ফাঁকা জায়গায়
+        // (ডানদিকে) দেখাবে: নিচের dialogMsg এখন শুধু
+        // ভুল/সতর্কতার লাইন।
+        val titleSaved = dialog.findViewById<TextView>(R.id.text_wb_dialog_saved)
         val shortcutInput = dialog.findViewById<EditText>(R.id.input_wb_shortcut)
         val wordInput = dialog.findViewById<EditText>(R.id.input_wb_word)
         if (existing != null) {
@@ -935,6 +939,7 @@ class MainActivity : AppCompatActivity() {
                 dialogMsg.text = "Enter both a shortcut and a word"
                 dialogMsg.setTextColor(Color.parseColor("#FF8A80"))
                 dialogMsg.visibility = View.VISIBLE
+                titleSaved.visibility = View.GONE
                 return@setOnClickListener
             }
             val entries = SettingsStore.dictionaryEntries(this)
@@ -946,6 +951,7 @@ class MainActivity : AppCompatActivity() {
                 dialogMsg.text = "অলরেডি আগে এই কোডে সেভ করা আছে।"
                 dialogMsg.setTextColor(Color.parseColor("#FF8A80"))
                 dialogMsg.visibility = View.VISIBLE
+                titleSaved.visibility = View.GONE
                 return@setOnClickListener
             }
             val updated = if (existing != null) {
@@ -956,10 +962,12 @@ class MainActivity : AppCompatActivity() {
             }
             SettingsStore.saveDictionaryEntries(this, updated)
             refreshWordBank()
-            // v2.8.9 — "Saved"-ও ডায়ালগের ভেতরেই দেখিয়ে তারপর বন্ধ করো।
-            dialogMsg.text = "Saved"
-            dialogMsg.setTextColor(Color.parseColor("#81C784"))
-            dialogMsg.visibility = View.VISIBLE
+            // v2.10.19 (1) — "Saved" টাইটেলের পাশের ফাঁকা
+            // জায়গায় (ডানদিকে): নিচের মেসেজ-লাইন এখন শুধু
+            // ভুল/সতর্কতার জন্য; সেভ হলে এখানেই "Saved"।
+            titleSaved.text = "Saved"
+            titleSaved.visibility = View.VISIBLE
+            dialogMsg.visibility = View.GONE
             Handler(Looper.getMainLooper()).postDelayed({ if (dialog.isShowing) dialog.dismiss() }, 900)
         }
         dialog.show()
