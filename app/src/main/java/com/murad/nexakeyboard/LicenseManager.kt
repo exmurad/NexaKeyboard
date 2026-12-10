@@ -313,7 +313,10 @@ object LicenseManager {
                 val def = packageById(pkg)
                 val expiry = storedExpiryMs(context)
                 if (expiry > System.currentTimeMillis()) {
-                    "${def?.name ?: pkg} — until ${formatDate(expiry)}"
+                    // v2.10.17 (2) — ছোট লেখা ("until" ছাড়া):
+                    // "Yearly · 9 Dec 2027" — Package রো-তে
+                    // বড় UPGRADE বাটনের পাশে ধরাতে।
+                    "${def?.name ?: pkg} · ${formatDate(expiry)}"
                 } else "${def?.name ?: pkg} (expired)"
             }
             else -> "Free"

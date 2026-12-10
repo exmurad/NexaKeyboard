@@ -2265,7 +2265,10 @@ class NexaKeyboardService : InputMethodService() {
                         gravity = Gravity.CENTER
                     }
                 }
-            } else if (bottomAlignContent && !isSpacePill) {
+            } else if (bottomAlignContent) {
+                // v2.10.17 (1) — স্পেসবারের লেবেলও (isSpacePill)
+                // এখানে পড়ে: পিলের নিচের লাইনে বসে, পাশের
+                // কি-গুলোর সাথে মিলে (আগে শুধু মাঝখানে থাকত)।
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT
@@ -2798,10 +2801,21 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /** v2.10.12 (9) — কার্সর এক ঘর সরাও (স্পেসবার-স্লাইড):
-     *  DPAD কি-ইভেন্টে — ফিল্ডের ধরন নির্বিশেষে চলে, কার্সরের
-     *  অবস্থান পড়তে হয় না। */
+     *  DPAD কি-ইভেন্টে — ফিল্ডের ধরন নির্বিশেষে চলে।
+     *  v2.10.17 (3) — সীমানায় থামো: কার্সরের অবস্থান পড়ে
+     *  দেখো (getTextBeforeCursor / getTextAfterCursor) —
+     *  ওইদিকে আর অক্ষর না থাকলে DPAD পাঠিয়ো না। না হলে
+     *  টেক্সট ফিল্ড DPAD খায় না, ফোকাস পাশের বাটনে
+     *  (পাঠানো/ইমোজি) চলে যায় — কার্সরসহ কীবোর্ড উধাও
+     *  হয়ে যায় (মুরাদ, ১০ ডিসেম্বর ২০২৬)। অক্ষর না
+     *  থাকলে বা অবস্থান পড়া না গেলে (null) সরবে না। */
     private fun moveCursorBy(delta: Int) {
         val ic = currentInputConnection ?: return
+        if (delta > 0) {
+            if (ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return
+        } else {
+            if (ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
+        }
         val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
@@ -3550,9 +3564,12 @@ class NexaKeyboardService : InputMethodService() {
                             // v2.7.42 (4) — সব লেআউটের স্পেসবার একই shared SPACE কোডে
                             // চিকন পিল হয় (বাংলা/ইংরেজি/চিহ্ন/ইমোজি/ফ্রেজ)।
                             isSpacePill = k.type == SpecialKey.SPACE,
-                            // v2.7.43 (7) — নিচের সারির বাটন পিলের
-                            // নিচের লাইনে (স্পেসবার নিজে নয়)।
-                            bottomAlignContent = bottomAlign && k.type != SpecialKey.SPACE,
+                            // v2.10.17 (1) — স্পেসবারের লেবেলও এখন
+                            // পিলের নিচের লাইনে (পাশের কি-গুলোর
+                            // সাথে মিলে) — v2.7.43-এ স্পেসবারকে
+                            // বাদ দেওয়া হয়েছিল বলে লেখাটা
+                            // মাঝখানে থেকে উপরে উঠে মনে হতো।
+                            bottomAlignContent = bottomAlign,
                             // v2.10.12 (9) — স্পেসবার UP-কমিট (স্লাইড
                             // ধরতে DOWN-এ কমিট নয়) + স্লাইড-কার্সর।
                             commitOnDown = commitOnDown && k.type != SpecialKey.SPACE,
@@ -4693,7 +4710,7 @@ class NexaKeyboardService : InputMethodService() {
                 // (keyFontSizeSp, 26sp) + বোল্ড — আগে 17f পেত,
                 // চিকন আর ছোট দেখাত (⌫-এর v2.7.3 ফিক্সের মতো)।
                 UiKey.Special(SpecialKey.KAR_CANCEL, "↺", 1.0f, textSizeSp = keyFontSizeSp),
-                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 12f),
+                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 18f),
                 UiKey.Special(SpecialKey.DOT, "।", 0.9f, textSizeSp = keyFontSizeSp),
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
             )
@@ -4701,7 +4718,7 @@ class NexaKeyboardService : InputMethodService() {
             listOf(
                 UiKey.Special(SpecialKey.SYMBOLS, "?123", 1.2f, textSizeSp = keyFontSizeSp - 6f),
                 UiKey.Special(SpecialKey.LANG, "", 1.0f),
-                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 5f, textSizeSp = 12f),
+                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 5f, textSizeSp = 18f),
                 UiKey.Special(SpecialKey.DOT, ".", 0.9f, textSizeSp = keyFontSizeSp),
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
             )
@@ -4748,7 +4765,7 @@ class NexaKeyboardService : InputMethodService() {
                     // v2.7.20 (2) — Bangla mode: "বাং", English: "ABC" (label only).
                     UiKey.Special(SpecialKey.ABC, if (isBangla) "বাং" else "ABC", 1.2f, textSizeSp = keyFontSizeSp - 4f),
                     UiKey.Special(SpecialKey.SYMBOLS_PAGE, if (isBangla) "১২৩" else "123", 1.0f, textSizeSp = keyFontSizeSp - 2f),
-                    UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 12f),
+                    UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 18f),
                     UiKey.Special(SpecialKey.DOT, ".", 1.0f, textSizeSp = keyFontSizeSp - 2f),
                     UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
                 ),
@@ -4940,59 +4957,9 @@ class NexaKeyboardService : InputMethodService() {
         // ইমোজি ৩৫১-ই আছে, একটাও বাদ যায়নি।
         val rowPx = dp(keyHeightDp) + 2 * dp(keyVerticalMarginDp)
         val cats = EmojiList.categories
-        // v2.10.12 (11) — ইমোজি সার্চ-বক্স (সবসময় উপরে):
-        // 🔍 + লেখা + ✕। বক্সটা TextView (EditText নয় — IME-র
-        // ভেতরে EditText ফোকাস নিতে পারে না; ট্যাপে সার্চ
-        // চালু হয়, তারপর অক্ষরের কি-তে টাইপ করলে কোয়েরি
-        // বাড়ে)। ✕-এ সার্চ বন্ধ হয়ে গ্রিডে ফেরে।
-        val searchRowH = dp(48)
-        val searchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(8), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, searchRowH
-            )
-        }
-        searchRow.addView(TextView(this).apply {
-            text = "🔍"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setPadding(dp(4), 0, dp(4), 0)
-        })
-        searchRow.addView(TextView(this).apply {
-            text = if (emojiSearchQuery.isEmpty()) "Search emojis" else emojiSearchQuery
-            textSize = 14f
-            setTextColor(
-                if (emojiSearchQuery.isEmpty()) {
-                    if (darkTheme) Color.parseColor("#9AA0A6") else Color.parseColor("#5F6368")
-                } else textColor()
-            )
-            isSingleLine = true
-            setPadding(dp(4), 0, dp(4), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            )
-            setOnClickListener {
-                if (!emojiSearchActive) {
-                    emojiSearchActive = true
-                    refreshKeyboard()
-                }
-            }
-        })
-        searchRow.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 18f
-            setTextColor(textColor())
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnClickListener {
-                emojiSearchActive = false
-                emojiSearchQuery = ""
-                refreshKeyboard()
-            }
-        })
-        root.addView(searchRow)
+        // v2.10.17 (4) — সার্চ বার আপাতত তোলা হলো (মুরাদ,
+        // ১০ ডিসেম্বর ২০২৬): সার্চ-কোড (নিচে emojiSearchActive
+        // ব্লক) থাকলো, পরে ফেরানো যাবে।
         // v2.10.12 (11) — সার্চ চালু: ফলাফলের অনুভূমিক
         // স্ট্রিপ (সর্বোচ্চ ৬০) + অক্ষরের কীবোর্ড (নম্বর সারি
         // ছাড়া — জায়গা বাঁচাতে; কীবোর্ড সার্চে সামান্য লম্বা
@@ -5046,28 +5013,9 @@ class NexaKeyboardService : InputMethodService() {
             addBottomRow(root, isBangla = false)
             return
         }
-        // v2.7.51 (3) — হেডার (বর্তমান ক্যাটাগরির নাম, ১৪sp
-        // বোল্ড — অন্য প্যানেলের হেডারের মতো): স্ক্রল করলে
-        // বর্তমান ক্যাটাগরি বদলায়, হেডারও সাথে সাথে বদলায়
-        // (নিচের স্ক্রল-লিসেনার)। উচ্চতা ফিক্সড ৪৮dp (+ ২dp
-        // উপর মার্জিন) — গ্রিড থেকে ৫০dp কমানো, মোট উচ্চতা
-        // আগের মতোই।
-        val emojiHeaderH = dp(48)
-        val emojiHeaderView = TextView(this).apply {
-            text = cats.getOrElse(emojiCategory) { cats[0] }.name
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textColor())
-            // v2.7.53 — হেডার উচ্চতা ৪৮dp ফিক্সড (+ ২dp উপর
-            // মার্জিন), লেখা সেন্টারে (২৬dp লাইন); উপর/নিচের
-            // প্যাডিং তোলা। v2.7.53-HEADER-HEIGHT
-            setPadding(dp(8), dp(0), dp(8), 0)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, emojiHeaderH
-            ).apply { topMargin = dp(2) }
-        }
-        root.addView(emojiHeaderView)
+        // v2.10.17 (4) — উপরের স্টিকি হেডার তোলা হলো
+        // (মুরাদ): সেকশন হেডারই (নিচের 'Smileys') উপরে
+        // থাকে; স্ক্রলে ক্যাটাগরি বদলে ওই জায়গায় 'Food' আসে।
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // প্রতিটা ক্যাটাগরি একটা সেকশন: ছোট হেডার + ৮-কলাম
         // গ্রিড। সেকশনের top দিয়ে স্ক্রলে বর্তমান ক্যাটাগরি
@@ -5109,7 +5057,7 @@ class NexaKeyboardService : InputMethodService() {
                 // তোলা হলো: মোট উচ্চতা অক্ষরের কীবোর্ডের সমান —
                 // কীবোর্ড আর নিচে নামে না।
                 // v2.7.50 (7) — ট্যাব-সারির (এক সারি) জায়গা কমানো।
-                rowsAreaHeightPx() - 2 * rowPx - emojiHeaderH - dp(2) - searchRowH
+                rowsAreaHeightPx() - 2 * rowPx
             )
             addView(grid)
         }
@@ -5126,7 +5074,6 @@ class NexaKeyboardService : InputMethodService() {
         // সাথে মেলাও (স্ক্রল-লিসেনার আর ট্যাব-ট্যাপ দুটোই ডাকে)।
         fun refreshEmojiHeaderAndTabs() {
             val cur = emojiCategory.coerceIn(0, cats.size - 1)
-            emojiHeaderView.text = cats[cur].name
             for ((i, tv) in tabViews.withIndex()) {
                 tv.background = if (i == cur) toolbarActiveBg() else toolbarRippleBg()
             }
@@ -5186,7 +5133,7 @@ class NexaKeyboardService : InputMethodService() {
             listOf(
                 UiKey.Special(SpecialKey.ABC, "ABC", 1.5f),
                 UiKey.Special(SpecialKey.LANG, if (lastLangMode == Mode.BANGLA) "EN" else "BN", 1.2f),
-                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 2.5f, textSizeSp = 12f),
+                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 2.5f, textSizeSp = 18f),
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.5f),
                 // v2.5.18 — নিচের সারির একদম ডানে DELETE বাটন
                 // (অক্ষরের সারির ব্যাকস্পেসের মতোই দেখতে ও কাজ
@@ -5714,7 +5661,7 @@ class NexaKeyboardService : InputMethodService() {
             root,
             listOf(
                 UiKey.Special(SpecialKey.ABC, "ABC", 1.5f),
-                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 12f),
+                UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 4f, textSizeSp = 18f),
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.5f)
             )
         )
