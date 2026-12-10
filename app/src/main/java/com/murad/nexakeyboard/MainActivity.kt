@@ -337,6 +337,47 @@ class MainActivity : AppCompatActivity() {
         if (index == 1) refreshWordBank()
     }
 
+    // v2.10.25 (2) — same 120ms fade as showPage(), for every
+    // other page open/close: Settings / Help / Dictionary
+    // sub-pages and their close paths. One helper so the
+    // duration stays identical everywhere.
+    private fun pageFade() {
+        try {
+            TransitionManager.beginDelayedTransition(
+                findViewById<ViewGroup>(android.R.id.content),
+                Fade().apply { duration = 120 }
+            )
+        } catch (_: Exception) { }
+    }
+
+    // v2.10.25 — every app popup fades in/out (120ms), like pages.
+    // A dialog is a separate window, so the page Fade never reaches
+    // it; the animation goes on the dialog window itself. One place
+    // so the duration stays identical everywhere.
+    private fun showFadeDialog(builder: AlertDialog.Builder): AlertDialog {
+        val dialog = fadeDialog(builder.create())
+        dialog.show()
+        return dialog
+    }
+
+    private fun fadeDialog(dialog: AlertDialog): AlertDialog {
+        val lp = dialog.window?.attributes
+        if (lp != null) {
+            lp.windowAnimations = R.style.NexaDialogFade
+            dialog.window?.attributes = lp
+        }
+        return dialog
+    }
+
+    private fun fadeDialog(dialog: Dialog): Dialog {
+        val lp = dialog.window?.attributes
+        if (lp != null) {
+            lp.windowAnimations = R.style.NexaDialogFade
+            dialog.window?.attributes = lp
+        }
+        return dialog
+    }
+
     // ---------- v2.8.2 — Settings drill-in sub-pages ----------
     // The Settings list shows one row per setting; tapping a row
     // opens that setting's own sub-page (settings_sub) with only
@@ -352,6 +393,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun openSettingsSub(blockId: Int, title: String) {
+        pageFade()
         findViewById<TextView>(R.id.text_sub_title).text = title
         settingsSubBlocks.forEach { id ->
             findViewById<View>(id).visibility =
@@ -363,6 +405,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeSettingsSub() {
+        pageFade()
         settingsSubBlocks.forEach { id ->
             findViewById<View>(id).visibility = View.GONE
         }
@@ -381,6 +424,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun openHelpSub(blockId: Int, title: String) {
+        pageFade()
         findViewById<TextView>(R.id.text_help_sub_title).text = title
         helpSubBlocks.forEach { id ->
             findViewById<View>(id).visibility =
@@ -392,6 +436,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeHelpSub() {
+        pageFade()
         helpSubBlocks.forEach { id ->
             findViewById<View>(id).visibility = View.GONE
         }
@@ -456,8 +501,9 @@ class MainActivity : AppCompatActivity() {
         val lpd = SettingsStore.prefs(this).getString("long_press_delay", "medium") ?: "medium"
         findViewById<TextView>(R.id.text_sub_long_press_delay).text =
             lpd.replaceFirstChar { it.uppercase() }
-        findViewById<TextView>(R.id.text_sub_glide_typing).text =
-            if (SettingsStore.prefs(this).getBoolean("glide_typing", true)) "On" else "Off"
+        // v2.10.24 — Glide subtitle always says the layout limit;
+        // the Switch itself already shows on/off.
+        findViewById<TextView>(R.id.text_sub_glide_typing).text = "English layout only"
         val activeKey = SettingsStore.apiKeys(this).firstOrNull { it.active }
         findViewById<TextView>(R.id.text_sub_api_key).text =
             activeKey?.name ?: "No key added"
@@ -602,7 +648,7 @@ class MainActivity : AppCompatActivity() {
             dictContainer.addView(wordBankEmptyText(
                 if (q.isEmpty()) "No shortcuts yet." else "No matches found."))
         } else {
-            shownDict.take(5).forEachIndexed { i, e ->
+            shownDict.take(4).forEachIndexed { i, e ->
                 if (i > 0) dictContainer.addView(wordBankDivider())
                 dictContainer.addView(wordBankShortcutRow(e.shortcut, e.word, false))
             }
@@ -611,13 +657,13 @@ class MainActivity : AppCompatActivity() {
         // v2.10.4 — XML-এ nestedScrollingEnabled দিলে ইনফ্লেশনে ক্র্যাশ (লাইন ২৬২); কোডে সেট করা।
         dictScroll.isNestedScrollingEnabled = false
         keepScrollInBox(dictScroll)
-        val dictRows = shownDict.size.coerceAtMost(5)
+        val dictRows = shownDict.size.coerceAtMost(4)
         dictScroll.layoutParams.height = if (shownDict.isEmpty()) wbDp(42)
         else dictRows * wbDp(32) + (dictRows - 1) * wbDp(1)
         dictScroll.requestLayout()
-        // See-all bottom row: only when more matches than the 5 shown.
+        // See-all bottom row: only when more matches than the 4 shown.
         findViewById<View>(R.id.row_wb_see_all_dict).visibility =
-            if (shownDict.size > 5) View.VISIBLE else View.GONE
+            if (shownDict.size > 4) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.text_wb_see_all_dict).text =
             "See all ${shownDict.size} shortcuts"
 
@@ -632,7 +678,7 @@ class MainActivity : AppCompatActivity() {
                 if (q.isEmpty()) "No learned words yet — long-press a + word from suggestion."
                 else "No matches found."))
         } else {
-            shownLearned.take(5).forEachIndexed { i, w ->
+            shownLearned.take(4).forEachIndexed { i, w ->
                 if (i > 0) learnedContainer.addView(wordBankDivider())
                 learnedContainer.addView(wordBankRow(w, false))
             }
@@ -640,7 +686,7 @@ class MainActivity : AppCompatActivity() {
         val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
         learnedScroll.isNestedScrollingEnabled = false
         keepScrollInBox(learnedScroll)
-        val learnedRows = shownLearned.size.coerceAtMost(5)
+        val learnedRows = shownLearned.size.coerceAtMost(4)
         // v2.10.7 — the empty box wraps its content now (was a
         // fixed 42dp, which clipped even one line): the message
         // may run to two lines and must never be cut off.
@@ -651,7 +697,7 @@ class MainActivity : AppCompatActivity() {
         // Bottom row carries the count (never plain "See all");
         // the header "See all N" link is gone (v2.10.11).
         findViewById<View>(R.id.row_wb_see_all_learned).visibility =
-            if (shownLearned.size > 5) View.VISIBLE else View.GONE
+            if (shownLearned.size > 4) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.text_wb_see_all_learned_row).text =
             "See all ${shownLearned.size} words"
         // Keep the separate full page in sync when the tab's data
@@ -665,6 +711,7 @@ class MainActivity : AppCompatActivity() {
      *  filtering the full list. Rows here keep Edit + Delete
      *  (v2.10.10 — the main tab has none). */
     private fun openWordBankSub(kind: String, query: String = "") {
+        pageFade()
         wbSubKind = kind
         // v2.10.10 — a See-all tap from the main tab carries its
         // search query over, so the full page shows the same matches.
@@ -680,6 +727,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeWordBankSub() {
         if (!isWordBankSubOpen()) return
+        pageFade()
         wbSubKind = null
         findViewById<EditText>(R.id.edit_wb_search).clearFocus()
         findViewById<View>(R.id.wordbank_sub).visibility = View.GONE
@@ -872,7 +920,7 @@ class MainActivity : AppCompatActivity() {
     // v2.8.6 — Dictionary shortcut delete asks first (Murad): a
     // wrong tap used to delete the shortcut at once, with no way back.
     private fun confirmDeleteShortcut(e: SettingsStore.DictionaryEntry) {
-        AlertDialog.Builder(this)
+        showFadeDialog(AlertDialog.Builder(this)
             .setTitle("Delete shortcut?")
             .setMessage("Delete '${e.shortcut}'?")
             .setPositiveButton("Delete") { _, _ ->
@@ -885,7 +933,7 @@ class MainActivity : AppCompatActivity() {
                 refreshWordBank()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            )
     }
 
     // v2.8.6 — Learned word delete: gone at once, but Undo brings
@@ -939,7 +987,7 @@ class MainActivity : AppCompatActivity() {
     // (Murad, 7 Dec) — "অলরেডি আগে এই কোডে সেভ করা আছে।"
     // অটো-বদল নয় — ব্যবহারকারী নিজে কোড বদলাবে।
     private fun showAddWordDialog(existing: SettingsStore.DictionaryEntry? = null) {
-        val dialog = Dialog(this)
+        val dialog = fadeDialog(Dialog(this))
         dialog.setContentView(R.layout.dialog_add_word)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.findViewById<TextView>(R.id.text_wb_dialog_title).text =
@@ -1466,7 +1514,7 @@ class MainActivity : AppCompatActivity() {
         // background learning data — the Learned Dictionary list
         // above it stays (Murad, 7 Dec 2026).
         findViewById<LinearLayout>(R.id.row_clear_learned).setOnClickListener {
-            AlertDialog.Builder(this)
+            showFadeDialog(AlertDialog.Builder(this)
                 .setTitle("Clear learned words?")
                 .setMessage("Delete all data learned from your typing? Your saved words will stay.")
                 .setPositiveButton("Delete") { _, _ ->
@@ -1474,7 +1522,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Learned words cleared", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Cancel", null)
-                .show()
+                )
         }
 
         // v2.5.15 — "Bangla layout" radio removed entirely: the Bijoy
@@ -1871,7 +1919,7 @@ class MainActivity : AppCompatActivity() {
             showKeyDialog(existing = index)
         }
         card.findViewById<ImageButton>(R.id.btn_delete_key).setOnClickListener {
-            AlertDialog.Builder(this)
+            showFadeDialog(AlertDialog.Builder(this)
                 .setTitle("Delete key?")
                 .setMessage("Delete \"${entry.name}\"? AI will no longer work with this key.")
                 .setPositiveButton("Delete") { _, _ ->
@@ -1881,7 +1929,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Cancel", null)
-                .show()
+                )
         }
     }
 
@@ -1952,7 +2000,7 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(wbDp(4), wbDp(4), wbDp(4), wbDp(4))
             setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
+                showFadeDialog(AlertDialog.Builder(this@MainActivity)
                     .setTitle("Delete key?")
                     .setMessage("Delete \"${entry.name}\"? AI will no longer work with this key.")
                     .setPositiveButton("Delete") { _, _ ->
@@ -1962,7 +2010,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "Deleted", Toast.LENGTH_SHORT).show()
                     }
                     .setNegativeButton("Cancel", null)
-                    .show()
+                    )
             }
         })
         row.setOnClickListener {
@@ -2019,11 +2067,11 @@ class MainActivity : AppCompatActivity() {
     private fun accountErrorPopup(text: String) {
         accountMsgView?.visibility = View.GONE
         purchaseMsgView?.visibility = View.GONE
-        AlertDialog.Builder(this)
+        showFadeDialog(AlertDialog.Builder(this)
             .setTitle("Error")
             .setMessage(text)
             .setPositiveButton("OK", null)
-            .show()
+            )
     }
 
     // v2.10.12 (2) — the purchase page's inline message line
@@ -2264,12 +2312,12 @@ class MainActivity : AppCompatActivity() {
             addView(newRow)
             addView(confirmRow)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = fadeDialog(AlertDialog.Builder(this)
             .setTitle("Set a new password")
             .setView(form)
             .setPositiveButton("Set password", null)
             .setNegativeButton("Cancel", null)
-            .create()
+            .create())
         dialog.show()
         val okButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         okButton.setOnClickListener {
@@ -2326,12 +2374,12 @@ class MainActivity : AppCompatActivity() {
             addView(newRow)
             addView(confirmRow)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = fadeDialog(AlertDialog.Builder(this)
             .setTitle(if (googleOnly) "Set password" else "Change password")
             .setView(form)
             .setPositiveButton(if (googleOnly) "Set password" else "Change password", null)
             .setNegativeButton("Cancel") { _, _ -> changePasswordFlowActive = false }
-            .create()
+            .create())
         // v2.10.23 (1) — ফ্লো চলছে (Back / বাইরে ট্যাপে বাতিল
         // হলেও ফ্ল্যাগ ছাড়বে)।
         changePasswordFlowActive = true
@@ -2408,12 +2456,12 @@ class MainActivity : AppCompatActivity() {
             openSettingsSub(R.id.block_account, "Account")
             refreshAccountUi()
         }
-        AlertDialog.Builder(this)
+        showFadeDialog(AlertDialog.Builder(this)
             .setTitle("Password changed")
             .setMessage("Your password has been changed.")
             .setPositiveButton("OK") { _, _ -> goToAccount() }
             .setOnCancelListener { goToAccount() }
-            .show()
+            )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -2803,9 +2851,18 @@ class MainActivity : AppCompatActivity() {
         // it there. Same teal-green pill style as Help's
         // "Chat on WhatsApp" button; the number itself is
         // never shown on screen.
+        // v2.10.25 (1) — shorter line (Murad chose it, 11 Dec):
+        // one line only, with space above so it is not stuck
+        // to the package rows; the button stays attached below.
         container.addView(accountText(
-            "To buy a premium package, tap the WhatsApp button below.",
-            14f, "#97A8B4"))
+            "Get a premium package on WhatsApp.",
+            14f, "#97A8B4").apply {
+            isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = wbDp(16) }
+        })
         val waButton = Button(this).apply {
             text = "Chat on WhatsApp"
             setBackgroundResource(R.drawable.bg_teal_pill)
@@ -2853,11 +2910,11 @@ class MainActivity : AppCompatActivity() {
     private fun shareVoiceDiagLog() {
         val logFile = java.io.File(filesDir, "voice-diag.log")
         if (!logFile.exists() || logFile.length() == 0L) {
-            AlertDialog.Builder(this)
+            showFadeDialog(AlertDialog.Builder(this)
                 .setTitle("Voice log")
                 .setMessage("No voice log yet \u2014 use voice typing once, then share the log.")
                 .setPositiveButton("OK", null)
-                .show()
+                )
             return
         }
         val uri = FileProvider.getUriForFile(
@@ -2904,12 +2961,12 @@ class MainActivity : AppCompatActivity() {
         }
         // v2.8.9 — Positive বাটনের ডিফল্ট dismiss আটকানো: খালি
         // কী-তে ডায়ালগ খোলা থাকবে, মেসেজ ভেতরেই দেখাবে।
-        val keyDialog = AlertDialog.Builder(this)
+        val keyDialog = fadeDialog(AlertDialog.Builder(this)
             .setTitle(if (entry == null) "Add new key" else "Edit key")
             .setView(layout)
             .setPositiveButton("Save", null)
             .setNegativeButton("Cancel", null)
-            .create()
+            .create())
         keyDialog.show()
         keyDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val name = nameInput.text.toString().trim().ifBlank {
