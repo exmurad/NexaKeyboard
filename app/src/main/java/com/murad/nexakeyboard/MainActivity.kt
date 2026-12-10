@@ -1094,7 +1094,7 @@ class MainActivity : AppCompatActivity() {
             openSettingsSub(R.id.block_keyboard_height, "Keyboard height")
         }
         findViewById<LinearLayout>(R.id.row_theme_preset).setOnClickListener {
-            openSettingsSub(R.id.block_theme_preset, "Theme presets")
+            openSettingsSub(R.id.block_theme_preset, "Keyboard theme presets")
         }
         findViewById<LinearLayout>(R.id.row_key_colour).setOnClickListener {
             openSettingsSub(R.id.block_key_colour, "Key color")
@@ -1186,7 +1186,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.home_tile_theme).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_theme_preset, "Theme presets")
+            openSettingsSub(R.id.block_theme_preset, "Keyboard theme presets")
         }
 
         // v2.10.10 — Dictionary tab: "+ Add" is a small green pill
@@ -1526,7 +1526,7 @@ class MainActivity : AppCompatActivity() {
             swTheme.isChecked = preset.dark
             renderColour()
             refreshSettingsRows()
-            Toast.makeText(this, "Theme preset: ${preset.name} ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Keyboard theme preset: ${preset.name} ✓", Toast.LENGTH_SHORT).show()
         }
 
         // ---------- 4. Key font size ----------

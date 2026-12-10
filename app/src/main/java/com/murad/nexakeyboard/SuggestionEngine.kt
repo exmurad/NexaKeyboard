@@ -347,7 +347,7 @@ object SuggestionEngine {
         "wisdom", "wise", "within", "without", "witness", "wolf", "wonder", "wood",
         "wool", "worry", "worth", "would", "wound", "wrap", "wrist", "yard",
         "yell", "yet", "yield", "young", "your", "youth", "zone", "of",
-        "in", "was", "were", "be", "been", "had", "not", "if",
+        "in", "was", "were", "be", "been", "had", "not", "if", "me", "got", "its",
         "having", "zero", "zoo", "zoom", "zebra", "zip", "cyclone", "eight",
         "era", "ignorant", "illegal", "irregular", "odor", "ointment", "ultra", "yacht",
         "xray", "xerox", "xmas", "xylophone"
@@ -478,6 +478,7 @@ object SuggestionEngine {
         return englishPairs.any { it.second == lower } ||
             banglaPairs.any { it.second == lower }
     }
+
 }
 
 /** v2.7.20 (3) — Learned Dictionary pure helpers (no Android

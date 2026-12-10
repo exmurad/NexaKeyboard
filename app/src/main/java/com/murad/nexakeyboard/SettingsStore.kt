@@ -67,8 +67,11 @@ object SettingsStore {
     // বাদ পড়বে। quick_phrases ডেটা অক্ষত (শুধু টুলবার থেকে সরানো)।
     val TOOLBAR_ITEMS = listOf(
         "emoji", "mode", "grammar", "tone", "askai", "rewrite", "translate", "clipboard",
-        "paste", "copy", "cut", "undo", "redo", "selectall", "settings"
+        "paste", "copy", "cut", "undo", "redo", "selectall", "settings", "onehanded"
     )
+    // v2.10.14 (4) — "onehanded" শুধু TOOLBAR_ITEMS-এ (More Features
+    // প্যানেলে থাকে, ড্র্যাগ করে টুলবারে তোলা যায়); DEFAULT_TOOLBAR_ORDER-এ
+    // নেই — ডিফল্ট টুলবার ৭টাই থাকে (মুরাদের সর্বোচ্চ-৭ নিয়ম)।
     /** v2.7.13 (৬) — টুলবারে সর্বোচ্চ ৫টা টুল (মেনু বাটন ☰ আর
      *  মাইক ফিক্সড — এই গণনায় আসে না, সরানোও যায় না)। ৫টার
      *  কম রাখা যাবে (০–৫), বেশির সুযোগ নেই।

@@ -19,7 +19,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.SoundPool
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -75,6 +77,10 @@ enum class SpecialKey {
     // Professional) কীবোর্ড থেকেই বদলানো — একটা মোড বাটন,
     // চাপলে নিচে মেনু খুলবে (buildModePanel দেখো)।
     MODE,
+    // v2.10.14 (4) — এক হাতে চালানো: v2.10.12-এ ফিক্সড "◐" বাটন
+    // ছিল; এখন টুলবার আইটেম — More Features প্যানেলে থাকে,
+    // ড্র্যাগ করে টুলবারে তোলা যায় (toolbarItemType দেখো)।
+    ONE_HANDED,
     // v2.7.18 (৫) — কার-রো বাতিল (বাংলা বটম রো-র "✕" বাটন
     // আর কার-রো-র প্রথম সেল — খালি ব্যঞ্জন — একই কাজ)।
     KAR_CANCEL
@@ -91,8 +97,8 @@ enum class Mode {
  * The keyboard is now FLAT like Gboard: letter keys are a slightly
  * lighter shade than the background (v2.10.12 — no borders at all),
  * just the letter on the dark (#000000, v2.7.28 — real black) or
- * light (#F1F3F4) background. Only the spacebar (dark grey pill) and
- * the Enter key have a background. Each key also shows a
+ * light (#FAFAFA) background. Only the spacebar (pill, same shade as
+ * the letter keys) and the Enter key have a background. Each key also shows a
  * small secondary symbol in its top corner, like Gboard's long-press
  * alternates (tap = main letter, long-press = secondary symbol).
  *
@@ -170,6 +176,13 @@ class NexaKeyboardService : InputMethodService() {
     // করতে ৩dp থেকে ১dp): সব কি-র LayoutParams আর সব
     // উচ্চতার হিসাব এই একটা মানই ব্যবহার করে।
     private val keyVerticalMarginDp = 1
+    // v2.10.14 (1) — স্পেসবার পিলের উচ্চতা: কি-র উচ্চতার
+    // ১০০% (ডিফল্ট সাইজ — v2.7.42-এর ~৬৫% চিকন পিল তোলা
+    // হলো: v2.10.12-এর কি-শেডিংয়ের পরে চিকন স্পেসবার
+    // আরও চিকন দেখাত)। নিচের সারির বাটনের bottom-align-ও
+    // এই একই মান থেকে হিসাব হয় — দুটো জায়গায় আলাদা
+    // সংখ্যা লিখলে আবার গরমিল হবে।
+    private val spacePillHeightFraction = 1f
     private var keyFontSizeSp = 26f
     // v2.7.47 (3) — বাংলা স্বরবর্ণের ভিজ্যুয়াল সাইজ ব্যঞ্জনবর্ণের
     // সমান: একই sp-তেও স্বরবর্ণের গ্লিফ ~২১% লম্বা আর ~৩৮% বেশি
@@ -1032,6 +1045,11 @@ class NexaKeyboardService : InputMethodService() {
         suggestionBgThread = null
         // v2.7.42 (1d) — শেখা ডেটা বাকি থাকলে এখনই সেভ করো।
         flushLearnedSave()
+        // v2.10.14 (5) — কি-ক্লিক SoundPool ছাড়ো।
+        keyClickSoundPool?.release()
+        keyClickSoundPool = null
+        keyClickSoundId = 0
+        keyClickSoundLoaded = false
         super.onDestroy()
     }
 
@@ -1193,8 +1211,12 @@ class NexaKeyboardService : InputMethodService() {
     // চেয়ে হালকা হতে হলে ব্যাকগ্রাউন্ডটাই একটু গাঢ় হতে হয়
     // (Gboard-ধাঁচে — লাইটে ধূসর ব্যাকগ্রাউন্ড, সাদা কি);
     // #F1F3F4-ই v2.7.28-এর আগের লাইট ব্যাকগ্রাউন্ড।
+    // v2.10.14 (2) — লাইট ব্যাকগ্রাউন্ড #F1F3F4 → #FAFAFA:
+    // সাদা কি (#FFFFFF) থেকে সবে চোখে পড়ে — v2.10.12-এর
+    // শেডিং চোখে পড়ত বলে মুরাদ হালকা করতে বলেছেন। ডার্ক
+    // ব্যাকগ্রাউন্ড #000000 অপরিবর্তিত।
     private fun bgColor() =
-        if (darkTheme) Color.parseColor("#000000") else Color.parseColor("#F1F3F4")
+        if (darkTheme) Color.parseColor("#000000") else Color.parseColor("#FAFAFA")
 
     // v2.5.16 — শুধু ২টা রং: "white" (সাদা কি, দুই থিমেই)
     // আর "dark" (ডার্ক ধূসর কি)। আগের রং থাকলে dark ধরা হয়।
@@ -1422,14 +1444,16 @@ class NexaKeyboardService : InputMethodService() {
             val density = resources.displayMetrics.density
             // v2.10.12 (8) — এক হাতে চালানো: সরু মোডে টুলবারের
             // চওড়া ৮০% — সমান-দূরত্বের হিসাব সেই চওড়াতেই
-            // (মেনু/মাইক সরু ভিউয়ের কিনারায় অ্যাঙ্কর থাকে);
-            // toolCount+1 = এক হাতের টুলের সেল (নিচে)।
+            // (মেনু/মাইক সরু ভিউয়ের কিনারায় অ্যাঙ্কর থাকে)।
+            // v2.10.14 (4) — ফিক্সড "◐" সেল তোলা হলো, তাই
+            // toolCount = toolbarOrder.size (আগের +1 আর নেই);
+            // ডিফল্ট ৭টা টুল (মুরাদের সর্বোচ্চ-৭ নিয়ম)।
             val effectiveWidthDp = resources.displayMetrics.widthPixels / density *
                 (if (oneHandedSide == 0) 1f else 0.8f)
             val anchoredSpacing = ToolbarSymmetry.anchoredSpacingDp(
                 screenWidthDp = effectiveWidthDp,
                 menuIconDp = toolbarIconSizeDp().toFloat(),
-                toolCount = toolbarOrder.size + 1
+                toolCount = toolbarOrder.size
             )
             // টুলবার-কোঅর্ডিনেটে: টুলবারের বাম কিনারা
             // স্ক্রিনে ৬dp-তে (root প্যাডিং ৪dp + ফ্রেম
@@ -1518,18 +1542,12 @@ class NexaKeyboardService : InputMethodService() {
                 )
                 toolbarButtonViews[item] = view
             }
-            // v2.10.12 (8) — এক হাতে চালানো: স্ট্রিপের শেষ টুল
-            // (মাইকের ঠিক আগে, "◐" = অর্ধেক চওড়া) — ফিক্সড,
-            // ড্র্যাগ নয়, টুলবার অর্ডারে ঢোকে না (toolbarButtonViews-
-            // এও নয় — ড্র্যাগ-ড্রপের হিসাব অক্ষত); সমান-দূরত্বের
-            // হিসাবে (উপরে toolCount+1) ধরা আছে, তাই মেনু/মাইক
-            // অ্যাঙ্কর একটুও নড়ে না। সরু অবস্থায় ধূসর থাকে।
-            val oneHandedButton = makeToolbarButton("◐") { toggleOneHanded() }
-            if (oneHandedSide != 0) oneHandedButton.background = toolbarActiveBg()
-            toolsRow.addView(
-                oneHandedButton,
-                LinearLayout.LayoutParams(0, dp(32), 1f)
-            )
+            // v2.10.14 (4) — ফিক্সড "◐" বাটন তোলা হলো (মুরাদ:
+            // এক হাতের মোড তাঁর টুলবারে ফিক্সড থাকবে না — যার
+            // দরকার সে More Features প্যানেল থেকে ড্র্যাগ করে
+            // তুলবে)। "onehanded" এখন টুলবার আইটেম
+            // (toolbarItemType / TOOLBAR_ITEMS দেখো); ফাংশন
+            // (toggleOneHanded, ৮০% চওড়া) অপরিবর্তিত।
             // v2.7.7 — ইউনিফায়েড স্ট্রিপের মাঝের কন্টেইনার
             // (৩/৪/৫/৬): টুলবারের আইটেমগুলোর জায়গায়, অবস্থা
             // অনুযায়ী এতে ওয়ার্ড সাজেশন, ভয়েস স্ট্যাটাস
@@ -1990,6 +2008,7 @@ class NexaKeyboardService : InputMethodService() {
             "mode" -> modePanelOpen
             "clipboard" -> mode == Mode.CLIPBOARD
             "emoji" -> mode == Mode.EMOJI
+            "onehanded" -> oneHandedSide != 0
             else -> false
         }
     }
@@ -2099,9 +2118,11 @@ class NexaKeyboardService : InputMethodService() {
         // v2.7.39 (2) — সোয়াইপে ওয়ার্ড ডিলিট: শুধু DELETE কি-তে
         // (অক্ষরের কীবোর্ড + চিহ্নের পেজ); প্যাডের ⌫-এ নয়।
         swipeWordDelete: Boolean = false,
-        // v2.7.42 (4) — স্পেসবার চিকন পিল: কি-র উচ্চতার ~৬৫%,
-        // মাঝখানে — ট্যাপ এরিয়া পুরো সারিই থাকে (কি-র FrameLayout
-        // পুরো উচ্চতায়, শুধু ধূসর পিলটা চিকন)।
+        // v2.7.42 (4) — স্পেসবার পিল: ট্যাপ এরিয়া পুরো সারিই
+        // থাকে (কি-র FrameLayout পুরো উচ্চতায়)।
+        // v2.10.14 (1) — পিল এখন পুরো উচ্চতায় (ডিফল্ট
+        // সাইজ — spacePillHeightFraction = 1f): v2.7.42-এর
+        // ~৬৫% চিকন পিল তোলা হলো।
         isSpacePill: Boolean = false,
         // v2.7.43 (7) — নিচের সারির বাটনের কনটেন্ট পিলের
         // নিচের লাইনে (bottom-align)।
@@ -2150,13 +2171,14 @@ class NexaKeyboardService : InputMethodService() {
             setColor(keyPressedColor(keyHasPillBg))
         }
         // v2.7.29 (৩) — বাবল নেই: চাপের ফিডব্যাক শুধু shade।
-        // v2.7.42 (4) — স্পেসবারের চিকন পিল: bg-টা কি-র নয়, ভেতরের
-        // পিল ভিউয়ের — চাপের shade-ও পিলেই বদলায় (কি-র পুরো উচ্চতায় নয়)।
+        // v2.7.42 (4) — স্পেসবারের পিল: bg-টা কি-র নয়, ভেতরের
+        // পিল ভিউয়ের — চাপের shade-ও পিলেই বদলায়। v2.10.14 (1) —
+        // পিল এখন পুরো উচ্চতায় (চিকন নয়)।
         val spacePillView: View? = if (isSpacePill && bg != null) {
             View(this).apply {
                 background = bg
                 val keyH = rowHeightPx ?: dp(rowHeightDp)
-                val pillH = (keyH * 0.65f).toInt()
+                val pillH = (keyH * spacePillHeightFraction).toInt()
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, pillH
                 ).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -2210,7 +2232,10 @@ class NexaKeyboardService : InputMethodService() {
         // সেই লাইনে বসবে (bottom-align)। স্পেসবারের লেবেল
         // (পিলের উপরে, মাঝখানে) বদলায় না।
         val keyHForAlign = rowHeightPx ?: dp(rowHeightDp)
-        val pillBottomMarginPx = (keyHForAlign - (keyHForAlign * 0.65f).toInt()) / 2
+        // v2.10.14 (1) — পিলের নিচের লাইন = কি-র নিচের লাইন
+        // (পিল পুরো উচ্চতায়) — এই মান spacePillHeightFraction
+        // থেকেই হিসাব হয়, যাতে পিল বদলালে অ্যালাইনমেন্টও মেলে।
+        val pillBottomMarginPx = (keyHForAlign - (keyHForAlign * spacePillHeightFraction).toInt()) / 2
         key.addView(
             mainView,
             if (iconRes != null) {
@@ -2371,8 +2396,13 @@ class NexaKeyboardService : InputMethodService() {
             val glideLpRunnable = Runnable {
                 if (!glideLpCancelled) {
                     glideLpFired = true
-                    // v2.10.12 (14) — লং-প্রেস ফুটলে গ্লাইড নয়।
-                    glideStrokeCancel()
+                    // v2.10.14 (3) — লং-প্রেস ফুটলে গ্লাইডের পথ
+                    // আর মোছা হয় না (v2.10.12-এ glideStrokeCancel
+                    // ছিল — ৪০০ms ধরে প্রথম অক্ষরে থেমে তারপর
+                    // গ্লাইড করলে শব্দটা মরে যেত): পথ বেঁচে
+                    // থাকে, আঙুল অন্য অক্ষরের কি-র উপরে সরলে
+                    // MOVE-এ পপআপ বাতিল হয়ে গ্লাইড চলবে; না
+                    // নড়ে ছাড়লে আগের মতোই alt বসবে।
                     // v2.7.28 (৭) — long-press ফুটলে shade/preview
                     // সরে যাও — alt পপআপই এখন ফিডব্যাক।
                     setKeyPressedVisual(false)
@@ -2474,10 +2504,31 @@ class NexaKeyboardService : InputMethodService() {
                         val id = glidePointerId
                         if (id != -1) {
                             val (rx, ry) = glidePointerRaw(event, id)
+                            // v2.10.14 (3) — স্লপ একবারই হিসাব করো
+                            // (নিচের দুই শাখাতেই লাগে)।
+                            val slop = ViewConfiguration.get(this).scaledTouchSlop
                             if (glideLpFired) {
                                 highlightAltPopupAt(rx, ry)
+                                // v2.10.14 (3) — পপআপ খোলা থাকলেও
+                                // গ্লাইড জিতবে: আঙুল অন্য অক্ষরের
+                                // কি-র উপরে সরলে পপআপ বাতিল, পথ
+                                // চলবে (নিচের glideStrokeMove)।
+                                // পপআপের দিকে (উপরে — সংখ্যার সারি/
+                                // টুলবার) গেলে glideLetterAt null
+                                // দেয়, তাই alt-সিলেকশন অক্ষত; একই
+                                // কি-র উপরে নড়লেও (পথের শেষ অক্ষরই)
+                                // পপআপ থাকে — ছাড়লে alt-ই বসবে।
+                                val overLetter = glideLetterAt(rx, ry)
+                                if (glidePath.isNotEmpty() && overLetter != null &&
+                                    overLetter != glidePath.lastOrNull() &&
+                                    (kotlin.math.abs(rx - glideDownX) > slop ||
+                                        kotlin.math.abs(ry - glideDownY) > slop)
+                                ) {
+                                    dismissAltPopup()
+                                    glideLpFired = false
+                                    glideLpCancelled = true
+                                }
                             } else if (!glideLpCancelled) {
-                                val slop = ViewConfiguration.get(this).scaledTouchSlop
                                 if (kotlin.math.abs(rx - glideDownX) > slop ||
                                     kotlin.math.abs(ry - glideDownY) > slop
                                 ) {
@@ -2816,34 +2867,57 @@ class NexaKeyboardService : InputMethodService() {
         glideStartShifted = false
     }
 
-    /** v2.10.12 (14) — পথের অক্ষর থেকে শব্দ ডিকোড:
-     *  পথের অক্ষরগুলো (পরপর ডুপ্লিকেট ছাড়া) জোড়া দিয়ে শব্দ
-     *  বানাও; হুবহু শব্দ হলে সেটাই, নইলে SuggestionEngine-এর
-     *  fuzzy-সাজেশন (পথের প্রথম+শেষ অক্ষর মিলতে হবে)। পথে
-     *  বাড়তি অক্ষর ঢুকে থাকলে (আঙুল মাঝের কি ছুঁয়ে গেলে)
-     *  ভেতরের একটা অক্ষর বাদ দিয়েও চেষ্টা হয়। */
+    /** v2.10.14 (3) — পথের অক্ষর থেকে শব্দ ডিকোড (v2.10.12-এর
+     *  সংস্করণে দুটো ভুল ছিল — kotlinc-টেস্টে ধরা পড়ে):
+     *  (ক) ডবল-অক্ষর মুছে যাওয়া শব্দ হুবহু মিলে যেত
+     *  ("good" → "god"); (খ) তালিকায় নেই এমন শব্দে fuzzy
+     *  অন্য শব্দ বসিয়ে দিত ("murad" → "mad")। ক্রম:
+     *  (১) আঁকা শব্দে ডবল-অক্ষর খুলে (শুধু মাঝের অক্ষর),
+     *  (২) হুবহু, (৩) fuzzy — শুধু আঁকা শব্দের কাছের ভুলে
+     *  (দৈর্ঘ্যের পার্থক্য ≤ ১), (৪) কিছুই না মিললে আঁকা
+     *  অক্ষরগুলোই (৩+ অক্ষরের পথে) — নাম/তালিকার বাইরের
+     *  শব্দও পুরো বসবে, শুধু প্রথম অক্ষর নয়। ট্যাপ
+     *  (১ অক্ষর) আর ২-অক্ষরের স্লিপ আগের মতোই null দেয় —
+     *  ট্যাপের আচরণ বদলায় না। */
     private fun glideDecodeWord(path: List<String>): String? {
         if (path.size < 2) return null
         val collapsed = path.joinToString("")
         if (collapsed.length < 2) return null
         val first = path.first()
         val last = path.last()
+        fun fits(word: String) = word.startsWith(first) && word.endsWith(last)
         val attempts = mutableListOf(collapsed)
         for (i in 1 until collapsed.length - 1) {
             if (attempts.size >= 4) break
             attempts.add(collapsed.removeRange(i, i + 1))
         }
+        // (১) ডবল-অক্ষর খুলে — শুধু আঁকা শব্দে (collapsed),
+        // শুধু মাঝের অক্ষর, ৩+ অক্ষরে। delete-one attempt-এ
+        // ডবল লাগালে মনগড়া শব্দ হয় ("great"→"gret"→"greet")।
+        if (collapsed.length >= 3) {
+            for (i in 0 until collapsed.length - 1) {
+                val doubled = collapsed.substring(0, i) + collapsed[i] + collapsed.substring(i)
+                if (SuggestionEngine.isKnownWord(doubled) && fits(doubled)) return doubled
+            }
+        }
+        // (২) হুবহু।
         for (attempt in attempts) {
             if (attempt.length < 2) continue
-            if (SuggestionEngine.isKnownWord(attempt) &&
-                attempt.startsWith(first) && attempt.endsWith(last)
-            ) return attempt
+            if (SuggestionEngine.isKnownWord(attempt) && fits(attempt)) return attempt
+        }
+        // (৩) fuzzy — শুধু আঁকা শব্দের কাছের ভুলে (দৈর্ঘ্যের
+        // পার্থক্য ≤ ১, আঁকা শব্দের সাথে মেপে): "helo" →
+        // "hello" হ্যাঁ, "murad" → "mad" না।
+        for (attempt in attempts) {
+            if (attempt.length < 2) continue
             val hit = SuggestionEngine.suggest(attempt, false).firstOrNull {
-                it.lowercase().startsWith(first) && it.lowercase().endsWith(last)
+                it.lowercase().startsWith(first) && it.lowercase().endsWith(last) &&
+                    kotlin.math.abs(it.length - collapsed.length) <= 1
             }
             if (hit != null) return hit
         }
-        return null
+        // (৪) আঁকা অক্ষরগুলোই — ৩+ অক্ষরের পথে।
+        return if (path.size >= 3) collapsed else null
     }
 
     /** v2.10.12 (14) — গ্লাইড শব্দ কমিট: DOWN-কমিট থাকলে
@@ -3176,6 +3250,17 @@ class NexaKeyboardService : InputMethodService() {
                 for ((id, oldTarget) in gapTouchTargets.toMap()) {
                     val idx = event.findPointerIndex(id)
                     if (idx < 0) continue
+                    // v2.10.14 (3) — গ্লাইড চলমান থাকলে রি-টার্গেট
+                    // নয়: পুরনো কি-তে CANCEL পাঠালে গ্লাইডের পথ
+                    // মুছে যেত (glideStrokeCancel), নতুন কি-তে
+                    // DOWN পাঠালে পথ আবার শুরু হতো — ফলে শুধু
+                    // প্রথম অক্ষরই থাকত। একই টার্গেটে MOVE
+                    // পাঠাও — কি-র লিসনারই glideStrokeMove-এ
+                    // পথ বাড়ায়; আঙুল তুললে UP ওই কি-তেই যায়।
+                    if (id == glidePointerId) {
+                        dispatchGapEventToKey(oldTarget, event, id, MotionEvent.ACTION_MOVE)
+                        continue
+                    }
                     val target = nearestKeyInRow(row, event.getX(idx), event.getY(idx)) ?: oldTarget
                     if (target !== oldTarget) {
                         dispatchGapEventToKey(oldTarget, event, id, MotionEvent.ACTION_CANCEL)
@@ -3477,19 +3562,25 @@ class NexaKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
+    /** v2.10.14 (2) — অক্ষরের কি-র শেডের রং (এক জায়গায়):
+     *  ডার্কে #121212 (ব্যাকগ্রাউন্ড #000000 থেকে সবে চোখে
+     *  পড়ে), লাইটে #FFFFFF (ব্যাকগ্রাউন্ড #FAFAFA থেকে সবে
+     *  চোখে পড়ে)। v2.10.12-এর ডার্ক #202124 অনেক চোখে
+     *  পড়ত বলে মুরাদ হালকা করতে বলেছেন। সাদা keyColour-এ
+     *  দুই থিমেই #FFFFFF (আগের মতো)। স্পেসবারও এই রংই
+     *  মানে (spaceFillColor দেখো) — আলাদা স্পেসবার-শেড নেই। */
+    private fun letterKeyColor(): Int =
+        if (keyColour != "white" && darkTheme) Color.parseColor("#121212")
+        else Color.parseColor("#FFFFFF")
+
     /** v2.10.12 (13) — কি-র শেডিং (বর্ডার ছাড়াই, Gboard-ধাঁচে):
-     *  কি ব্যাকগ্রাউন্ডের চেয়ে একটু হালকা — ডার্ক কি ডার্ক থিমে
-     *  #202124 (ব্যাকগ্রাউন্ড #000000), সাদা কি সবসময় #FFFFFF,
-     *  আর লাইট থিমে কি #FFFFFF (ব্যাকগ্রাউন্ড #F1F3F4)।
-     *  setStroke কোথাও নেই — কোনো বর্ডার/আউটলাইন নেই। */
+     *  কি ব্যাকগ্রাউন্ডের চেয়ে সবে একটু হালকা (রং letterKeyColor
+     *  দেখো)। setStroke কোথাও নেই — কোনো বর্ডার/আউটলাইন নেই। */
     private fun letterKeyBg(): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = if (keyShape == "square") 0f else dp(10).toFloat()
-            setColor(
-                if (keyColour != "white" && darkTheme) Color.parseColor("#202124")
-                else Color.parseColor("#FFFFFF")
-            )
+            setColor(letterKeyColor())
         }
 
     /** ভাষা কি হোল্ড করলে Android-এর ইনপুট মেথড পিকার খোলে,
@@ -3516,7 +3607,8 @@ class NexaKeyboardService : InputMethodService() {
         "redo" to "Redo",
         "selectall" to "Select All",
         "translate" to "Translate",
-        "settings" to "Settings"
+        "settings" to "Settings",
+        "onehanded" to "One-handed"
     )
 
     private fun toolbarItemType(item: String): SpecialKey? = when (item) {
@@ -3535,6 +3627,7 @@ class NexaKeyboardService : InputMethodService() {
         "selectall" -> SpecialKey.SELECT_ALL
         "translate" -> SpecialKey.TRANSLATE
         "settings" -> SpecialKey.SETTINGS
+        "onehanded" -> SpecialKey.ONE_HANDED
         else -> null
     }
 
@@ -3564,6 +3657,9 @@ class NexaKeyboardService : InputMethodService() {
     // v2.7.32 (2) - Grammar/Ask AI-ও এখন vector আইকন (ic_grammar /
     // ic_askai) — গ্লিফ আর নেই, তাই এখানে কিছু থাকে না।
     private fun toolbarItemGlyph(item: String): String? = when (item) {
+        // v2.10.14 (4) — এক হাতে চালানো: vector আইকন নেই, "◐"
+        // গ্লিফ (আগের ফিক্সড বাটনের মতোই)।
+        "onehanded" -> "◐"
         else -> null
     }
 
@@ -6117,12 +6213,11 @@ class NexaKeyboardService : InputMethodService() {
         if (keyShape == "square") 0f else dp(10).toFloat()
 
     /** v2.7.5 — Space বারের ভরাট: হালকা ধূসর (বর্ডার নেই)।
-     *  v2.7.42 (4) — ~৪০% অস্বচ্ছ (alpha 0x66) — ধূসর ফিকে,
-     *  শুধু লেবেলটাই (English (US) / বাংলা (বাংলাদেশ)) চোখে পড়ে। */
-    private fun spaceFillColor(): Int {
-        val c = specialBg()
-        return (c and 0x00FFFFFF) or (0x66 shl 24)
-    }
+     *  v2.10.14 (1)(2) — আলাদা স্পেসবার-শেড আর নেই: অক্ষরের
+     *  কি-র শেডই (letterKeyColor) — ডার্কে #121212, লাইটে
+     *  #FFFFFF। v2.7.42-এর ~৪০% অস্বচ্ছ (alpha 0x66)
+     *  specialBg-ভরাট তোলা হলো। */
+    private fun spaceFillColor(): Int = letterKeyColor()
 
     // v2.7.19 (৪) — কি-র বর্ডার-ড্রয়েবলগুলো মোছা হলো
     // (enterBorderBackground / padKeyBorderBackground /
@@ -6652,6 +6747,7 @@ class NexaKeyboardService : InputMethodService() {
             SpecialKey.UNDO -> doUndo()
             SpecialKey.REDO -> doRedo()
             SpecialKey.SELECT_ALL -> selectAllText()
+            SpecialKey.ONE_HANDED -> toggleOneHanded()
         }
     }
 
@@ -7022,10 +7118,49 @@ class NexaKeyboardService : InputMethodService() {
         }
     }
 
+    /** v2.10.14 (5) — মেকানিক্যাল কি-ক্লিক: SoundPool +
+     *  res/raw/key_click.wav (আসল মেকানিক্যাল সুইচের মতো
+     *  তীক্ষ্ণ ক্লিক, ~৫৫ms)। প্রথম কি-চাপে lazy-load হয়;
+     *  load শেষ হলে (onLoadComplete) তারপরের চাপ থেকে বাজে।
+     *  ভলিউম পূর্ণ (১.০) — সিস্টেমের কি-চাপের ইফেক্টের মতো
+     *  STREAM_SYSTEM-এর টাচ-সাউন্ড সেটিংসের উপর নির্ভর করে না। */
+    private var keyClickSoundPool: SoundPool? = null
+    private var keyClickSoundId: Int = 0
+    private var keyClickSoundLoaded: Boolean = false
+
+    private fun playKeyClickSound() {
+        try {
+            var pool = keyClickSoundPool
+            if (pool == null) {
+                pool = SoundPool.Builder()
+                    .setMaxStreams(4)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .build()
+                pool.setOnLoadCompleteListener { _, sampleId, status ->
+                    if (sampleId == keyClickSoundId && status == 0) keyClickSoundLoaded = true
+                }
+                keyClickSoundPool = pool
+                keyClickSoundId = pool.load(this, R.raw.key_click, 1)
+            }
+            if (keyClickSoundLoaded && keyClickSoundId != 0) {
+                pool?.play(keyClickSoundId, 1.0f, 1.0f, 1, 0, 1.0f)
+            }
+        } catch (e: Exception) {
+        }
+    }
+
     /** v2.10.12 (5/6) — কি-প্রেসের ফিডব্যাক: ভাইব্রেশন
      *  (vibration_mode — ডিফল্ট light) + কি-চাপের শব্দ
      *  (keypress_sound — ডিফল্ট বন্ধ)। মাইকের পথে ডাকা হয়
-     *  না (toggleVoiceTyping → vibrateMic)। */
+     *  না (toggleVoiceTyping → vibrateMic)।
+     *  v2.10.14 (5) — শব্দ আর সিস্টেমের FX_KEYPRESS_STANDARD
+     *  নয় (সেটাই নীরবতার কারণ ছিল — নিচে playKeyClickSound
+     *  দেখো): এখন মেকানিক্যাল ক্লিক বাজে। */
     private fun keyFeedback() {
         when (SettingsStore.vibrationMode(this)) {
             "off" -> { }
@@ -7033,11 +7168,7 @@ class NexaKeyboardService : InputMethodService() {
             else -> vibrateKeyOnce(18)
         }
         if (SettingsStore.isKeypressSoundEnabled(this)) {
-            try {
-                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                am?.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
-            } catch (e: Exception) {
-            }
+            playKeyClickSound()
         }
     }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.murad.nexakeyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 132
-        versionName = "2.10.13"
+        versionCode = 133
+        versionName = "2.10.14"
     }
 
     buildTypes {
@@ -61,5 +61,24 @@ run {
         println("launcher icon: decoded icon.png.b64 for ${densities.size} densities")
     } else {
         println("launcher icon: icon.png.b64 not found, skipping")
+    }
+}
+
+// Keypress click sound: the WAV cannot be pushed to GitHub as a binary, so
+// it is stored as Base64 text in app/key_click.wav.b64 and decoded into
+// res/raw when this script is evaluated — i.e. before ANY build task
+// (including resource merging) runs, so R.raw.key_click always resolves.
+// (Same pattern as the launcher icon above.)
+run {
+    val b64File = file("key_click.wav.b64")
+    if (b64File.exists()) {
+        val bytes = Base64.getMimeDecoder()
+            .decode(b64File.readText().replace("\\s".toRegex(), ""))
+        val dir = file("src/main/res/raw")
+        dir.mkdirs()
+        File(dir, "key_click.wav").writeBytes(bytes)
+        println("keypress sound: decoded key_click.wav.b64 (${bytes.size} bytes)")
+    } else {
+        println("keypress sound: key_click.wav.b64 not found, skipping")
     }
 }

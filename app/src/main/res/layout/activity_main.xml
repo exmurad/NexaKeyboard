@@ -456,7 +456,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
-                            android:text="Theme"
+                            android:text="Keyboard theme"
                             android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -2371,12 +2371,12 @@ Check your internet connection — voice typing needs it."
 
                     </LinearLayout>
 
-                    <!-- Theme -->
+                    <!-- Keyboard theme -->
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
-                        android:text="Theme"
+                        android:text="Keyboard theme"
                         android:textColor="#A3B4C2"
                         android:textSize="14sp" />
 
@@ -2404,7 +2404,7 @@ Check your internet connection — voice typing needs it."
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Theme presets"
+                                android:contentDescription="Keyboard theme presets"
                                 android:src="@drawable/ic_theme_presets"
                                 android:tint="#FFFFFF" />
 
@@ -2418,7 +2418,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Theme presets"
+                                    android:text="Keyboard theme presets"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -2462,7 +2462,7 @@ Check your internet connection — voice typing needs it."
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Dark theme"
+                                android:contentDescription="Dark keyboard theme"
                                 android:src="@drawable/ic_dark_mode"
                                 android:tint="#FFFFFF" />
 
@@ -2476,7 +2476,7 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Dark theme"
+                                    android:text="Dark keyboard theme"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
@@ -3021,7 +3021,7 @@ Check your internet connection — voice typing needs it."
                             android:orientation="vertical" />
                     </LinearLayout>
 
-                    <!-- Theme presets -->
+                    <!-- Keyboard theme presets -->
                     <LinearLayout
                         android:id="@+id/block_theme_preset"
                         android:layout_width="match_parent"
@@ -3033,7 +3033,7 @@ Check your internet connection — voice typing needs it."
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Choosing a preset changes the dark/light theme and key color together — you can still change them later below."
+                            android:text="Choosing a preset changes the dark/light keyboard theme and key color together — you can still change them later below."
                             android:textColor="#97A8B4"
                             android:textSize="14sp" />
 
