@@ -477,6 +477,9 @@ class NexaKeyboardService : InputMethodService() {
     // v2.10.18 (4) — plain লিসনারে DOWN-কমিট বাদ দেওয়া
     // গ্লাইড (প্রথম অক্ষর ফিল্ডে বসে থাকবে না)।
     private var plainGlideDeferred = false
+    // v2.10.23 (4) — এই ট্যাপের DOWN-এ অক্ষর বসেছে কিনা:
+    // DOWN-কমিট বাদ পড়লে (pointer id ব্লকড) UP-এ বসবে।
+    private var plainDownCommitted = false
     // v2.5.15 — নতুন কপি সাথে সাথে সাজেশন বারে: ক্লিপবোর্ডের বদল
     // নিজে থেকে শুনে চিপ refresh করা হয়।
     // v2.10.18 (2) — মুরাদের নিয়ম: একবার পেস্ট করা লেখা আর
@@ -2784,6 +2787,7 @@ class NexaKeyboardService : InputMethodService() {
                 setKeyPressedVisual(false)
                 noteTouchUp(id)
                 plainPointerId = -1
+                plainDownCommitted = false
                 downCommitBlockedPointers.remove(id)
             }
             key.setOnTouchListener { _, event ->
@@ -2816,6 +2820,7 @@ class NexaKeyboardService : InputMethodService() {
                             onClick()
                             downCommitted = true
                         }
+                        plainDownCommitted = downCommitted
                         if (spaceSlide) {
                             spaceSlideDown(
                                 event.getX(0),
@@ -2856,6 +2861,7 @@ class NexaKeyboardService : InputMethodService() {
                                 onClick()
                                 downCommitted = true
                             }
+                            plainDownCommitted = downCommitted
                             if (spaceSlide) {
                                 spaceSlideDown(
                                     event.getX(idx),
@@ -2933,6 +2939,21 @@ class NexaKeyboardService : InputMethodService() {
                                 key.performClick()
                                 onClick()
                             }
+                            // v2.10.23 (4) — DOWN-কমিট বাদ পড়লে
+                            // (pointer id ব্লকড ছিল) UP-এ অক্ষর
+                            // বসাও — নইলে ট্যাপে কিছুই আসত না।
+                            // গ্লাইড শব্দ এলে / defer থাকলে নয়;
+                            // স্পেসবারে স্লাইড হলে নয়।
+                            if (commitOnDown && !plainDownCommitted &&
+                                !plainGlideDeferred && gWord == null
+                            ) {
+                                val allowCommit =
+                                    if (spaceSlide) spaceDownFresh && !spaceSliding else true
+                                if (allowCommit) {
+                                    key.performClick()
+                                    onClick()
+                                }
+                            }
                             plainGlideDeferred = false
                             plainFinishUp(event, plainPointerId)
                         }
@@ -2959,6 +2980,18 @@ class NexaKeyboardService : InputMethodService() {
                                 key.performClick()
                                 onClick()
                             }
+                            // v2.10.23 (4) — DOWN-কমিট বাদ পড়লে
+                            // UP-এ অক্ষর বসাও (ACTION_UP-এর মতোই)।
+                            if (commitOnDown && !plainDownCommitted &&
+                                !plainGlideDeferred && gWord2 == null
+                            ) {
+                                val allowCommit =
+                                    if (spaceSlide) spaceDownFresh && !spaceSliding else true
+                                if (allowCommit) {
+                                    key.performClick()
+                                    onClick()
+                                }
+                            }
                             plainGlideDeferred = false
                             plainFinishUp(event, id)
                         }
@@ -2970,6 +3003,7 @@ class NexaKeyboardService : InputMethodService() {
                         // দাগ মুছে (কমিট নয়)।
                         glideStrokeCancel()
                         plainGlideDeferred = false
+                        plainDownCommitted = false
                         spaceSliding = false
                         if (plainPointerId != -1) {
                             // v2.7.42 (1a) — স্লাইড-CANCEL (সারি এখনো
@@ -3386,6 +3420,13 @@ class NexaKeyboardService : InputMethodService() {
         val out = if (startShifted) word.replaceFirstChar { it.uppercaseChar() } else word
         ic.commitText(out, 1)
         if (fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + out).takeLast(500)
+        // v2.10.23 (5) — গ্লাইড শব্দের পরেও একটা স্পেস
+        // (সাজেশন-ট্যাপের মতোই): পরের শব্দ গ্লাইড করলে
+        // স্পেস আর চাপতে হবে না; ডট/দাঁড়ি চাপলে DOT শাখা
+        // এই অটো-স্পেসটাই মুছে চিহ্ন শব্দের গায়ে বসায়।
+        ic.commitText(" ", 1)
+        if (fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + " ").takeLast(500)
+        suggestionSpacePending = true
         stripTypingActive = true
         stripLatchedToMenus = false
         if (startShifted && !capsLock) {
@@ -6691,6 +6732,20 @@ class NexaKeyboardService : InputMethodService() {
         refreshShiftVisual(fromRowRebuild = true)
     }
 
+    /** v2.10.23 (4) — কানেকশন মরে গেলে সিস্টেমকে ইনপুট
+     *  আবার চালু করতে বলা (InputMethodManager.restartInput):
+     *  এডিটর ফোকাস ফিরে পেলে onStartInput-এ নতুন কানেকশন
+     *  আসে। ব্যর্থ হলে (যেমন কোনো উইন্ডো নেই) চুপচাপ
+     *  ছেড়ে দাও — পরের ট্যাপে আবার চেষ্টা হবে। */
+    private fun tryRestartInput() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                ?: return
+            val decor = window?.window?.decorView ?: return
+            imm.restartInput(decor)
+        } catch (_: Exception) { }
+    }
+
     private fun onCharKey(def: KeyDef) {
         // v2.10.19 (3) — যেকোনো অক্ষর কি অটো-স্পেসের ফ্ল্যাগ
         // মুছে দেয় (তারপর ডট চাপলেও স্পেস আর মুছবে না)।
@@ -6713,7 +6768,15 @@ class NexaKeyboardService : InputMethodService() {
         }
         closeToolbarPanel()
         dismissAltPopup()
-        val ic = currentInputConnection ?: return
+        // v2.10.23 (4) — কানেকশন নেই (যেমন WebView ফিল্ড
+        // নতুন করে বানিয়েছে): চুপচাপ ফিরো না — সিস্টেমকে
+        // ইনপুট আবার চালু করতে বলো, যাতে পরের ট্যাপে
+        // কানেকশন থাকে। এই ট্যাপটা তবু হারিয়ে যাবে
+        // (কানেকশন ছাড়া কমিটের উপায় নেই)।
+        val ic = currentInputConnection ?: run {
+            tryRestartInput()
+            return
+        }
         // v2.10.12 (10) — অক্ষর বসলে ডাবল-স্পেসের ধারাবাহিকতা ভাঙে।
         lastSpaceWasSingle = false
         keyFeedback()

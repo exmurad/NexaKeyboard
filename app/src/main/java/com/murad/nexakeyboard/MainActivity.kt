@@ -26,6 +26,8 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.SuperscriptSpan
+import android.transition.Fade
+import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -257,6 +259,16 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- v2.8.0 — Bottom navigation pages ----------
     private var currentPage = 0
+
+    // v2.10.23 (1) — Change password ফ্লো চলছে (ফরম খোলা থেকে
+    // সফলের পপআপ বন্ধ হওয়া পর্যন্ত): এই সময়ে অ্যাপ যেন
+    // প্রোগ্রাম-থেকে অন্য পেজে না সরে — showPage() এই ফ্ল্যাগ
+    // দেখে পেজ বদল আটকায়। যাচাই-সাইন-ইনে অ্যাপ মূল পেজে
+    // সরে গিয়ে ইনলাইন "Password changed" লেখাটা দেখা
+    // যায়নি (মুরাদ, ১০ ডিসেম্বর ২০২৬) — তাই সফলের
+    // খবর এখন মডাল পপআপে আসে, পপআপ বন্ধ হলেই Account
+    // পেজে যাওয়া হয়।
+    private var changePasswordFlowActive = false
     private val pageIds = listOf(
         R.id.page_home, R.id.page_wordbank, R.id.page_help, R.id.page_settings
     )
@@ -277,6 +289,20 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun showPage(index: Int) {
+        // v2.10.23 (1) — Change password ফ্লো চলছে: প্রোগ্রাম-
+        // থেকে পেজ বদল নয় (ফরমটা মডাল, তাই ট্যাব-ট্যাপও
+        // এই সময়ে আসে না)।
+        if (changePasswordFlowActive) return
+        // v2.10.23 (2) — পেজ বদলে হঠাৎ কাট নয়, ১২০ms ফেড:
+        // লগইন/লগআউট আর সব নেভিগেশন বাটন এই showPage()
+        // দিয়েই পেজ বদলায়, তাই এক জায়গায় দিলেই সব
+        // জায়গায় চলে।
+        try {
+            TransitionManager.beginDelayedTransition(
+                findViewById<ViewGroup>(android.R.id.content),
+                Fade().apply { duration = 120 }
+            )
+        } catch (_: Exception) { }
         currentPage = index
         pageIds.forEachIndexed { i, id ->
             findViewById<View>(id).visibility =
@@ -815,7 +841,7 @@ class MainActivity : AppCompatActivity() {
             val parts = mutableListOf<String>()
             parts.add("Restored $addedShortcuts shortcut(s) and $addedLearned learned word(s)")
             if (skippedShortcuts > 0) {
-                parts.add("$skippedShortcuts shortcut(s) skipped — অলরেডি আগে এই কোডে সেভ করা আছে।")
+                parts.add("$skippedShortcuts shortcut(s) skipped — This code is already saved.")
             }
             wbBackupMsg(parts.joinToString(". "), true)
         } catch (e: Exception) {
@@ -948,7 +974,7 @@ class MainActivity : AppCompatActivity() {
                     !(existing != null && it.shortcut == existing.shortcut && it.word == existing.word)
             }
             if (clash) {
-                dialogMsg.text = "অলরেডি আগে এই কোডে সেভ করা আছে।"
+                dialogMsg.text = "This code is already saved."
                 dialogMsg.setTextColor(Color.parseColor("#FF8A80"))
                 dialogMsg.visibility = View.VISIBLE
                 titleSaved.visibility = View.GONE
@@ -1955,7 +1981,7 @@ class MainActivity : AppCompatActivity() {
     // ৯ ডিসেম্বর ২০২৬): ইমেইল+পাসওয়ার্ড আর Google ওয়ান-ট্যাপ;
     // ৭ দিনের ফ্রি ট্রায়াল (এক ডিভাইসে একবারই); প্যাকেজ
     // Monthly ৳৯৯ / Yearly ৳৪৯৯ / Lifetime ৳৯৯৯ (ডিফল্ট দাম);
-    // পেমেন্ট বিকাশে (আপাতত ম্যানুয়াল TrxID — মুরাদ যাচাই
+    // পেমেন্ট WhatsApp-এ (v2.10.23 — মুরাদ যাচাই
     // করে প্যাকেজ চালু করবেন)। সার্ভার কনফিগার না থাকলে সব
     // বাটন "Server not set up yet" জানায় আর AI ফিচার ফ্রি
     // থাকে (LicenseManager.isPremium) — কীবোর্ডের বেসিক
@@ -1963,7 +1989,6 @@ class MainActivity : AppCompatActivity() {
     // লেআউট/ভয়েসের ভেতরের লজিক) এই পেজ কিছু বদলায় না।
     private var accountSelectedPackage: String = "monthly"
     // v2.10.2 — পেমেন্ট মাধ্যম: "bkash" বা "nagad"।
-    private var accountSelectedMethod: String = "bkash"
     // v2.10.3 — Account form now has two separate panels (login /
     // signup); this remembers which one is shown. Default: login.
     private var accountShowSignup: Boolean = false
@@ -2305,8 +2330,12 @@ class MainActivity : AppCompatActivity() {
             .setTitle(if (googleOnly) "Set password" else "Change password")
             .setView(form)
             .setPositiveButton(if (googleOnly) "Set password" else "Change password", null)
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton("Cancel") { _, _ -> changePasswordFlowActive = false }
             .create()
+        // v2.10.23 (1) — ফ্লো চলছে (Back / বাইরে ট্যাপে বাতিল
+        // হলেও ফ্ল্যাগ ছাড়বে)।
+        changePasswordFlowActive = true
+        dialog.setOnCancelListener { changePasswordFlowActive = false }
         dialog.show()
         val okButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         okButton.setOnClickListener {
@@ -2330,7 +2359,7 @@ class MainActivity : AppCompatActivity() {
                         accountErrorPopup(m)
                     } else {
                         dialog.dismiss()
-                        accountMsg("Password changed", true)
+                        showPasswordChangedPopup()
                     }
                 }
             }
@@ -2353,17 +2382,38 @@ class MainActivity : AppCompatActivity() {
                             if (result.reason.contains("No internet")) {
                                 accountErrorPopup(result.reason)
                             } else {
-                                accountErrorPopup("পুরোনো পাসওয়ার্ড ভুল")
+                                accountErrorPopup("Old password is wrong")
                             }
                         }
                         else -> {
                             okButton.isEnabled = true
-                            accountErrorPopup("পুরোনো পাসওয়ার্ড ভুল")
+                            accountErrorPopup("Old password is wrong")
                         }
                     }
                 }
             }
         }
+    }
+
+    /** v2.10.23 (1) — পাসওয়ার্ড বদলের সফল মেসেজ মডাল পপআপে:
+     *  ইনলাইন লাইন (accountMsg) Account পেজের উপরে থাকে —
+     *  পেজ নিচে স্ক্রল করা থাকলে দেখা যায় না, আর যাচাই-
+     *  সাইন-ইনে পেজ সরে গেলে তো আরও নয় (মুরাদ, ১০ ডিসেম্বর
+     *  ২০২৬)। পপআপ বন্ধ (OK / Back) হলেই Account পেজে
+     *  যাওয়া হয় — তার আগে নয়। */
+    private fun showPasswordChangedPopup() {
+        val goToAccount = {
+            changePasswordFlowActive = false
+            showPage(3)
+            openSettingsSub(R.id.block_account, "Account")
+            refreshAccountUi()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Password changed")
+            .setMessage("Your password has been changed.")
+            .setPositiveButton("OK") { _, _ -> goToAccount() }
+            .setOnCancelListener { goToAccount() }
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -2746,102 +2796,49 @@ class MainActivity : AppCompatActivity() {
         ) { v -> accountSelectedPackage = v }
         container.addView(packagesContainer)
 
-        // ----- bKash / Nagad payment (manual TrxID, v2.10.2) -----
-        container.addView(accountSectionTitle("PAYMENT METHOD"))
-        val methodContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = ContextCompat.getDrawable(
-                this@MainActivity, R.drawable.bg_dark_panel
-            )
-        }
-        setupOptionRows(
-            methodContainer,
-            listOf(
-                Triple("bkash", "bKash", "Personal — ${ServerConfig.BKASH_NUMBER}"),
-                Triple("nagad", "Nagad", "Personal — ${ServerConfig.NAGAD_NUMBER}")
-            ),
-            accountSelectedMethod
-        ) { v ->
-            accountSelectedMethod = v
-            refreshPurchaseUi()
-        }
-        container.addView(methodContainer)
-        val methodLabel = LicenseManager.methodName(accountSelectedMethod)
-        container.addView(accountSectionTitle("PAY WITH ${methodLabel.uppercase()}"))
-        val payCard = accountCard()
-        val payNumber = if (accountSelectedMethod == "nagad")
-            ServerConfig.NAGAD_NUMBER else ServerConfig.BKASH_NUMBER
-        payCard.addView(accountText(
-            if (payNumber.isBlank()) {
-                "Send money to this $methodLabel number: (number will be added soon)"
-            } else {
-                "Send money to this $methodLabel number: $payNumber"
-            }, 14f, "#97A8B4"))
-        val trxInput = EditText(this).apply {
-            hint = "$methodLabel transaction ID (TrxID)"
-            inputType = InputType.TYPE_CLASS_TEXT
+        // ----- Buy via WhatsApp (v2.10.23) -----
+        // (Murad, 11 Dec 2026, before launch): the bKash/Nagad
+        // number + TrxID form is gone — the customer picks a
+        // package above, then taps the WhatsApp button and buys
+        // it there. Same teal-green pill style as Help's
+        // "Chat on WhatsApp" button; the number itself is
+        // never shown on screen.
+        container.addView(accountText(
+            "To buy a premium package, tap the WhatsApp button below.",
+            14f, "#97A8B4"))
+        val waButton = Button(this).apply {
+            text = "Chat on WhatsApp"
+            setBackgroundResource(R.drawable.bg_teal_pill)
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#97A8B4"))
-            // v2.10.3 — ডিফল্ট আন্ডারলাইন hint-এর উপর দিয়ে
-            // দাগ টানত; তুলে দিয়ে নিচে প্যাডিং দেওয়া হলো।
-            background = null
-            setPadding(0, wbDp(8), 0, wbDp(8))
-        }
-        payCard.addView(trxInput)
-        payCard.addView(accountButton("I have paid — submit TrxID") {
-            val def = LicenseManager.packageById(accountSelectedPackage)
-            if (def == null) {
-                accountErrorPopup("Choose a package first"); return@accountButton
-            }
-            purchaseMsg("Submitting…", true)
-            LicenseManager.submitPayment(
-                this, trxInput.text.toString(), accountSelectedPackage,
-                accountSelectedMethod
-            ) { ok, m ->
-                if (ok) {
-                    purchaseMsg(m, true)
-                    trxInput.setText("")
-                    refreshPurchaseUi()
-                    purchaseMsg(m, true)
-                } else {
-                    accountErrorPopup(m)
-                }
-            }
-        }.apply {
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(wbDp(16), wbDp(12), wbDp(16), wbDp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = wbDp(12) }
-        })
-        payCard.addView(accountButton("Send TrxID via WhatsApp") {
-            val def = LicenseManager.packageById(accountSelectedPackage)
-                ?: run { accountErrorPopup("Choose a package first"); return@accountButton }
-            val trx = trxInput.text.toString().trim()
-            val text = URLEncoder.encode(
-                "NexaKeyboard ${def.name} package (৳${def.priceBdt}) — " +
-                "$methodLabel TrxID: ${if (trx.isEmpty()) "(not entered yet)" else trx}",
-                "UTF-8"
-            )
-            startActivity(Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse(whatsappLink(WHATSAPP_NUMBER) + "?text=$text")
-            ))
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = wbDp(8) }
-        })
-        container.addView(payCard)
+            setOnClickListener {
+                val def = LicenseManager.packageById(accountSelectedPackage)
+                val text = if (def != null) URLEncoder.encode(
+                    "NexaKeyboard ${def.name} package (\u09f3${def.priceBdt}) — " +
+                    "I want to buy this package.",
+                    "UTF-8"
+                ) else ""
+                val link = whatsappLink(WHATSAPP_NUMBER) +
+                    if (text.isNotEmpty()) "?text=$text" else ""
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+            }
+        }
+        container.addView(waButton)
 
         // v2.10.8 — PENDING PAYMENTS section removed entirely
         // (Murad, 10 Dec 2026): it never disappears on its own
         // and is not needed — a customer with a payment problem
         // contacts Murad on WhatsApp, and sees the package
-        // themselves once activated. The TrxID submit flow
-        // above and the Supabase `payments` submission
-        // (LicenseManager.submitPayment) are untouched — that
-        // is how Murad verifies payments.
+        // themselves once activated. The TrxID submit form was
+        // removed in v2.10.23 (buying is via WhatsApp now);
+        // LicenseManager.submitPayment stays as the backend
+        // helper for the Supabase `payments` table.
     }
 
     /**

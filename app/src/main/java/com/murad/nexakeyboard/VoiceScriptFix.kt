@@ -362,7 +362,269 @@ object VoiceScriptFix {
         "dupur" to "দুপুর",
         "taka" to "টাকা",
         "kaaj" to "কাজ",
-        "khobor" to "খবর"
+        "khobor" to "খবর",
+        // v2.10.23 (3a) — বাংলিশের লেজ (২৩:৫৭ লগ): রোজকার
+        // চলতি রূপ (সেগুলোতে/যাতে/চোখে/দেখতে/গেছে/সব-সহ)
+        // ৫৯৯-শব্দের তালিকায় নেই বলে নিরপেক্ষ ধরা হতো, আর
+        // ইংরেজি ধার-শব্দ (page/open/animation) জিতে বাক্যটা
+        // ইংরেজি হয়ে যেত। এগুলো আসল ইংরেজি শব্দ নয়
+        // (age/hat/hate/hole বাদ — ওগুলো ইংরেজি)।
+        "aage" to "আগে",
+        "aj" to "আজ",
+        "ajke" to "আজকে",
+        "amader" to "আমাদের",
+        "amra" to "আমরা",
+        "ar" to "আর",
+        "aro" to "আরও",
+        "asbe" to "আসবে",
+        "asche" to "আসছে",
+        "asha" to "আসা",
+        "ashol" to "আসল",
+        "ashole" to "আসলে",
+        "ashte" to "আসতে",
+        "baire" to "বাইরে",
+        "beshi" to "বেশি",
+        "bhalo" to "ভালো",
+        "bhitore" to "ভিতরে",
+        "bhul" to "ভুল",
+        "bikel" to "বিকেল",
+        "bikele" to "বিকেলে",
+        "bochor" to "বছর",
+        "bochore" to "বছরে",
+        "bolbe" to "বলবে",
+        "bolche" to "বলছে",
+        "bolle" to "বললে",
+        "bollo" to "বললো",
+        "bolte" to "বলতে",
+        "boro" to "বড়",
+        "boshbo" to "বসবো",
+        "boshe" to "বসে",
+        "brihospotibar" to "বৃহস্পতিবার",
+        "budhbar" to "বুধবার",
+        "chai" to "চাই",
+        "chaile" to "চাইলে",
+        "chao" to "চাও",
+        "chay" to "চায়",
+        "chokh" to "চোখ",
+        "chokhe" to "চোখে",
+        "cholbe" to "চলবে",
+        "cholche" to "চলছে",
+        "chole" to "চলে",
+        "cholo" to "চলো",
+        "choto" to "ছোট",
+        "debe" to "দেবে",
+        "dekha" to "দেখা",
+        "dekhbe" to "দেখবে",
+        "dekhchi" to "দেখছি",
+        "dekhe" to "দেখে",
+        "dekhlam" to "দেখলাম",
+        "dekhle" to "দেখলে",
+        "dekhte" to "দেখতে",
+        "dey" to "দেয়",
+        "dibo" to "দিবো",
+        "dichi" to "দিচ্ছি",
+        "dik" to "দিক",
+        "dike" to "দিকে",
+        "din" to "দিন",
+        "dine" to "দিনে",
+        "dite" to "দিতে",
+        "diye" to "দিয়ে",
+        "dupure" to "দুপুরে",
+        "dure" to "দূরে",
+        "eder" to "এদের",
+        "egulo" to "এগুলো",
+        "egulote" to "এগুলোতে",
+        "ekdom" to "একদম",
+        "ekhane" to "এখানে",
+        "ekhon" to "এখন",
+        "ekhono" to "এখনো",
+        "er" to "এর",
+        "eseche" to "এসেছে",
+        "eshche" to "এসেছে",
+        "eshe" to "এসে",
+        "eto" to "এত",
+        "gaye" to "গায়ে",
+        "geche" to "গেছে",
+        "gelo" to "গেলো",
+        "ghum" to "ঘুম",
+        "ghumabo" to "ঘুমাবো",
+        "ghumache" to "ঘুমাচ্ছে",
+        "guli" to "গুলি",
+        "gulo" to "গুলো",
+        "gulor" to "গুলোর",
+        "gulote" to "গুলোতে",
+        "haate" to "হাতে",
+        "holo" to "হলো",
+        "hoy" to "হয়",
+        "hoye" to "হয়ে",
+        "hoyto" to "হয়তো",
+        "hoytoba" to "হয়তোবা",
+        "jache" to "যাচ্ছে",
+        "jachhi" to "যাচ্ছি",
+        "jader" to "যাদের",
+        "jake" to "যাকে",
+        "jar" to "যার",
+        "jara" to "যারা",
+        "jate" to "যাতে",
+        "jawa" to "যাওয়া",
+        "jawar" to "যাওয়ার",
+        "jay" to "যায়",
+        "je" to "যে",
+        "jeno" to "যেন",
+        "jeta" to "যেটা",
+        "jete" to "যেতে",
+        "jodi" to "যদি",
+        "jonno" to "জন্য",
+        "jonye" to "জন্যে",
+        "kache" to "কাছে",
+        "kachhe" to "কাছে",
+        "kader" to "কাদের",
+        "kake" to "কাকে",
+        "kal" to "কাল",
+        "kalke" to "কালকে",
+        "kane" to "কানে",
+        "kar" to "কার",
+        "ke" to "কে",
+        "keno" to "কেন",
+        "keu" to "কেউ",
+        "khabo" to "খাবো",
+        "khache" to "খাচ্ছে",
+        "kharap" to "খারাপ",
+        "khawa" to "খাওয়া",
+        "khete" to "খেতে",
+        "khub" to "খুব",
+        "kichu" to "কিছু",
+        "kichui" to "কিছুই",
+        "kisher" to "কিসের",
+        "kobe" to "কবে",
+        "kokhono" to "কখনো",
+        "kom" to "কম",
+        "kon" to "কোন",
+        "kono" to "কোনো",
+        "konodin" to "কোনোদিন",
+        "konta" to "কোনটা",
+        "kora" to "করা",
+        "korar" to "করার",
+        "korbe" to "করবে",
+        "korlam" to "করলাম",
+        "korle" to "করলে",
+        "korte" to "করতে",
+        "kothin" to "কঠিন",
+        "koto" to "কত",
+        "kotokkhon" to "কতক্ষণ",
+        "kotota" to "কতটা",
+        "lagbe" to "লাগবে",
+        "lagche" to "লাগছে",
+        "lage" to "লাগে",
+        "likhbe" to "লিখবে",
+        "likhchi" to "লিখছি",
+        "likhe" to "লিখে",
+        "likhlam" to "লিখলাম",
+        "likhte" to "লিখতে",
+        "majhe" to "মাঝে",
+        "majhkhane" to "মাঝখানে",
+        "mash" to "মাস",
+        "matha" to "মাথা",
+        "mathay" to "মাথায়",
+        "matro" to "মাত্র",
+        "mone" to "মনে",
+        "moner" to "মনের",
+        "mongolbar" to "মঙ্গলবার",
+        "moto" to "মতো",
+        "moton" to "মতন",
+        "mukh" to "মুখ",
+        "mukhe" to "মুখে",
+        "nai" to "নাই",
+        "nebe" to "নেবে",
+        "nei" to "নেই",
+        "niche" to "নিচে",
+        "nilam" to "নিলাম",
+        "nilo" to "নিলো",
+        "nishchoi" to "নিশ্চয়ই",
+        "nite" to "নিতে",
+        "niye" to "নিয়ে",
+        "niyeche" to "নিয়েছে",
+        "obosshoi" to "অবশ্যই",
+        "oder" to "ওদের",
+        "ogulo" to "ওগুলো",
+        "ogulote" to "ওগুলোতে",
+        "okhane" to "ওখানে",
+        "ora" to "ওরা",
+        "oto" to "ওতো",
+        "pa" to "পা",
+        "parbe" to "পারবে",
+        "parchi" to "পারছি",
+        "pari" to "পারি",
+        "parlam" to "পারলাম",
+        "pashe" to "পাশে",
+        "paye" to "পায়ে",
+        "pechone" to "পেছনে",
+        "phirbe" to "ফিরবে",
+        "phire" to "ফিরে",
+        "phirlam" to "ফিরলাম",
+        "pichone" to "পিছনে",
+        "pore" to "পরে",
+        "porshu" to "পরশু",
+        "purono" to "পুরনো",
+        "raate" to "রাতে",
+        "re" to "রে",
+        "robibar" to "রবিবার",
+        "sathe" to "সাথে",
+        "se" to "সে",
+        "segulo" to "সেগুলো",
+        "segulote" to "সেগুলোতে",
+        "shamne" to "সামনে",
+        "shathe" to "সাথে",
+        "shegulo" to "সেগুলো",
+        "shekhane" to "সেখানে",
+        "shes" to "শেষ",
+        "sheta" to "সেটা",
+        "shob" to "সব",
+        "shobai" to "সবাই",
+        "shobkhane" to "সবখানে",
+        "shobkichu" to "সবকিছু",
+        "shobshomoy" to "সবসময়",
+        "shohoj" to "সহজ",
+        "shombar" to "সোমবার",
+        "shondha" to "সন্ধ্যা",
+        "shondhay" to "সন্ধ্যায়",
+        "shonibar" to "শনিবার",
+        "shopta" to "সপ্তাহ",
+        "shoptahe" to "সপ্তাহে",
+        "shotti" to "সত্যি",
+        "shudhu" to "শুধু",
+        "shukrobar" to "শুক্রবার",
+        "shunche" to "শুনছে",
+        "shunchi" to "শুনছি",
+        "shunlam" to "শুনলাম",
+        "shunte" to "শুনতে",
+        "shuru" to "শুরু",
+        "sob" to "সব",
+        "sokale" to "সকালে",
+        "sotti" to "সত্যি",
+        "sudhu" to "শুধু",
+        "sundor" to "সুন্দর",
+        "sunte" to "শুনতে",
+        "ta" to "তা",
+        "tader" to "তাদের",
+        "tahole" to "তাহলে",
+        "tar" to "তার",
+        "tare" to "তারে",
+        "tarpor" to "তারপর",
+        "tarporo" to "তারপরও",
+        "thakbe" to "থাকবে",
+        "thake" to "থাকে",
+        "thaki" to "থাকি",
+        "thako" to "থাকো",
+        "thakte" to "থাকতে",
+        "theke" to "থেকে",
+        "tokhon" to "তখন",
+        "tomader" to "তোমাদের",
+        "tomra" to "তোমরা",
+        "upore" to "উপরে",
+        "uthbo" to "উঠবো",
+        "uthche" to "উঠছে",
+        "vitore" to "ভিতরে"
     )
 
     // ---------- শব্দতালিকা (অটো-তালিকার গার্ড) ----------
@@ -443,8 +705,10 @@ object VoiceScriptFix {
     // ইংরেজি তালিকার (৩,৩২৯) শব্দ = ইংরেজি; অচেনা ল্যাটিন
     // শব্দ/এক্রোনিম/সংখ্যা = নিরপেক্ষ (ভাষা ঠিক করে না)।
     // বাংলা-শ্রেণি বেশি হলে বাংলা বাক্য, ইংরেজি বেশি হলে
-    // ইংরেজি বাক্য; সমান/শূন্য হলে বাংলা অক্ষর থাকলে বাংলা,
-    // নইলে ইংরেজি। বাক্য ভাগ হয় । . ! ? আর নতুন লাইনে।
+    // ইংরেজি বাক্য; সমান/শূন্য হলে পাশের বাক্য দেখা হয়
+    // (v2.10.23 — পাশে বাংলা থাকলে বাংলা), তারপরও না
+    // ঠিক হলে বাংলা অক্ষর থাকলে বাংলা, নইলে ইংরেজি।
+    // বাক্য ভাগ হয় । . ! ? আর নতুন লাইনে।
     //
     // রূপান্তর: বাংলা বাক্যে সব ল্যাটিন টোকেন বাংলায়
     // (উল্টানো হাতে-লেখা তালিকা → অটো তালিকা → transliterator;
@@ -513,7 +777,7 @@ object VoiceScriptFix {
         '\u0927' to "ধ", '\u0928' to "ন", '\u092A' to "প",
         '\u092B' to "ফ", '\u092C' to "ব", '\u092D' to "ভ",
         '\u092E' to "ম", '\u092F' to "য", '\u0930' to "র",
-        '\u0931' to "ল", '\u0933' to "ড়", '\u0934' to "ঢ়",
+        '\u0931' to "ল", '\u0932' to "ল", '\u0933' to "ড়", '\u0934' to "ঢ়",
         '\u0935' to "ব", '\u0936' to "শ", '\u0937' to "ষ",
         '\u0938' to "স", '\u0939' to "হ",
         '\u0958' to "ক", '\u0959' to "খ", '\u095A' to "গ",
@@ -939,23 +1203,34 @@ object VoiceScriptFix {
         // আনো; তারপর স্বাভাবিক বাক্য-স্তরের নিয়ম চলে।
         val normalized = convertForeignScripts(text)
         val segs = tokenize(normalized)
-        val out = StringBuilder(text.length)
+        // v2.10.23 (3b) — বাক্যগুলো আগে ভাগ করে প্রতিটার
+        // ভাষা ঠিক করো; দ্ব্যর্থক (সমান/শূন্য) বাক্য পাশের
+        // বাক্যের ভাষা দেখে ঠিক হবে — তাই একবারে নয়, দুই
+        // ধাপে (আগে সব বাক্যের শ্রেণি, তারপর রূপান্তর)।
+        val sentences = mutableListOf<List<Seg>>()
         var start = 0
         var i = 0
         while (i < segs.size) {
             val s = segs[i]
             if (!s.isWord && s.text.length == 1 && s.text[0] in "।.!?\n") {
-                out.append(fixSentence(segs.subList(start, i + 1)))
+                sentences.add(segs.subList(start, i + 1))
                 start = i + 1
             }
             i++
         }
-        if (start < segs.size) out.append(fixSentence(segs.subList(start, segs.size)))
+        if (start < segs.size) sentences.add(segs.subList(start, segs.size))
+        val langs = sentences.map { decideSentence(it) }
+        val out = StringBuilder(text.length)
+        for (idx in sentences.indices) {
+            out.append(fixSentence(sentences[idx], resolveSentenceLang(idx, langs)))
+        }
         return out.toString()
     }
 
-    /** একটা বাক্যের ভাষা ঠিক করে তার সব টোকেন এক অক্ষরে আনো। */
-    private fun fixSentence(segs: List<Seg>): String {
+    /** একটা বাক্যের নিজের ভাষা: (ঠিক-হওয়া ভাষা, বাংলা-অক্ষর
+     *  আছে কিনা)। ঠিক-হওয়া ভাষা null মানে দ্ব্যর্থক (সমান
+     *  বা শূন্য) — পাশের বাক্য দেখে ঠিক হবে। */
+    private fun decideSentence(segs: List<Seg>): Pair<Boolean?, Boolean> {
         var banglaCount = 0
         var englishCount = 0
         var hasBanglaScript = false
@@ -971,11 +1246,42 @@ object VoiceScriptFix {
                 TokenKind.NEUTRAL -> {}
             }
         }
-        val bengali = when {
+        val decided = when {
             banglaCount > englishCount -> true
             englishCount > banglaCount -> false
-            else -> hasBanglaScript
+            else -> null
         }
+        return decided to hasBanglaScript
+    }
+
+    /** দ্ব্যর্থক বাক্যের ভাষা: পাশের (আগে/পরে) ঠিক-হওয়া
+     *  বাক্য বাংলায় হলে বাংলাই — বাংলিশের লেজ (শেষের
+     *  বাক্যে ইংরেজি ধার-শব্দ বেশি) যাতে ইংরেজি না হয়ে
+     *  যায় (মুরাদ, ১১ ডিসেম্বর ২০২৬ — ২৩:৫৭ লগ)। পাশে
+     *  ঠিক-হওয়া বাক্য না থাকলে আগের নিয়ম (বাংলা অক্ষর
+     *  থাকলে বাংলা, নইলে ইংরেজি)। */
+    private fun resolveSentenceLang(
+        idx: Int, langs: List<Pair<Boolean?, Boolean>>
+    ): Boolean {
+        val (decided, hasBanglaScript) = langs[idx]
+        if (decided != null) return decided
+        var neighbor: Boolean? = null
+        for (j in idx - 1 downTo 0) {
+            val d = langs[j].first
+            if (d != null) { neighbor = d; break }
+        }
+        if (neighbor == true) return true
+        for (j in idx + 1 until langs.size) {
+            val d = langs[j].first
+            if (d != null) { neighbor = d; break }
+        }
+        if (neighbor == true) return true
+        if (neighbor == false) return false
+        return hasBanglaScript
+    }
+
+    /** একটা বাক্যের সব টোকেন তার ভাষার এক অক্ষরে আনো। */
+    private fun fixSentence(segs: List<Seg>, bengali: Boolean): String {
         val sb = StringBuilder()
         for (s in segs) {
             if (!s.isWord) {

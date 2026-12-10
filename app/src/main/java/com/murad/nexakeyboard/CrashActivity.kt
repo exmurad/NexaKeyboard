@@ -24,7 +24,7 @@ class CrashActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         val info = intent.getStringExtra("crash_info")
-            ?: "ক্র্যাশের তথ্য পাওয়া যায়নি।"
+            ?: "Crash info not found."
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -33,7 +33,7 @@ class CrashActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "অ্যাপটা বন্ধ হয়ে গেছে — এই স্ক্রিনের ছবি তুলে সাকিনকে পাঠান"
+            text = "The app closed — take a screenshot of this screen and send it to Sakin"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#D93025"))
@@ -43,7 +43,7 @@ class CrashActivity : Activity() {
         root.addView(title)
 
         val hint = TextView(this).apply {
-            text = "নিচে বন্ধ হওয়ার আসল কারণ লেখা আছে — এটার ছবি পাঠালেই সাকিন বুঝতে পারবে কী ঠিক করতে হবে।"
+            text = "The real reason for the crash is written below — sending a photo of it will help Sakin understand what to fix."
             textSize = 16f
             setTextColor(Color.parseColor("#202124"))
             gravity = Gravity.CENTER
