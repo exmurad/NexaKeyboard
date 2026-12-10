@@ -1,41 +1,48 @@
 package com.murad.nexakeyboard
 
 /**
- * v2.10.19 (4) — ভয়েস টাইপিংয়ে প্রতিটা শব্দের অক্ষর (script)
- * ঠিক করা: ইংরেজি শব্দ সবসময় ল্যাটিনে, বাংলা শব্দ সবসময়
- * বাংলায়, বাংলিশ কখনো নয়।
+ * v2.10.21 — ভয়েস টাইপিংয়ে বাক্য-স্তরের অক্ষর-নিয়ম
+ * (মুরাদের সিদ্ধান্ত, ১০ ডিসেম্বর ২০২৬, ২৩:০১)।
  *
- * কেন কোডে লাগল: নিয়মটা এতদিন শুধু Gemini-র prompt-এ লেখা
- * ছিল (Original/Refine প্রম্পট, postAudio নির্দেশনা,
- * GeminiLiveVoice-র INSTRUCTION_GENERIC) — মডেল মাঝে মাঝে
- * মানে, মাঝে মাঝে মানে না। একই শব্দের অক্ষর প্রতিবার বদলায়:
- * "APK" ল্যাটিনে আসে, "এপিক" বাংলায় আসে ("continue" কখনো
- * ল্যাটিনে, কখনো "কন্টিনিউ")। তাই চূড়ান্ত লেখা কমিট করার
- * ঠিক আগে এই deterministic যাচাই চলে — তালিকা মিলিয়ে,
- * মডেলের মর্জির উপর ছেড়ে নয়।
+ * নিয়ম: বাংলায় কথা বললে (মাঝে ১-২টা ইংরেজি শব্দ
+ * থাকলেও) পুরো লেখা বাংলা অক্ষরে; ইংরেজিতে কথা বললে
+ * (পুরো লাইন) পুরো লেখা ইংরেজি অক্ষরে; মেশানো লেখা
+ * (বাংলিশ) থাকবে না। আগের প্রতি-শব্দের নিয়ম (v2.10.19/
+ * v2.10.20 — বাংলা শব্দ বাংলায়, ইংরেজি শব্দ ল্যাটিনে)
+ * বাতিল — মুরাদ বলেছেন আগের কমান্ড মুছে নতুন করে করতে।
  *
- * নিয়ম:
- * - শুধু পুরো টোকেন মেলানো হয় (শব্দের অংশ নয়)।
- * - মিশ্র টোকেন ("GitHub-এ") আর অচেনা শব্দ (নাম, নতুন শব্দ)
- *   যেমন আছে তেমন থাকে — কখনো নষ্ট করা হয় না।
- * - পরিচিত acronym (APK, OTP, SMS, ...) সবসময় ল্যাটিনেই
- *   থাকে — কখনো বাংলায় বদলায় না।
- * - এক অক্ষরের টোকেন (I, a) কখনো বদলায় না।
- * - হাতে-লেখা তালিকা সবচেয়ে আগে (override); তারপর
- *   শব্দতালিকা থেকে transliteration-এ বানানো অটো-তালিকা।
- * - অটো-তালিকায় আসল বাংলা শব্দ (৫৯৯ তালিকায় আছে) বা
- *   আসল ইংরেজি শব্দ (৩,৩২৯ তালিকায় আছে) কখনো ঢোকে না —
- *   তাই ঠিক লেখা শব্দ ভুলে বদলে যায় না।
+ * কেন বাক্য-স্তরে: প্রতি-শব্দের নিয়মে এক বাক্যে দুই অক্ষর
+ * মিশে যেত ("আমি voice typing করি") — সেটাই বাংলিশ।
+ * বাক্যের ভাষা একবার ঠিক হলে পুরো বাক্য এক অক্ষরে আসে।
  *
- * সীমা (সৎভাবে): তালিকার বাইরের শব্দের অক্ষর ঠিক করা যায়
- * না — সেগুলো মডেলের দেওয়াটাই থাকে। তাই "ভুলেও কখনো
- * বাংলিশ আসবে না" — এই শতভাগ গ্যারান্টি কোনো শব্দের জন্য
- * দেওয়া যায় না; তবে রোজকার পরিচিত শব্দের জন্য নিয়মটা
- * স্ট্রিক্ট (deterministic)।
+ * শনাক্তকরণ (শুধু অক্ষর গুনে নয়): প্রতিটা শব্দকে শ্রেণি
+ * করা হয় — বাংলা অক্ষর = বাংলা; ল্যাটিনে লেখা বাংলা শব্দ
+ * (৫৯৯-শব্দের বাংলা তালিকার ল্যাটিন রূপ, যেমন ami/kemon/
+ * acho) = বাংলা; ইংরেজি তালিকার (৩,৩২৯) শব্দ = ইংরেজি;
+ * অচেনা ল্যাটিন শব্দ/এক্রোনিম/সংখ্যা = নিরপেক্ষ। বাংলা-
+ * শ্রেণি বেশি হলে বাংলা বাক্য, ইংরেজি বেশি হলে ইংরেজি
+ * বাক্য; সমান/শূন্য হলে বাংলা অক্ষর থাকলে বাংলা, নইলে
+ * ইংরেজি। বাক্য ভাগ হয় । . ! ? আর নতুন লাইনে — এক
+ * অনুচ্ছেদে বাংলা আর ইংরেজি বাক্য পাশাপাশি থাকলেও প্রতিটা
+ * নিজের ভাষায় থাকে।
  *
- * Pure Kotlin — Android-এর কিছু ছোঁয় না; kotlinc-এ
- * সরাসরি টেস্ট করা যায়। ভয়েসের আর কিছু (punctuation,
- * hallucination guard, গতি) এটা ছোঁয় না।
+ * রূপান্তর: বাংলা বাক্যে সব ল্যাটিন টোকেন বাংলায় (উল্টানো
+ * হাতে-লেখা তালিকা → অটো তালিকা → transliterator; এক্রোনিম
+ * অক্ষরে অক্ষরে, APK → এপিকে); ইংরেজি বাক্যে সব বাংলা
+ * টোকেন ল্যাটিনে (হাতে-লেখা তালিকা → transliterator)।
+ * কখনো বদলায় না: ইমেইল, URL/ডোমেইন/ফাইলনাম, ফোন নম্বর,
+ * সংখ্যা/সংখ্যাযুক্ত টোকেন, এক-অক্ষরের টোকেন। মেশানো টোকেন
+ * ("GitHub-এ") হাইফেনে ভাগ হয়ে stem-টা রূপান্তর হয়
+ * (গিটহাব-এ); হাইফেন ছাড়া মেশানো টোকেন অপরিবর্তিত থাকে।
+ *
+ * সীমা (সৎভাবে): অচেনা শব্দ transliterator-এর ধাঁচে
+ * বদলায় — বানান মাঝে মাঝে এদিক-ওদিক হতে পারে; তবে
+ * অক্ষর আর মেশে না। তালিকার বাইরের সংক্ষিপ্ত রূপ/নাম
+ * transliteration-এই ভরসা।
+ *
+ * Pure Kotlin — Android-এর কিছু ছোঁয় না; kotlinc-এ
+ * সরাসরি টেস্ট করা যায়। ভয়েসের আর কিছু (punctuation,
+ * hallucination guard, গতি) এটা ছোঁয় না।
  */
 object VoiceScriptFix {
 
@@ -412,59 +419,245 @@ object VoiceScriptFix {
         autoBanglaToLatin.entries.associate { (k, v) -> normalizeRra(k) to v }
     }
 
-    // ---------- মূল ফাংশন ----------
+    // ---------- বাক্য-স্তরের অক্ষর-নিয়ম (v2.10.21) ----------
+    // মুরাদের সিদ্ধান্ত (১০ ডিসেম্বর ২০২৬, ২৩:০১): আগের
+    // প্রতি-শব্দের নিয়ম বাতিল — এখন পুরো বাক্যের ভাষা একটাই
+    // হবে। বাংলায় কথা বললে (মাঝে ১-২টা ইংরেজি শব্দ থাকলেও)
+    // পুরো লেখা বাংলা অক্ষরে; ইংরেজিতে কথা বললে (পুরো লাইন)
+    // পুরো লেখা ইংরেজি অক্ষরে; মেশানো লেখা (বাংলিশ) থাকবে না।
+    //
+    // শনাক্তকরণ (শুধু অক্ষর গুনে নয় — "ami kemon acho" সব
+    // ল্যাটিন হলেও বাংলা): প্রতিটা শব্দকে শ্রেণি করা হয় —
+    // বাংলা অক্ষর = বাংলা; ল্যাটিনে লেখা বাংলা শব্দ (৫৯৯-শব্দের
+    // বাংলা তালিকার ল্যাটিন রূপ, যেমন ami/kemon/acho) = বাংলা;
+    // ইংরেজি তালিকার (৩,৩২৯) শব্দ = ইংরেজি; অচেনা ল্যাটিন
+    // শব্দ/এক্রোনিম/সংখ্যা = নিরপেক্ষ (ভাষা ঠিক করে না)।
+    // বাংলা-শ্রেণি বেশি হলে বাংলা বাক্য, ইংরেজি বেশি হলে
+    // ইংরেজি বাক্য; সমান/শূন্য হলে বাংলা অক্ষর থাকলে বাংলা,
+    // নইলে ইংরেজি। বাক্য ভাগ হয় । . ! ? আর নতুন লাইনে।
+    //
+    // রূপান্তর: বাংলা বাক্যে সব ল্যাটিন টোকেন বাংলায়
+    // (উল্টানো হাতে-লেখা তালিকা → অটো তালিকা → transliterator;
+    // এক্রোনিম অক্ষরে অক্ষরে, যেমন APK → এপিকে); ইংরেজি বাক্যে
+    // সব বাংলা টোকেন ল্যাটিনে (হাতে-লেখা তালিকা → transliterator)।
+    // কখনো বদলায় না: ইমেইল, URL/ডোমেইন, ফোন নম্বর, সংখ্যা/
+    // সংখ্যাযুক্ত টোকেন, এক-অক্ষরের টোকেন। মেশানো টোকেন
+    // ("GitHub-এ") হাইফেনে ভাগ হয়ে stem-টা রূপান্তর হয়
+    // (গিটহাব-এ), হাইফেন ছাড়া মেশানো টোকেন অপরিবর্তিত থাকে।
 
-    /** পুরো লেখার প্রতিটা টোকেনের অক্ষর ঠিক করো। যতিচিহ্ন,
-     *  স্পেস, মিশ্র টোকেন, অচেনা শব্দ — সব হুবহু থাকে। */
-    fun fix(text: String): String {
-        if (text.isEmpty()) return text
-        val sb = StringBuilder(text.length)
+    private enum class TokenKind { BANGLA, BANGLA_LATIN, ENGLISH, NEUTRAL }
+
+    /** ডোমেইন/ফাইলনামের শেষাংশ — এগুলো থাকলে খণ্ডটা সুরক্ষিত। */
+    private val protectedSuffixes: Set<String> = setOf(
+        "com", "net", "org", "edu", "gov", "io", "me", "co", "bd",
+        "info", "xyz", "app", "dev", "ai", "tv", "cc", "us", "uk", "in",
+        "txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "jpg", "jpeg", "png", "gif", "mp3", "mp4", "apk", "zip", "rar"
+    )
+
+    /** এক্রোনিম অক্ষরে অক্ষরে (APK → এপিকে, OTP → ওটিপি)। */
+    private val acronymLetterBangla: Map<Char, String> = mapOf(
+        'A' to "এ", 'B' to "বি", 'C' to "সি", 'D' to "ডি", 'E' to "ই",
+        'F' to "এফ", 'G' to "জি", 'H' to "এইচ", 'I' to "আই", 'J' to "জে",
+        'K' to "কে", 'L' to "এল", 'M' to "এম", 'N' to "এন", 'O' to "ও",
+        'P' to "পি", 'Q' to "কিউ", 'R' to "আর", 'S' to "এস", 'T' to "টি",
+        'U' to "ইউ", 'V' to "ভি", 'W' to "ডাবলিউ", 'X' to "এক্স",
+        'Y' to "ওয়াই", 'Z' to "জেড"
+    )
+
+    /** হাতে-লেখা তালিকা উল্টোদিকে: ল্যাটিন loanword → বাংলা
+     *  লেখা। একই ল্যাটিনে দুই বাংলা বানান থাকলে প্রথমটাই
+     *  (মান্য বানান) থাকে — যেমন suggestion → সাজেশন। */
+    private val handLatinToBanglaLoan: Map<String, String> by lazy {
+        val map = HashMap<String, String>()
+        for ((bangla, latin) in handBanglaToLatin) {
+            map.putIfAbsent(latin.lowercase(), normalizeRra(bangla))
+        }
+        map
+    }
+
+    private data class Seg(val text: String, val isWord: Boolean)
+
+    /** ইমেইল / URL / ডোমেইন / ফাইলনাম — i থেকে শুরু হলে তার
+     *  শেষ index (exclusive), নইলে -1। এগুলো কখনো বদলায় না। */
+    private fun matchProtected(text: String, i: Int): Int {
+        if (text.startsWith("http://", i) || text.startsWith("https://", i) ||
+            text.startsWith("www.", i)
+        ) {
+            var j = i
+            while (j < text.length && !text[j].isWhitespace()) j++
+            return j
+        }
+        var j = i
+        while (j < text.length &&
+            (text[j].isLetterOrDigit() || text[j] in "._%+-@")
+        ) j++
+        if (j == i) return -1
+        val run = text.substring(i, j)
+        val atIdx = run.indexOf('@')
+        if (atIdx > 0) {
+            val domain = run.substring(atIdx + 1)
+            val lastDot = domain.lastIndexOf('.')
+            if (lastDot > 0 && lastDot < domain.length - 1) {
+                val after = domain.substring(lastDot + 1)
+                if (after.length >= 2 && after.all { it.isLetter() }) return j
+            }
+            return -1
+        }
+        val lastDot = run.lastIndexOf('.')
+        if (lastDot > 0) {
+            val suffix = run.substring(lastDot + 1).lowercase()
+            if (suffix in protectedSuffixes) return j
+        }
+        return -1
+    }
+
+    /** লেখাকে ভাগ করো: শব্দ (অক্ষর/বাংলা চিহ্ন/সংখ্যা/
+     *  ভেতরের ') আর বাকি সব এক-এক অক্ষরের separator;
+     *  ইমেইল/URL/ডোমেইন একটাই সুরক্ষিত খণ্ড। */
+    private fun tokenize(text: String): List<Seg> {
+        val out = ArrayList<Seg>()
         var i = 0
         while (i < text.length) {
+            val protEnd = matchProtected(text, i)
+            if (protEnd > i) {
+                out.add(Seg(text.substring(i, protEnd), false))
+                i = protEnd
+                continue
+            }
             val ch = text[i]
-            if (isWordChar(ch)) {
+            if (isWordChar(ch) || ch.isDigit()) {
                 var j = i
-                while (j < text.length && isWordChar(text[j])) j++
-                sb.append(fixToken(text.substring(i, j)))
+                while (j < text.length) {
+                    val c = text[j]
+                    if (isWordChar(c) || c.isDigit()) {
+                        j++
+                        continue
+                    }
+                    if (c == '\'' && j > i && j + 1 < text.length &&
+                        text[j - 1].isLetter() && text[j + 1].isLetter()
+                    ) {
+                        j++
+                        continue
+                    }
+                    break
+                }
+                out.add(Seg(text.substring(i, j), true))
                 i = j
             } else {
-                sb.append(ch)
+                out.add(Seg(text.substring(i, i + 1), false))
                 i++
             }
+        }
+        return out
+    }
+
+    /** একটা শব্দ-টোকেনকে শ্রেণি করো। */
+    private fun classifyToken(core: String): TokenKind {
+        if (core.any { it.isDigit() }) return TokenKind.NEUTRAL
+        if (core.all { it.code in 0x0980..0x09FF }) return TokenKind.BANGLA
+        if (!core.all { it in 'a'..'z' || it in 'A'..'Z' }) return TokenKind.NEUTRAL
+        if (core.length == 1) return TokenKind.NEUTRAL
+        val lower = core.lowercase()
+        if (lower in handLatinToBangla) return TokenKind.BANGLA_LATIN
+        if (lower in autoLatinToBangla) return TokenKind.BANGLA_LATIN
+        if (lower in englishLowerSet) return TokenKind.ENGLISH
+        return TokenKind.NEUTRAL
+    }
+
+    /** পুরো লেখার প্রতিটা বাক্যের অক্ষর ঠিক করো — বাক্য ভাগ
+     *  হয় । . ! ? আর নতুন লাইনে। যতিচিহ্ন, স্পেস, সুরক্ষিত
+     *  খণ্ড (ইমেইল/URL/সংখ্যা) হুবহু থাকে। */
+    fun fix(text: String): String {
+        if (text.isEmpty()) return text
+        val segs = tokenize(text)
+        val out = StringBuilder(text.length)
+        var start = 0
+        var i = 0
+        while (i < segs.size) {
+            val s = segs[i]
+            if (!s.isWord && s.text.length == 1 && s.text[0] in "।.!?\n") {
+                out.append(fixSentence(segs.subList(start, i + 1)))
+                start = i + 1
+            }
+            i++
+        }
+        if (start < segs.size) out.append(fixSentence(segs.subList(start, segs.size)))
+        return out.toString()
+    }
+
+    /** একটা বাক্যের ভাষা ঠিক করে তার সব টোকেন এক অক্ষরে আনো। */
+    private fun fixSentence(segs: List<Seg>): String {
+        var banglaCount = 0
+        var englishCount = 0
+        var hasBanglaScript = false
+        for (s in segs) {
+            if (!s.isWord) continue
+            when (classifyToken(s.text)) {
+                TokenKind.BANGLA -> {
+                    banglaCount++
+                    hasBanglaScript = true
+                }
+                TokenKind.BANGLA_LATIN -> banglaCount++
+                TokenKind.ENGLISH -> englishCount++
+                TokenKind.NEUTRAL -> {}
+            }
+        }
+        val bengali = when {
+            banglaCount > englishCount -> true
+            englishCount > banglaCount -> false
+            else -> hasBanglaScript
+        }
+        val sb = StringBuilder()
+        for (s in segs) {
+            if (!s.isWord) {
+                sb.append(s.text)
+                continue
+            }
+            sb.append(if (bengali) toBangla(s.text) else toLatin(s.text))
         }
         return sb.toString()
     }
 
-    /** একটা টোকেনের অক্ষর ঠিক করো। টোকেনে যতিচিহ্ন জড়ানো
-     *  থাকলে (যেমন "কন্টিনিউ।") শুধু মূল অংশটা মেলাও। */
+    /** ল্যাটিন টোকেন → বাংলা লেখা (বাংলা বাক্যে)। */
+    private fun toBangla(core: String): String {
+        if (core.length == 1) return core
+        if (core.any { it.isDigit() }) return core
+        if (!core.all { it in 'a'..'z' || it in 'A'..'Z' }) return core
+        val lower = core.lowercase()
+        handLatinToBangla[lower]?.let { return normalizeRra(it) }
+        handLatinToBanglaLoan[lower]?.let { return it }
+        autoLatinToBangla[lower]?.let { return normalizeRra(it) }
+        // এক্রোনিম (APK, OTP, ...) — অক্ষরে অক্ষরে।
+        if (core.length >= 2 && core.all { it.isUpperCase() }) {
+            return core.map { acronymLetterBangla[it] ?: it.toString() }.joinToString("")
+        }
+        return normalizeRra(transliterateLatinToBangla(lower))
+    }
+
+    /** বাংলা টোকেন → ল্যাটিন লেখা (ইংরেজি বাক্যে)। */
+    private fun toLatin(core: String): String {
+        if (!core.all { it.code in 0x0980..0x09FF }) return core
+        val norm = normalizeRra(core)
+        handBanglaToLatinNorm[norm]?.let { return it }
+        autoBanglaToLatinNorm[norm]?.let { return it }
+        return transliterateBanglaToLatin(norm)
+    }
+
+    /** একটা টোকেনের অক্ষর ঠিক করো — বাক্য-নিয়মেই চলবে
+     *  (যেমন "ami" → "আমি"; একা "কন্টিনিউ" অপরিবর্তিত,
+     *  কারণ একা শব্দে বাক্যের ভাষা বাংলা ধরা হয়)। টোকেনে
+     *  যতিচিহ্ন জড়ানো থাকলে শুধু মূল অংশটা মেলাও। */
     fun fixToken(token: String): String {
         var start = 0
         var end = token.length
-        while (start < end && !isWordChar(token[start])) start++
-        while (end > start && !isWordChar(token[end - 1])) end--
+        while (start < end && !isWordChar(token[start]) && !token[start].isDigit()) start++
+        while (end > start && !isWordChar(token[end - 1]) && !token[end - 1].isDigit()) end--
         if (start >= end) return token
         val pre = token.substring(0, start)
-        val core = normalizeRra(token.substring(start, end))
+        val core = token.substring(start, end)
         val post = token.substring(end)
-        if (core.any { !isWordChar(it) }) return token
-        val isBangla = core.all { it.code in 0x0980..0x09FF }
-        val isLatin = core.all { (it in 'a'..'z') || (it in 'A'..'Z') }
-        if (isBangla) {
-            val mapped = handBanglaToLatinNorm[core]
-                ?: if (core in banglaSet) null else autoBanglaToLatinNorm[core]
-            return if (mapped != null) pre + mapped + post else token
-        }
-        if (isLatin) {
-            if (core.length == 1) return token
-            // Acronym (APK, OTP, SMS, ...) — সবসময় ল্যাটিনেই
-            // থাকে, কখনো বাংলায় বদলায় না।
-            if (core.length >= 2 && core.all { it.isUpperCase() }) return token
-            val lower = core.lowercase()
-            if (lower in englishLowerSet) return token
-            val mapped = handLatinToBangla[lower] ?: autoLatinToBangla[lower]
-            return if (mapped != null) pre + normalizeRra(mapped) + post else token
-        }
-        return token
+        return pre + fix(core) + post
     }
 
     /** শব্দের অংশ কি না: অক্ষর, বা বাংলা ব্লকের যেকোনো
