@@ -2064,6 +2064,73 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, wbDp(16), 0, wbDp(8))
         }
 
+    /** v2.10.20 — Account বিবরণের একটা রো: বামে লেবেল (ধূসর),
+     *  ডানে মান (সাদা/সবুজ), এক লাইনে। */
+    private fun accountDetailRow(label: String, value: String, valueColor: String = "#FFFFFF"): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, wbDp(9), 0, wbDp(9))
+            addView(accountText(label, 14f, "#97A8B4"))
+            addView(accountText(value, 15f, valueColor).apply {
+                gravity = Gravity.END
+                isSingleLine = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+        }
+
+    private fun accountDivider(): View = View(this).apply {
+        setBackgroundColor(Color.parseColor("#253C4A"))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, wbDp(1)
+        )
+    }
+
+    /** v2.10.20 — সবুজ প্রাইমারি বাটন (মকআপের Upgrade) —
+     *  bg_green_button (#43A047), ADD NEW KEY-এর মতোই। */
+    private fun accountGreenButton(text: String, onClick: (Button) -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            setBackgroundResource(R.drawable.bg_green_button)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(wbDp(16), wbDp(10), wbDp(16), wbDp(10))
+            setOnClickListener { onClick(this) }
+        }
+
+    /** v2.10.20 — লগইন থাকা ইউজারের Account বিবরণ (মকআপ):
+     *  Email / Package / Status / Activated on / Expires on /
+     *  AI features। তথ্য Supabase থেকে (expiry + activation),
+     *  ফোনে ক্যাশ করা; Activated on না জানা থাকলে রো লুকায়। */
+    private fun accountDetailsCard(): LinearLayout {
+        val card = accountCard()
+        val rows = ArrayList<Triple<String, String, String>>()
+        rows.add(Triple("Email", AuthRepository.currentEmail(this) ?: "", "#FFFFFF"))
+        rows.add(Triple("Package", LicenseManager.packageDisplayName(this), "#FFFFFF"))
+        val (status, statusColor) = LicenseManager.accountStatus(this)
+        rows.add(Triple("Status", status, statusColor))
+        LicenseManager.activatedOnText(this)?.let {
+            rows.add(Triple("Activated on", it, "#FFFFFF"))
+        }
+        LicenseManager.expiresOnText(this)?.let {
+            rows.add(Triple("Expires on", it, "#FFFFFF"))
+        }
+        val aiUnlocked = LicenseManager.isPremium(this)
+        rows.add(
+            Triple(
+                "AI features",
+                if (aiUnlocked) "Unlocked" else "Locked",
+                if (aiUnlocked) "#81C784" else "#FFFFFF"
+            )
+        )
+        rows.forEachIndexed { i, (label, value, color) ->
+            if (i > 0) card.addView(accountDivider())
+            card.addView(accountDetailRow(label, value, color))
+        }
+        return card
+    }
+
     private fun accountCard(): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2200,7 +2267,10 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, wbDp(4), 0, 0)
             })
         }
-        container.addView(statusCard)
+        // v2.10.20 — লগইন থাকলে সিম্পল স্ট্যাটাস কার্ডের বদলে
+        // নিচের বিস্তারিত Account কার্ড দেখাবে; লগইন না থাকলে
+        // বা সার্ভার সেটআপ না থাকলে আগের কার্ডই।
+        if (email == null || !ServerConfig.isConfigured) container.addView(statusCard)
 
         if (email == null) {
             // ----- v2.10.3 — Login আর Signup আলাদা প্যানেল -----
@@ -2402,6 +2472,23 @@ class MainActivity : AppCompatActivity() {
                 container.addView(msg)
             }
         } else {
+            // ----- v2.10.20 — বিস্তারিত Account কার্ড (মকআপ) -----
+            container.addView(accountSectionTitle("YOUR ACCOUNT"))
+            container.addView(accountDetailsCard())
+            // Upgrade — শুধু আপগ্রেড করা গেলে (Lifetime/Insider-এ
+            // বাটন থাকবে না); চাপলে কেনার পেজ খুলবে।
+            if (!LicenseManager.isPermanentPremium(this)) {
+                container.addView(accountGreenButton("Upgrade") {
+                    showPage(3)
+                    openSettingsSub(R.id.block_purchase, "Upgrade")
+                    refreshPurchaseUi()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = wbDp(12) }
+                })
+            }
             // ----- Logged in: log out -----
             container.addView(accountButton("Log out") {
                 AuthRepository.signOut(this)
@@ -2451,14 +2538,20 @@ class MainActivity : AppCompatActivity() {
             trialCard.addView(accountText(
                 "Try all AI features free for 7 days — no payment needed.",
                 14f, "#97A8B4"))
-            trialCard.addView(accountButton("Start 7-day free trial") {
-                if (LicenseManager.startTrial(this)) {
-                    refreshPurchaseUi()
-                    refreshAccountUi()
-                    refreshSettingsRows()
-                    purchaseMsg("Free trial started — 7 days of AI features", true)
-                } else {
-                    accountErrorPopup("Free trial already used on this device")
+            trialCard.addView(accountButton("Start 7-day free trial") { btn ->
+                // v2.10.20 — ট্রায়াল শুরুর আগে সার্ভার-চেক
+                // (অ্যাকাউন্ট + ডিভাইস); নেট না থাকলে ফোনের চেকই।
+                setAccountButtonLoading(btn, true)
+                LicenseManager.startTrialChecked(this) { ok ->
+                    setAccountButtonLoading(btn, false)
+                    if (ok) {
+                        refreshPurchaseUi()
+                        refreshAccountUi()
+                        refreshSettingsRows()
+                        purchaseMsg("Free trial started — 7 days of AI features", true)
+                    } else {
+                        accountErrorPopup("Free trial already used on this account or device")
+                    }
                 }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(

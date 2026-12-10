@@ -141,20 +141,112 @@ object LicenseManager {
             .putBoolean("trial_used", true)
             .putString("package", "trial")
             .putLong("expiry_ms", now + TRIAL_DAYS * 86_400_000L)
+            .putLong("activation_ms", now)
             .apply()
         return true
     }
 
+    /** v2.10.20 (খ+গ) — ট্রায়াল শুরু, সার্ভার-চেকসহ।
+     *  ফোনের trial_used, সার্ভারের নিজের প্রোফাইলের trial_used,
+     *  আর RPC has_device_trialed — যেকোনো একটা "হয়েছে" বললে
+     *  false। নেট/ফাংশন না থাকলে শুধু ফোনের চেকই চলে — ট্রায়াল
+     *  আটকে থাকে না। callback মূল থ্রেডে আসে। */
+    fun startTrialChecked(context: Context, callback: (Boolean) -> Unit) {
+        if (isTrialUsed(context)) {
+            callback(false)
+            return
+        }
+        if (!ServerConfig.isConfigured) {
+            callback(startTrial(context))
+            return
+        }
+        Thread {
+            var allowed = true
+            try {
+                var session = AuthRepository.currentSession(context)
+                if (session != null) {
+                    if (session.expiresAtMs > 0 &&
+                        session.expiresAtMs <= System.currentTimeMillis()
+                    ) {
+                        session = AuthRepository.refreshSession(context) ?: session
+                    }
+                    // (খ) অ্যাকাউন্ট-চেক: সার্ভারের trial_used।
+                    val (code, body) = AuthRepository.fetchOwnProfile(session)
+                    if (code in 200..299) {
+                        val arr = try {
+                            JSONArray(body ?: "[]")
+                        } catch (e: Exception) {
+                            null
+                        }
+                        val row = arr?.optJSONObject(0)
+                        if (row != null && row.optBoolean("trial_used", false)) {
+                            allowed = false
+                        }
+                    }
+                    // (গ) ডিভাইস-চেক: RPC (ফাংশন না থাকলে null → বাদ)।
+                    if (allowed) {
+                        val trialed =
+                            AuthRepository.hasDeviceTrialed(session, deviceId(context))
+                        if (trialed == true) allowed = false
+                    }
+                }
+            } catch (e: Exception) {
+                // নেট/পার্স এরর: ফোনের চেকই ভরসা (ওটা আগেই পাস)।
+            }
+            val ok = allowed && startTrial(context)
+            if (ok) pushTrialUsedToServer(context)
+            mainHandler.post { callback(ok) }
+        }.start()
+    }
+
+    /** v2.10.20 — ট্রায়াল শুরু হলে সার্ভারকেও জানাও
+     *  (trial_used + trial_started_at), যাতে অন্য ডিভাইসে একই
+     *  অ্যাকাউন্টে আবার ট্রায়াল না নেওয়া যায়। best-effort,
+     *  ব্যাকগ্রাউন্ডে; ব্যর্থ হলে কিছু আটকায় না। */
+    private fun pushTrialUsedToServer(context: Context) {
+        if (!ServerConfig.isConfigured) return
+        val session = AuthRepository.currentSession(context) ?: return
+        Thread {
+            try {
+                val nowIso = SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US
+                ).format(Date(System.currentTimeMillis()))
+                val body = JSONObject()
+                    .put("id", session.userId)
+                    .put("trial_used", true)
+                    .put("trial_started_at", nowIso)
+                val req = Request.Builder()
+                    .url(ServerConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/profiles")
+                    .addHeader("apikey", ServerConfig.SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer ${session.accessToken}")
+                    .addHeader("Prefer", "resolution=merge-duplicates")
+                    .post(body.toString().toRequestBody(JSON))
+                    .build()
+                client.newCall(req).execute().close()
+            } catch (e: Exception) {
+                // best-effort — পরের লগইনে ensureProfile জানাবে।
+            }
+        }.start()
+    }
+
     /** মুরাদ পেমেন্ট যাচাই করে প্যাকেজ চালু করলে (বা পরে
-     *  বিকাশ API থেকে কনফার্ম এলে) লোকাল লাইসেন্স বসাও। */
+     *  বিকাশ API থেকে কনফার্ম এলে) লোকাল লাইসেন্স বসাও।
+     *  v2.10.20 (ক) — ট্রায়াল চলাকালীন চালু হলে বাকি ট্রায়াল
+     *  দিন মুছবে না: নতুন মেয়াদ = ট্রায়াল মেয়াদ +
+     *  সাবস্ক্রিপশন (monthly ৩০ দিন, yearly ১২×৩০ দিন;
+     *  lifetime-এ মেয়াদ লাগে না)। */
     fun activatePackage(context: Context, packageId: String) {
         val def = packageById(packageId) ?: return
         val now = System.currentTimeMillis()
+        val base = if (storedPackage(context) == "trial" &&
+            storedExpiryMs(context) > now
+        ) storedExpiryMs(context) else now
         val expiry = if (def.months == null) 0L
-        else now + def.months * 30L * 86_400_000L
+        else base + def.months * 30L * 86_400_000L
         prefs(context).edit()
             .putString("package", def.id)
             .putLong("expiry_ms", expiry)
+            .putLong("activation_ms", now)
             .apply()
     }
 
@@ -219,7 +311,17 @@ object LicenseManager {
                     val row = arr.optJSONObject(0) ?: return@Thread
                     val pkg = row.optString("package", "free")
                     val expiryMs = parseExpiryMs(row.optString("package_expiry", null))
-                    applyServerLicense(context, pkg, expiryMs)
+                    applyServerLicense(
+                        context, pkg, expiryMs,
+                        parseExpiryMs(row.optString("updated_at", null)),
+                        parseExpiryMs(row.optString("trial_started_at", null))
+                    )
+                    // v2.10.20 — সার্ভারের trial_used একমুখীভাবে
+                    // ফোনেও বসাও (true হলে true; false দিয়ে ফোনের
+                    // true কখনো মোছা যাবে না)।
+                    if (row.optBoolean("trial_used", false)) {
+                        prefs(context).edit().putBoolean("trial_used", true).apply()
+                    }
                 }
                 prefs(context).edit()
                     .putLong("last_license_sync_ms", System.currentTimeMillis())
@@ -232,8 +334,17 @@ object LicenseManager {
 
     /** সার্ভারের প্যাকেজ ফোনের prefs-এ বসাও। চালু ট্রায়ালকে
      *  সার্ভারের 'free' দিয়ে মুছবে না — ট্রায়াল ফোনের জিনিস,
-     *  সার্ভার ওটা জানে না (ট্রায়াল নিজের মেয়াদে শেষ হবে)। */
-    private fun applyServerLicense(context: Context, pkg: String, expiryMs: Long) {
+     *  সার্ভার ওটা জানে না (ট্রায়াল নিজের মেয়াদে শেষ হবে)।
+     *  v2.10.20 — Account-এর Activated on-ও এখানে বসে:
+     *  trial হলে trial_started_at (না পেলে মেয়াদ − ৭ দিন),
+     *  paid হলে updated_at (না পেলে 0 = রো লুকাবে)। */
+    private fun applyServerLicense(
+        context: Context,
+        pkg: String,
+        expiryMs: Long,
+        updatedMs: Long = 0L,
+        trialStartedMs: Long = 0L
+    ) {
         val p = prefs(context)
         val localPkg = p.getString("package", "free") ?: "free"
         val localExpiry = p.getLong("expiry_ms", 0L)
@@ -241,6 +352,13 @@ object LicenseManager {
             localExpiry > System.currentTimeMillis()
         ) return
         p.edit().putString("package", pkg).putLong("expiry_ms", expiryMs).apply()
+        val activation = when (pkg) {
+            "trial" -> if (trialStartedMs > 0) trialStartedMs
+            else if (expiryMs > 0) expiryMs - TRIAL_DAYS * 86_400_000L else 0L
+            "monthly", "yearly", "lifetime", "insider" -> updatedMs
+            else -> 0L
+        }
+        p.edit().putLong("activation_ms", activation).apply()
     }
 
     /** Supabase timestamptz ("2026-12-09T10:00:00+00:00", ভগ্নাংশ
@@ -320,6 +438,60 @@ object LicenseManager {
                 } else "${def?.name ?: pkg} (expired)"
             }
             else -> "Free"
+        }
+    }
+
+    /** v2.10.20 — Account বিবরণ কার্ডের জন্য (মকআপ)।
+     *  তথ্য Supabase থেকে (expiry + activation), ফোনে ক্যাশ। */
+    fun packageDisplayName(context: Context): String = when (storedPackage(context)) {
+        "lifetime" -> "Lifetime"
+        "insider" -> "Insider"
+        "trial" -> "Trial"
+        "monthly" -> "Monthly"
+        "yearly" -> "Yearly"
+        else -> "Free"
+    }
+
+    /** Status লেবেল + রং: Active (সবুজ) / Expired (অ্যাম্বার) /
+     *  Free (সাদা)। ট্রায়ালে বাকি দিনও দেখায়। */
+    fun accountStatus(context: Context): Pair<String, String> {
+        val green = "#81C784"
+        val amber = "#FFB74D"
+        return when (storedPackage(context)) {
+            "lifetime", "insider" -> "Active" to green
+            "trial" -> {
+                val left = trialDaysLeft(context)
+                if (left > 0) {
+                    "Active — $left day${if (left == 1L) "" else "s"} left" to green
+                } else "Expired" to amber
+            }
+            "monthly", "yearly" -> {
+                if (storedExpiryMs(context) > System.currentTimeMillis()) {
+                    "Active" to green
+                } else "Expired" to amber
+            }
+            else -> "Free" to "#FFFFFF"
+        }
+    }
+
+    /** Activated on — ফরম্যাট করা তারিখ, না জানা থাকলে null
+     *  (রো লুকাবে — আন্দাজে তারিখ বসানো যাবে না)। Free-তে null। */
+    fun activatedOnText(context: Context): String? {
+        if (storedPackage(context) == "free") return null
+        val ms = prefs(context).getLong("activation_ms", 0L)
+        return if (ms > 0) formatDate(ms) else null
+    }
+
+    /** Expires on — Lifetime/Insider-এ "Never expires";
+     *  Free-তে null (রো লুকাবে)। */
+    fun expiresOnText(context: Context): String? {
+        return when (storedPackage(context)) {
+            "lifetime", "insider" -> "Never expires"
+            "trial", "monthly", "yearly" -> {
+                val e = storedExpiryMs(context)
+                if (e > 0) formatDate(e) else null
+            }
+            else -> null
         }
     }
 

@@ -2682,8 +2682,14 @@ class NexaKeyboardService : InputMethodService() {
                                         // v2.7.6 — স্লপের বাইরে সরলে শুধু
                                         // long-press বাতিল হয়; ট্যাপ
                                         // বাতিল হয় না (দ্রুত টাইপিং)।
+                                        // v2.10.20 — স্লপ পেরোনো মানেই
+                                        // গ্লাইড: প্রথম কি-র ধূসর
+                                        // (pressed) মুছে দাও — শুধু
+                                        // লেজ যাবে; ট্যাপে ধূসর
+                                        // ফ্ল্যাশ আগের মতোই থাকে।
                                         glideLpCancelled = true
                                         key.removeCallbacks(glideLpRunnable)
+                                        setKeyPressedVisual(false)
                                     }
                                 }
                             }

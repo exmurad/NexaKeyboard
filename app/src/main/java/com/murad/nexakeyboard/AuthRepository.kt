@@ -178,8 +178,11 @@ object AuthRepository {
             val body = JSONObject()
                 .put("id", session.userId)
                 .put("email", session.email)
-                .put("trial_used", LicenseManager.isTrialUsed(context))
                 .put("device_ids", org.json.JSONArray().put(LicenseManager.deviceId(context)))
+            // v2.10.20 — trial_used শুধু true হলে পাঠাও: false
+            // পাঠালে অন্য ডিভাইসে নেওয়া ট্রায়ালের সার্ভার-চিহ্ন
+            // মুছে যেত (merge-duplicates upsert)।
+            if (LicenseManager.isTrialUsed(context)) body.put("trial_used", true)
             val url = ServerConfig.SUPABASE_URL.trimEnd('/') + "/rest/v1/profiles"
             val req = Request.Builder()
                 .url(url)
@@ -218,14 +221,37 @@ object AuthRepository {
         }
     }
 
-    /** নিজের profile রো (package, package_expiry) — লাইসেন্স
-     *  sync-এর GET। RLS "Users can read own profile" পলিসি
-     *  এই কলকে অনুমতি দেয় (নিজের access token দিয়ে)। */
+    /** নিজের profile রো — লাইসেন্স sync-এর GET। RLS "Users can
+     *  read own profile" পলিসি এই কলকে অনুমতি দেয় (নিজের access
+     *  token দিয়ে)। v2.10.20: package_expiry-র সাথে updated_at
+     *  (activation), trial_started_at (trial-এর activation) আর
+     *  trial_used (অ্যাকাউন্ট-ভিত্তিক ট্রায়াল-চেক) —ও আসে। */
     fun fetchOwnProfile(session: Session): Pair<Int, String?> =
         get(
-            "/rest/v1/profiles?select=package,package_expiry&id=eq.${session.userId}",
+            "/rest/v1/profiles?select=package,package_expiry,updated_at,trial_started_at,trial_used&id=eq.${session.userId}",
             session.accessToken
         )
+
+    /** v2.10.20 — এই ডিভাইসে আগে কোনো অ্যাকাউন্টে ট্রায়াল হয়েছে
+     *  কিনা (Supabase RPC has_device_trialed — SECURITY DEFINER;
+     *  profiles.device_ids-এ খোঁজে)। true/false; null = জানা
+     *  যায়নি (ফাংশন নেই/নেট নেই) — তখন আটকানো যাবে না। */
+    fun hasDeviceTrialed(session: Session, deviceId: String): Boolean? {
+        if (!ServerConfig.isConfigured) return null
+        return try {
+            val (code, body) = post(
+                "/rest/v1/rpc/has_device_trialed",
+                JSONObject().put("p_device_id", deviceId),
+                session.accessToken
+            )
+            if (code !in 200..299) null
+            else if (body?.trim() == "true") true
+            else if (body?.trim() == "false") false
+            else null
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     /** signup উত্তরে user.identities খালি = ওই ইমেইলে অ্যাকাউন্ট
      *  আগেই খোলা আছে (GoTrue নতুন ইউজারে একটা identity দেয়)। */
