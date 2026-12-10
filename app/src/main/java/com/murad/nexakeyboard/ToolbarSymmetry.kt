@@ -1,71 +1,87 @@
 package com.murad.nexakeyboard
 
 /**
- * v2.10.9 (5) — টুলবার সমান-দূরত্ব (pure, টেস্টযোগ্য)।
+ * v2.10.10 — টুলবার সমান-দূরত্ব, প্রান্ত অ্যাঙ্কর করা (pure, টেস্টযোগ্য)।
  *
- * ৯টা আইকন (মেনু + ৭ টুল + মাইক) কেন্দ্র-থেকে-কেন্দ্র সবাই
- * সমান দূরে থাকবে। মাঝের টুলগুলো ওজন-ভাগে সমান সেলে বসে,
- * তাই মাঝের ফাঁক S = মাঝের চওড়া / টুল-সংখ্যা — এটাই
- * সমান-দূরত্বের মান। মেনু/মাইক বাটন (৪৮dp) টুল-সেলের চেয়ে
- * চওড়া বলে আইকন বাটনের মাঝখানে থাকলে শেষের ফাঁক বড় হয়
- * (মুরাদের স্ক্রিনশটে মাপা: মাঝে ~৬৪px, শেষে ~৯২px) —
- * তাই মেনু আইকন বাটনের ভেতরে ডানে, মাইক আইকন বামে সরে:
- * মেনু-কেন্দ্র = প্রথম টুল-কেন্দ্র − S, মাইক-কেন্দ্র = শেষ
- * টুল-কেন্দ্র + S। বাটনের কিনারা নড়ে না (মেনু বাম ৬dp,
- * মাইক ডান W−৬dp, v2.10.8 অপরিবর্তিত); বাটন দুটোই ঠিক
- * ৪৮dp — v2.7.59-এর symmetryShift আর লাগে না, কারণ
- * আইকন-কেন্দ্র এখন টুল-গ্রিড থেকেই বের হয়, দুই পাশে
- * সমান S ফাঁক আপনাআপনি প্রতিসম হয়।
+ * v2.10.9-এর ভুল: সমান-দূরত্ব পেতে মেনু/মাইক আইকন বাটনের
+ * ভেতরে সরে গিয়েছিল (~১৮dp মেনু, ~১৩dp মাইক, ৩৬০dp
+ * স্ক্রিনে) — মুরাদের ফোন-যাচাই করা v2.10.8-এর অবস্থান
+ * (মেনু আইকন ১/Q-র উপরে, মাইক আইকন ০-র উপরে) ভেঙে
+ * গিয়েছিল। v2.10.10-এ প্রান্ত দুটো অ্যাঙ্কর করা:
+ * মেনু আইকনের বাম কিনারা ৮dp-তে, মাইক আইকনের ডান কিনারা
+ * W−৮dp-তে; মাঝের ৭টা টুলের কেন্দ্র ওই দুই কেন্দ্রের মাঝে
+ * সমান ভাগে বসে — ৯টা কেন্দ্রই সমান দূরত্বে, প্রান্ত নড়ে না।
  *
- * (W = স্ক্রিন চওড়া dp-তে; টুল Nটা হলে S = (W−১০৮)/N।
- * ৩৬০dp স্ক্রিনে N=৭ হলে S=৩৬dp, মেনু-কেন্দ্র ৩৬dp-তে,
- * মাইক-কেন্দ্র W−৩৬dp-তে; মেনু আইকন ২০dp হলে বাম প্যাডিং
- * ২০dp, মাইক আইকন ৩০dp হলে বাম প্যাডিং ৩dp।)
+ * জ্যামিতি (W = স্ক্রিন চওড়া dp-তে; মেনু আইকন m dp,
+ * মাইক আইকন ৩০dp): মেনু-কেন্দ্র = ৮ + m/২, মাইক-কেন্দ্র =
+ * W−৮−১৫ = W−২৩; ফাঁক S = (মাইক-কেন্দ্র − মেনু-কেন্দ্র) / ৮;
+ * k-তম মাঝের টুলের কেন্দ্র = মেনু-কেন্দ্র + k·S (k = ১..৭)।
+ * মাঝের টুলের সারি শুরু হয় মেনু-কেন্দ্র + S/২-এ, চওড়া
+ * ৭·S — ৪৮dp সাইড বাটনের ভেতরে ঢুকে যায় বলে (প্রথম
+ * টুলের সেল মেনু বাটনের ডান কিনারা ছাড়িয়ে যায়) সারিটা
+ * LinearLayout-এ বসানো যায় না — ওভারলে FrameLayout-এ
+ * বসে, সাইড বাটনের উপরে (NexaKeyboardService দেখো)।
+ *
+ * (৩৬০dp স্ক্রিনে, ৭ টুল, মেনু আইকন ২০dp হলে: মেনু-কেন্দ্র
+ * ১৮dp, S = ৩৯.৮৭৫dp, মাইক-কেন্দ্র ৩৩৭dp; মেনু আইকনের বাম
+ * প্যাডিং ২dp, মাইক আইকনের বাম প্যাডিং ১৬dp — দুটোই ফিক্সড।)
  */
 object ToolbarSymmetry {
-    /** সমান-দূরত্বের হিসেবের ফল (সব dp-তে)। */
-    data class UniformSpacing(
+    /** অ্যাঙ্কর করা সমান-দূরত্বের হিসেবের ফল (সব dp-তে,
+     *  স্ক্রিন-কোঅর্ডিনেটে — বাম কিনারা ০)। */
+    data class AnchoredSpacing(
         /** সব আইকনের কেন্দ্র-থেকে-কেন্দ্র দূরত্ব। */
         val spacingDp: Float,
         /** মেনু আইকনের কেন্দ্রের বাম কিনারা থেকে দূরত্ব। */
         val menuCenterDp: Float,
-        /** মাইক আইকনের কেন্দ্রের ডান কিনারা থেকে দূরত্ব। */
+        /** মাইক আইকনের কেন্দ্রের বাম কিনারা থেকে দূরত্ব। */
         val micCenterDp: Float,
-        /** মেনু বাটনের ভেতরে আইকনের বাম প্যাডিং। */
+        /** মাঝের টুলের সারির বাম কিনারা (স্ক্রিন-কোঅর্ডিনেটে)। */
+        val toolsRowLeftDp: Float,
+        /** মাঝের টুলের সারির চওড়া (= spacing × টুল-সংখ্যা)। */
+        val toolsRowWidthDp: Float,
+        /** মেনু বাটনের ভেতরে আইকনের বাম প্যাডিং (২dp ফিক্সড)। */
         val menuPadLeftDp: Float,
-        /** মাইক বাটনের ভেতরে আইকনের বাম প্যাডিং। */
+        /** মাইক বাটনের ভেতরে আইকনের বাম প্যাডিং (১৬dp ফিক্সড)। */
         val micPadLeftDp: Float
-    )
+    ) {
+        /** k-তম (০-ভিত্তিক) মাঝের টুলের কেন্দ্র (বাম কিনারা থেকে)। */
+        fun toolCenterDp(index: Int): Float = menuCenterDp + (index + 1) * spacingDp
+    }
 
-    /** মেনু/মাইক আইকনের বাম প্যাডিং বের করো, যাতে ৯টা
-     *  আইকনের কেন্দ্র-থেকে-কেন্দ্র দূরত্ব সবাই সমান হয়।
-     *  screenWidthDp = স্ক্রিন চওড়া; sideInsetDp = টুলবারের
-     *  বাইরের ইনসেট (৬dp — মেনু বাটনের বাম / মাইক বাটনের
-     *  ডান কিনারা); sideButtonDp = মেনু/মাইক বাটনের চওড়া
-     *  (৪৮dp); toolCount = মাঝের টুলের সংখ্যা (১..৭)।
-     *  খুব সরু স্ক্রিনে প্যাডিং ০-র নিচে নামবে না (তখন
-     *  দূরত্ব পুরো সমান থাকবে না — নিরাপত্তার খাতিরে)। */
-    fun uniformSpacingDp(
+    /** প্রান্ত অ্যাঙ্কর করে সমান-দূরত্ব বের করো।
+     *  screenWidthDp = স্ক্রিন চওড়া; menuIconDp = মেনু
+     *  আইকনের চওড়া (toolbarIconSizeDp — ১৮/২০/২৩);
+     *  micIconDp = মাইক আইকনের চওড়া (৩০dp ফিক্সড);
+     *  sideInsetDp = টুলবারের বাইরের ইনসেট (৬dp — মেনু
+     *  বাটনের বাম / মাইক বাটনের ডান কিনারা); sideButtonDp =
+     *  মেনু/মাইক বাটনের চওড়া (৪৮dp); toolCount = মাঝের
+     *  টুলের সংখ্যা (০..৭)। আইকন-কিনারা অ্যাঙ্কর: মেনু
+     *  আইকনের বাম কিনারা sideInset+২dp-তে (৮dp), মাইক
+     *  আইকনের ডান কিনারা W−(sideInset+২)dp-তে (W−৮dp) —
+     *  v2.10.8-এর ফোন-যাচাই করা অবস্থান; টুল-সংখ্যা
+     *  বদলালেও প্রান্ত একটুও নড়ে না। */
+    fun anchoredSpacingDp(
         screenWidthDp: Float,
         menuIconDp: Float,
         micIconDp: Float = 30f,
         sideInsetDp: Float = 6f,
         sideButtonDp: Float = 48f,
         toolCount: Int
-    ): UniformSpacing {
-        require(toolCount >= 1)
-        val middleDp = screenWidthDp - 2f * sideInsetDp - 2f * sideButtonDp
-        val spacing = middleDp / toolCount
-        val menuCenter = sideInsetDp + sideButtonDp - spacing / 2f
-        val micCenter = screenWidthDp - sideInsetDp - sideButtonDp + spacing / 2f
-        val menuPadLeft = (menuCenter - sideInsetDp - menuIconDp / 2f).coerceAtLeast(0f)
-        val micPadLeft = (spacing / 2f - micIconDp / 2f).coerceAtLeast(0f)
-        return UniformSpacing(
+    ): AnchoredSpacing {
+        require(toolCount >= 0)
+        val iconInsetDp = sideInsetDp + 2f
+        val menuCenter = iconInsetDp + menuIconDp / 2f
+        val micCenter = screenWidthDp - iconInsetDp - micIconDp / 2f
+        val spacing = (micCenter - menuCenter) / (toolCount + 1)
+        return AnchoredSpacing(
             spacingDp = spacing,
             menuCenterDp = menuCenter,
-            micCenterDp = screenWidthDp - micCenter,
-            menuPadLeftDp = menuPadLeft,
-            micPadLeftDp = micPadLeft
+            micCenterDp = micCenter,
+            toolsRowLeftDp = menuCenter + spacing / 2f,
+            toolsRowWidthDp = spacing * toolCount,
+            menuPadLeftDp = iconInsetDp - sideInsetDp,
+            micPadLeftDp = sideButtonDp - micIconDp - (iconInsetDp - sideInsetDp)
         )
     }
 

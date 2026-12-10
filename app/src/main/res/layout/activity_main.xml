@@ -560,149 +560,313 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- v2.8.6 — Dictionary tab, Settings-style (Murad,
-                     7 Dec 2026): small grey section headers like the
-                     Settings group headers; no descriptions; each list
-                     shows 5 rows, then scrolls inside its own card;
-                     Add shortcut is a row in the Dictionary card. -->
-                <LinearLayout
+                <!-- v2.10.10 — Dictionary redesign (Murad,
+                     10 Dec 2026): Opt 3 base + Opt 2 tabs. Search
+                     on top filters the active tab live; segmented
+                     Shortcuts | Learned tabs show one list at a
+                     time; every See-all carries the actual count;
+                     Shortcuts header has a count pill + small green
+                     + Add; Manage card below merges learning +
+                     clear + backup + restore. Main-tab rows have NO
+                     Edit/Delete (See-all page only). -->
+                <EditText
+                    android:id="@+id/edit_wb_main_search"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:background="@drawable/bg_dark_panel"
+                    android:hint="Search words and shortcuts..."
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:padding="12dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#97A8B4"
+                    android:textSize="15sp" />
+
+                <!-- Segmented tabs (Opt 2 style): rounded track,
+                     active tab gets the dark pill + white bold text. -->
+                <LinearLayout
+                    android:id="@+id/layout_wb_tabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_segment_track"
+                    android:orientation="horizontal"
+                    android:padding="4dp">
 
                     <TextView
+                        android:id="@+id/text_wb_tab_shortcuts"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Dictionary with Shortcuts"
-                        android:textColor="#A3B4C2"
-                        android:textSize="14sp" />
+                        android:background="@drawable/bg_segment_selected"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
+                        android:text="Shortcuts"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/text_wb_see_all_dict"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/text_wb_tab_learned"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:text="See all"
-                        android:textColor="#8FB8D8"
-                        android:textSize="14sp"
-                        android:visibility="gone" />
+                        android:gravity="center"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
+                        android:text="Learned"
+                        android:textColor="#A3B4C2"
+                        android:textSize="16sp" />
                 </LinearLayout>
 
+                <!-- Shortcuts section (only this one visible when
+                     the Shortcuts tab is active). -->
                 <LinearLayout
+                    android:id="@+id/layout_wb_section_dict"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_section_card"
                     android:orientation="vertical">
 
-                    <androidx.core.widget.NestedScrollView
-                        android:id="@+id/scroll_wordbank_dictionary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <LinearLayout
-                            android:id="@+id/layout_wordbank_dictionary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical" />
-                    </androidx.core.widget.NestedScrollView>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="#253C4A" />
-
                     <LinearLayout
-                        android:id="@+id/row_wb_add"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
+                        android:layout_marginTop="20dp"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="4dp"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
+                        android:orientation="horizontal">
 
                         <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Dictionary with Shortcuts"
+                            android:textColor="#A3B4C2"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/text_wb_count_dict"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="+"
+                            android:background="@drawable/bg_segment_selected"
+                            android:paddingTop="2dp"
+                            android:paddingBottom="2dp"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="0"
                             android:textColor="#FFFFFF"
-                            android:textSize="22sp"
+                            android:textSize="14sp"
                             android:textStyle="bold" />
 
-                        <TextView
+                        <LinearLayout
+                            android:id="@+id/row_wb_add"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:text="Add shortcut"
-                            android:textColor="#FFFFFF"
-                            android:textSize="15sp" />
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_green_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingTop="6dp"
+                            android:paddingBottom="6dp"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="+ Add"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_section_card"
+                        android:orientation="vertical">
+
+                        <androidx.core.widget.NestedScrollView
+                            android:id="@+id/scroll_wordbank_dictionary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <LinearLayout
+                                android:id="@+id/layout_wordbank_dictionary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical" />
+                        </androidx.core.widget.NestedScrollView>
+
+                        <LinearLayout
+                            android:id="@+id/row_wb_see_all_dict"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:background="#253C4A" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingTop="12dp"
+                                android:paddingBottom="12dp"
+                                android:paddingStart="16dp"
+                                android:paddingEnd="16dp">
+
+                                <TextView
+                                    android:id="@+id/text_wb_see_all_dict"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="See all 0 shortcuts"
+                                    android:textColor="#8FB8D8"
+                                    android:textSize="15sp" />
+
+                                <ImageView
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:contentDescription="See all shortcuts"
+                                    android:src="@drawable/ic_chevron_right"
+                                    android:tint="#FFFFFF" />
+                            </LinearLayout>
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Learned Dictionary -->
+                <!-- Learned section (only this one visible when
+                     the Learned tab is active). No Add button here. -->
                 <LinearLayout
+                    android:id="@+id/layout_wb_section_learned"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Learned Dictionary"
+                            android:textColor="#A3B4C2"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/text_wb_see_all_learned"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:text="See all 0"
+                            android:textColor="#8FB8D8"
+                            android:textSize="14sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_section_card"
+                        android:orientation="vertical">
+
+                        <androidx.core.widget.NestedScrollView
+                            android:id="@+id/scroll_wordbank_learned"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <LinearLayout
+                                android:id="@+id/layout_wordbank_learned"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical" />
+                        </androidx.core.widget.NestedScrollView>
+
+                        <LinearLayout
+                            android:id="@+id/row_wb_see_all_learned"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:background="#253C4A" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingTop="12dp"
+                                android:paddingBottom="12dp"
+                                android:paddingStart="16dp"
+                                android:paddingEnd="16dp">
+
+                                <TextView
+                                    android:id="@+id/text_wb_see_all_learned_row"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="See all 0 words"
+                                    android:textColor="#8FB8D8"
+                                    android:textSize="15sp" />
+
+                                <ImageView
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:contentDescription="See all learned words"
+                                    android:src="@drawable/ic_chevron_right"
+                                    android:tint="#FFFFFF" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Manage (always visible, both tabs): learning +
+                     clear + backup + restore in ONE card — the old
+                     separate "Backup &amp; Restore" header + card
+                     are gone. Rows below are unchanged. -->
+                <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Learned Dictionary"
-                        android:textColor="#A3B4C2"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        android:id="@+id/text_wb_see_all_learned"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:text="See all"
-                        android:textColor="#8FB8D8"
-                        android:textSize="14sp"
-                        android:visibility="gone" />
-                </LinearLayout>
+                    android:text="Manage"
+                    android:textColor="#A3B4C2"
+                    android:textSize="14sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_section_card"
-                    android:orientation="vertical">
-
-                    <androidx.core.widget.NestedScrollView
-                        android:id="@+id/scroll_wordbank_learned"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <LinearLayout
-                            android:id="@+id/layout_wordbank_learned"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical" />
-                    </androidx.core.widget.NestedScrollView>
-                </LinearLayout>
-
-                <!-- v2.8.6 — learning controls moved here from
-                     Settings (Typing): the switch + Clear row live
-                     with the dictionary now. -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
                     android:background="@drawable/bg_section_card"
                     android:orientation="vertical">
 
@@ -762,7 +926,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:background="#253C4A" />
-
                     <LinearLayout
                         android:id="@+id/row_clear_learned"
                         android:layout_width="match_parent"
@@ -806,28 +969,10 @@
                             android:src="@drawable/ic_delete_trash"
                             android:tint="#FFFFFF" />
                     </LinearLayout>
-                </LinearLayout>
-
-                <!-- v2.10.8 — Dictionary Backup & Restore (Murad,
-                     10 Dec 2026): backup saves BOTH lists (shortcuts
-                     + learned words) to a file; restore brings them
-                     back. Same card/row style as the learning
-                     controls above, so it looks like it belongs here. -->
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
-                    android:text="Backup &amp; Restore"
-                    android:textColor="#A3B4C2"
-                    android:textSize="14sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_section_card"
-                    android:orientation="vertical">
-
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="#253C4A" />
                     <LinearLayout
                         android:id="@+id/row_wb_backup"
                         android:layout_width="match_parent"
@@ -879,12 +1024,10 @@
                             android:src="@drawable/ic_chevron_right"
                             android:tint="#FFFFFF" />
                     </LinearLayout>
-
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:background="#253C4A" />
-
                     <LinearLayout
                         android:id="@+id/row_wb_restore"
                         android:layout_width="match_parent"

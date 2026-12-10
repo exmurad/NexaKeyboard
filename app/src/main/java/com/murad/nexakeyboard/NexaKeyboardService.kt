@@ -270,6 +270,10 @@ class NexaKeyboardService : InputMethodService() {
     // দেখায়; মেনু অবস্থায় লুকানো থাকে। সাজেশন স্ট্রিপের
     // আলাদা ভিউ আর নেই (৬ নম্বর) — suggestionStripView তোলা।
     private var toolbarCenterView: LinearLayout? = null
+    // v2.10.10 — মাঝের টুলের ওভারলে সারি (টুলবারের উপরে
+    // বসে, toolbarFrame-এর সন্তান); updateStripState-এ
+    // টুলগুলোর সাথে লুকায়/দেখায়, ড্র্যাগ-হিসেবে x-অফসেট দেয়।
+    private var toolbarToolsRowView: View? = null
     private var suggestionsContainerView: LinearLayout? = null
     // v2.7.35 (6) — ভয়েস স্ট্যাটাস লেখার ভিউ (center-এ,
     // "এখনই বলুন"/"লেখা হচ্ছে") — পুরনো Cancel ইউনিট
@@ -1264,6 +1268,7 @@ class NexaKeyboardService : InputMethodService() {
         letterKeyViews.clear()
         keyViewDefs.clear()
         toolbarCenterView = null
+        toolbarToolsRowView = null
         suggestionsContainerView = null
         voiceStatusTextView = null
         voiceNoInputView = null
@@ -1362,24 +1367,32 @@ class NexaKeyboardService : InputMethodService() {
             // থাকে; সেন্টারও সবসময় মাঝের পুরোটা (সাজেশনের
             // ফিট-হিসেব অপরিবর্তিত)।
             val stripSideW = stripSideWidthPx()
-            // v2.10.9 (5) — টুলবার সমান-দূরত্ব: ৯টা আইকনই
-            // কেন্দ্র-থেকে-কেন্দ্র সমান দূরে থাকবে — মেনু→প্রথম
-            // টুল আর শেষ টুল→মাইকের ফাঁক (আগে ~৫২dp, মাঝের
-            // ~৩৬dp-র চেয়ে বড়) মাঝের ফাঁকের সমান হবে।
-            // মাঝের টুলগুলো ওজন-ভাগে সমান সেলে বসে, তাই ফাঁক
-            // S = মাঝের চওড়া / টুল-সংখ্যা; মেনু/মাইক আইকন
-            // বাটনের ভেতরে সরে কেন্দ্রে আসে (মেনু ডানে, মাইক
-            // বামে) — বাটনের কিনারা (৬dp / W-৬dp) আর চওড়া
-            // (৪৮dp) একটুও নড়ে না; v2.7.59-এর symmetryShift
-            // আর নেই (ToolbarSymmetry.uniformSpacingDp দেখো)।
+            // v2.10.10 — টুলবার সমান-দূরত্ব, প্রান্ত অ্যাঙ্কর
+            // করা: ৯টা আইকনের কেন্দ্র-থেকে-কেন্দ্র দূরত্ব
+            // সবাই সমান, কিন্তু মেনু/মাইক আইকন আর বাটনের
+            // ভেতরে সরে না (v2.10.9-এর ভুল — ফোন-যাচাই করা
+            // v2.10.8-এর অবস্থান ভেঙেছিল)। মেনু আইকনের বাম
+            // কিনারা ৮dp-তে (১/Q-র উপরে), মাইক আইকনের ডান
+            // কিনারা W−৮dp-তে (০-র উপরে); মাঝের টুলের
+            // কেন্দ্র ওই দুই কেন্দ্রের মাঝে সমান ভাগে
+            // (ToolbarSymmetry.anchoredSpacingDp দেখো)।
+            // প্রথম টুলের সেল মেনু বাটনের (৪৮dp) ভেতরে ঢুকে
+            // যায় বলে টুলগুলো আর টুলবার LinearLayout-এ বসে
+            // না — ওভারলে সারিতে (নিচে toolsRow) বসে, ফ্রেমে
+            // টুলবারের পরে (উপরে) যোগ হয়।
             val density = resources.displayMetrics.density
-            val uniformSpacing = ToolbarSymmetry.uniformSpacingDp(
+            val anchoredSpacing = ToolbarSymmetry.anchoredSpacingDp(
                 screenWidthDp = resources.displayMetrics.widthPixels / density,
                 menuIconDp = toolbarIconSizeDp().toFloat(),
-                toolCount = toolbarOrder.size.coerceAtLeast(1)
+                toolCount = toolbarOrder.size
             )
-            val menuPadLeftPx = Math.round(uniformSpacing.menuPadLeftDp * density)
-            val micPadLeftPx = Math.round(uniformSpacing.micPadLeftDp * density)
+            // টুলবার-কোঅর্ডিনেটে: টুলবারের বাম কিনারা
+            // স্ক্রিনে ৬dp-তে (root প্যাডিং ৪dp + ফ্রেম
+            // মার্জিন ২dp), তাই সারির বাম থেকে ৬dp বাদ।
+            val toolsRowLeftPx = Math.round((anchoredSpacing.toolsRowLeftDp - 6f) * density)
+            val toolsRowWidthPx = Math.round(anchoredSpacing.toolsRowWidthDp * density)
+            val menuPadLeftPx = Math.round(anchoredSpacing.menuPadLeftDp * density)
+            val micPadLeftPx = Math.round(anchoredSpacing.micPadLeftDp * density)
             val menuButton = makeToolbarIconButton(
                 // v2.7.48 (2a) — CLIPBOARD মোডেও প্যানেল
                 // খোলা থাকে, তাই মেনু ✕ দেখায়।
@@ -1399,12 +1412,12 @@ class NexaKeyboardService : InputMethodService() {
             // সাইড ইনসেট দেখো — root প্যাডিং ৪dp + ২dp = ৬dp,
             // কি-রো-র মতোই)। v2.10.3-এর আইকন-কিনারা মেলানোটা
             // ভুল প্রমাণিত হয়েছে, বাটনের কিনারাই আসল মার্জিন।
-            // v2.10.9 (5) — আইকন আর কিনারায় নয়: সমান-দূরত্বের
-            // জন্য মেনু/মাইক আইকন বাটনের ভেতরে সরে (উপরে
-            // uniformSpacing-এর প্যাডিং দেখো)।
+            // v2.10.10 — মেনু আইকন অ্যাঙ্কর করা: বাম কিনারা
+            // ৮dp-তে (১/Q-র উপরে) — বাম প্যাডিং ২dp ফিক্সড
+            // (উপরে anchoredSpacing দেখো)।
             // v2.7.52 (1) — মেনু আইকন toolbarIconSizeDp() আকারে;
             // বাটনের বাম কিনারা ৬dp-ই থাকে, আইকনের বাম প্যাডিং
-            // এখন uniformSpacing থেকে (v2.10.9 (5))।
+            // এখন anchoredSpacing থেকে (v2.10.10 — ২dp ফিক্সড)।
             // v2.7.52-MENU-ICON-SCALE
             val menuIconDp = toolbarIconSizeDp()
             val menuPadV = (32 - menuIconDp) / 2
@@ -1414,6 +1427,19 @@ class NexaKeyboardService : InputMethodService() {
                 menuButton,
                 LinearLayout.LayoutParams(stripSideW, dp(32))
             )
+            // v2.10.10 — মাঝের টুলের ওভারলে সারি (টুলবারের
+            // সন্তান নয় — নিচে toolbarFrame-এ টুলবারের পরে
+            // যোগ হবে): S-চওড়া সেল, আইকন সেলের মাঝখানে।
+            // মেনু/মাইক আইকন অ্যাঙ্কর করা থাকায় প্রথম/শেষ
+            // সেল সাইড বাটনের ভেতরে ঢুকে যায় (৩৬০dp-এ
+            // প্রথম সেল ৩৭.৯–৭৭.৮dp, মেনু বাটন ৬–৫৪dp)।
+            // ব্যাকগ্রাউন্ড নেই — নিচের টুলবারের রংই দেখায়
+            // (ড্র্যাগের হাইলাইটও), উচ্চতা টুলবারের মতোই ৩২dp।
+            val toolsRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            toolbarToolsRowView = toolsRow
             for (item in toolbarOrder) {
                 val type = toolbarItemType(item) ?: continue
                 val iconRes = toolbarItemIconRes(item)
@@ -1441,7 +1467,7 @@ class NexaKeyboardService : InputMethodService() {
                         true
                     }
                 }
-                toolbar.addView(
+                toolsRow.addView(
                     view,
                     LinearLayout.LayoutParams(0, dp(32), 1f)
                 )
@@ -1679,8 +1705,9 @@ class NexaKeyboardService : InputMethodService() {
             val micButton = makeToolbarIconButton(R.drawable.ic_mic_big, 0) { toggleVoiceTyping() }
             // v2.10.8 — মাইক বাটনের ডান কিনারা W-৬dp = "০"-র
             // ডান কিনারা (টুলবারের ২dp সাইড ইনসেট)।
-            // v2.10.9 (5) — মাইক আইকন (৩০dp) বাটনের ভেতরে
-            // বামে সরে — সমান-দূরত্বের প্যাডিং (উপরে দেখো)।
+            // v2.10.10 — মাইক আইকন অ্যাঙ্কর করা: ডান কিনারা
+            // W−৮dp-তে (০-র উপরে) — বাম প্যাডিং ১৬dp ফিক্সড
+            // (উপরে anchoredSpacing দেখো)।
             micButton.setPadding(micPadLeftPx, dp(0), dp(48) - micPadLeftPx - dp(30), dp(0))
             micButton.setOnLongClickListener {
                 cancelVoiceTyping()
@@ -1728,6 +1755,22 @@ class NexaKeyboardService : InputMethodService() {
                         FrameLayout.LayoutParams.WRAP_CONTENT
                     )
                 )
+                // v2.10.10 — মাঝের টুলের ওভারলে সারি: টুলবারের
+                // পরে (উপরে) বসে, তাই প্রথম/শেষ টুলের সেল
+                // মেনু/মাইক বাটনের সাথে ওভারল্যাপ করা জায়গায়
+                // টুল আইকনের টাচ জেতে (ওই জায়গায় সাইড
+                // বাটনের শুধু খালি প্যাডিং থাকে — আইকন
+                // (মেনু ৮–২৮dp, মাইক W−৩৮–W−৮dp) সেলের
+                // বাইরে, ঢাকা পড়ে না)। ড্র্যাগ লিসনার
+                // center-এর ধাঁচে (v.x অফসেট)।
+                addView(
+                    toolsRow,
+                    FrameLayout.LayoutParams(toolsRowWidthPx, dp(32)).apply {
+                        leftMargin = toolsRowLeftPx
+                        gravity = Gravity.TOP or Gravity.START
+                    }
+                )
+                toolsRow.setOnDragListener { v, event -> onToolbarDrag(event, v.x) }
                 addView(toolbarDragIndicator)
             }
 
@@ -1748,9 +1791,9 @@ class NexaKeyboardService : InputMethodService() {
             // দুই পাশে সমান ইনসেট বলে ভেতরের প্রতিসাম্য
             // অপরিবর্তিত — মেনু/মাইক বাটনের চওড়া (৪৮dp)
             // একটুও বদলায়নি, শুধু মাঝের টুলগুলো মোট ৪dp
-            // সরু হলো (ওজন-ভাগে)। v2.10.9 (5) — ভেতরের
-            // দূরত্ব এখন সবাই সমান (মেনু→প্রথম টুল =
-            // শেষ টুল→মাইক = মাঝের ফাঁক)।
+            // সরু হলো (ওজন-ভাগে)। v2.10.10 — ভেতরের দূরত্ব
+            // এখন সবাই সমান, প্রান্ত অ্যাঙ্কর করা (মেনু
+            // আইকন ১/Q-র উপরে, মাইক আইকন ০-র উপরে)।
             root.addView(
                 toolbarFrame,
                 LinearLayout.LayoutParams(
@@ -3925,8 +3968,12 @@ class NexaKeyboardService : InputMethodService() {
      *  (index 0-তে) বসবে না। */
     private fun toolbarDropTarget(dropX: Float): Int {
         var insertAt = toolbarOrder.size
+        // v2.10.10 — টুল ভিউগুলো এখন ওভারলে সারির সন্তান,
+        // তাই child.x সারির ভেতরের; টুলবার-কোঅর্ডিনেটে
+        // আনতে সারির x যোগ করো (dropX টুলবার-কোঅর্ডিনেটে)।
+        val toolsRowX = toolbarToolsRowView?.x ?: 0f
         for ((idx, child) in toolbarButtonViews.values.withIndex()) {
-            if (dropX < child.x + child.width / 2f) {
+            if (dropX < toolsRowX + child.x + child.width / 2f) {
                 insertAt = idx
                 break
             }
@@ -3942,13 +3989,16 @@ class NexaKeyboardService : InputMethodService() {
     private fun toolbarIndicatorX(insertAt: Int): Int? {
         val children = toolbarButtonViews.values.toList()
         if (children.isEmpty()) return null
+        // v2.10.10 — toolbarDropTarget-এর মতোই: টুলের x
+        // সারির ভেতরের, ফ্রেম/টুলবার-কোঅর্ডিনেটে সারির x যোগ করো।
+        val toolsRowX = toolbarToolsRowView?.x ?: 0f
         return when {
-            insertAt <= 0 -> children.first().x.toInt()
+            insertAt <= 0 -> (toolsRowX + children.first().x).toInt()
             insertAt >= children.size -> {
                 val last = children.last()
-                (last.x + last.width).toInt()
+                (toolsRowX + last.x + last.width).toInt()
             }
-            else -> children[insertAt].x.toInt()
+            else -> (toolsRowX + children[insertAt].x).toInt()
         }
     }
 
@@ -8361,6 +8411,11 @@ class NexaKeyboardService : InputMethodService() {
         for (view in toolbarButtonViews.values) {
             view.visibility = if (showCenter) View.GONE else View.VISIBLE
         }
+        // v2.10.10 — মাঝের টুলের ওভারলে সারিটাও টুলগুলোর
+        // সাথেই লুকায়/দেখায় (সাজেশন/ভয়েস সেন্টার দেখা
+        // গেলে সারি GONE — নইলে খালি সারি টুলবারের উপরে
+        // থেকে টাচ আটকাতে পারে)।
+        toolbarToolsRowView?.visibility = if (showCenter) View.GONE else View.VISIBLE
         // v2.7.24 (১) — v2.7.23-এর weight-1f বদলটা তুলে দেওয়া
         // হলো: no-input মেসেজ আর ভয়েস ইউনিটে নয় — center-এর
         // voiceNoInputView-এ এক লাইনে, মাঝখানে দেখায়; মেনু/
