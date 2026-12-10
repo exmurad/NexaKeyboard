@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.10.11 (8) — Hold keys for symbol (Settings row):
+         a keycap with a small asterisk "*" peeking out above
+         its top edge — the hidden symbol a long-press reveals.
+         Distinct from ic_keycap (filled keycap ring + diamond
+         in the corner), ic_askai ("?"), ic_keyboard_alert
+         (keyboard + "!"), ic_keyboard_add (keyboard + "+")
+         and ic_crop_square (plain square outline): this keycap
+         is a stroked rounded rect, wider than tall, with the
+         asterisk floating above it. Monochrome #000000, tinted
+         at runtime like the other Settings icons. 24dp. -->
+    <!-- Keycap: stroked rounded rect, x 4-20, y 10-21, radius 2.5 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6.5,10 H17.5 A2.5,2.5 0 0 1 20,12.5 V18.5 A2.5,2.5 0 0 1 17.5,21 H6.5 A2.5,2.5 0 0 1 4,18.5 V12.5 A2.5,2.5 0 0 1 6.5,10 Z" />
+    <!-- Asterisk "*" above the keycap, centre (12, 5.5):
+         vertical + two diagonals, 6 arms -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M12,2 V9 M8.9,3.7 L15.1,7.3 M15.1,3.7 L8.9,7.3" />
+</vector>

@@ -634,9 +634,12 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
+                    <!-- v2.10.11 — fixed 32dp header (same as the
+                         Learned header below): the title baseline
+                         must not move when switching tabs. -->
                     <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="32dp"
                         android:layout_marginTop="20dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -649,20 +652,6 @@
                             android:textColor="#A3B4C2"
                             android:textSize="14sp" />
 
-                        <TextView
-                            android:id="@+id/text_wb_count_dict"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_segment_selected"
-                            android:paddingTop="2dp"
-                            android:paddingBottom="2dp"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
-                            android:text="0"
-                            android:textColor="#FFFFFF"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
                         <LinearLayout
                             android:id="@+id/row_wb_add"
                             android:layout_width="wrap_content"
@@ -672,8 +661,8 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingTop="6dp"
-                            android:paddingBottom="6dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
                             android:paddingStart="12dp"
                             android:paddingEnd="12dp">
 
@@ -760,9 +749,12 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
+                    <!-- v2.10.11 — fixed 32dp header (same as the
+                         Shortcuts header above): the title baseline
+                         must not move when switching tabs. -->
                     <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="32dp"
                         android:layout_marginTop="20dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -775,16 +767,6 @@
                             android:textColor="#A3B4C2"
                             android:textSize="14sp" />
 
-                        <TextView
-                            android:id="@+id/text_wb_see_all_learned"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:text="See all 0"
-                            android:textColor="#8FB8D8"
-                            android:textSize="14sp"
-                            android:visibility="gone" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -2351,7 +2333,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Small symbols"
-                                android:src="@drawable/ic_keycap"
+                                android:src="@drawable/ic_key_hold_symbol"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout
@@ -2667,7 +2649,7 @@ Check your internet connection — voice typing needs it."
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Auto-correction"
-                                android:src="@drawable/ic_rewrite"
+                                android:src="@drawable/ic_autocorrect"
                                 android:tint="#FFFFFF" />
 
                             <LinearLayout

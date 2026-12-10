@@ -1484,7 +1484,9 @@ class NexaKeyboardService : InputMethodService() {
             val center = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                visibility = View.GONE
+                // v2.10.11 (1) — INVISIBLE, GONE নয়: লুকানো
+                // অবস্থাতেও ওজন ১f ধরে রাখে, মাইক ডানে থাকে।
+                visibility = View.INVISIBLE
             }
             toolbarCenterView = center
             val suggestionsBox = LinearLayout(this).apply {
@@ -1671,10 +1673,12 @@ class NexaKeyboardService : InputMethodService() {
             toolbar.addView(
                 center,
                 // v2.7.40 (3) — সেন্টার ওজন ১f: টুল দেখা গেলে
-                // সেন্টার GONE, আর সেন্টার দেখা গেলে টুলগুলো
-                // GONE — তাই দেখা অবস্থায় সেন্টারই একমাত্র
-                // ওজন-ভিউ, মাঝের পুরো চওড়া পায় (ওজনের
-                // মানের উপর নির্ভর করে না)।
+                // সেন্টার INVISIBLE (v2.10.11 (1) — GONE নয়:
+                // GONE হলে ওজন মরে মাইক মেনুর পাশে চলে আসে,
+                // v2.10.10-এর রিগ্রেশন), আর সেন্টার দেখা গেলে
+                // টুলগুলো GONE — তাই দেখা অবস্থায় সেন্টারই
+                // একমাত্র ওজন-ভিউ, মাঝের পুরো চওড়া পায়
+                // (ওজনের মানের উপর নির্ভর করে না)।
                 LinearLayout.LayoutParams(0, dp(32), 1f)
             )
             center.setOnDragListener { v, event -> onToolbarDrag(event, v.x) }
@@ -8422,7 +8426,15 @@ class NexaKeyboardService : InputMethodService() {
         // মাইক ফিক্সড ৪৮dp করে (v2.7.43 (6)) — বাটন দুটো আর
         // নড়ে না। no-input অবস্থায় ভয়েস ইউনিট GONE
         // (ক্যানসেল করার কিছু নেই — সেশন শেষ)।
-        center.visibility = if (showCenter) View.VISIBLE else View.GONE
+        // v2.10.11 (1) — টুল দেখা গেলে সেন্টার INVISIBLE,
+        // GONE নয়: GONE হলে ওজন-ভিউ জায়গা ছাড়ে আর মাইক
+        // বাটন (৪৮dp) মেনু বাটনের পাশে (৫৪dp-তে) চলে আসে —
+        // v2.10.10-এ মাঝের টুল ওভারলে সারিতে যাওয়ার পর
+        // এটাই মাইক-রিগ্রেশনের কারণ ছিল (ফোনে নিশ্চিত,
+        // 10 Dec 2026)। INVISIBLE অবস্থায় সেন্টার জায়গা
+        // ধরে রাখে (আঁকে না, টাচও নেয় না), মাইক ডান
+        // কিনারায় (W−৬dp) থাকে।
+        center.visibility = if (showCenter) View.VISIBLE else View.INVISIBLE
         suggestionsContainerView?.visibility =
             if (state == StripState.SUGGESTIONS && dictCenterSlot == null) View.VISIBLE else View.GONE
         // v2.7.24 (২) — ডিকশনারি এন্ট্রি থাকলে ৩-স্লট বক্সের

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.10.11 (7) — Auto-correction (Settings row): capital "A"
+         whose crossbar IS a checkmark — the correction itself.
+         Distinct from ic_rewrite (circular arrows + text lines,
+         kept for the keyboard Rewrite tool), ic_grammar
+         (document + magnifier + check), ic_done_check (plain
+         check) and ic_text_fields (T glyphs) — no other icon
+         has a bare letter "A". Monochrome #000000, tinted at
+         runtime like the other Settings icons. 24dp. -->
+    <!-- "A" legs: apex (12, 4.5), feet (5.5, 20) and (18.5, 20) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.5,20 L12,4.5 L18.5,20" />
+    <!-- Checkmark as the crossbar: (8.3, 15) -> (11, 17.8) -> (15.8, 12.2) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.3,15 L11,17.8 L15.8,12.2" />
+</vector>

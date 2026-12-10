@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.7.0 — Selected segment pill (Hazari-style): darker than the
-     track (bg_segment_track), so the chosen option stands out. -->
+<!-- v2.7.0 — Selected segment pill (Hazari-style).
+     v2.10.11 (Murad, 10 Dec 2026): medium grey #64748B — the
+     near-black #0F172A was disliked; still clearly distinct
+     from the #253C4A track. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#0F172A" />
+    <solid android:color="#64748B" />
     <corners android:radius="10dp" />
 </shape>

@@ -443,12 +443,12 @@ class MainActivity : AppCompatActivity() {
      *  list live (same case-insensitive matching as the See-all
      *  page); segmented Shortcuts | Learned tabs show one list
      *  at a time (default Shortcuts). Every See-all shows the
-     *  actual count; the Shortcuts header has a count pill +
-     *  small green + Add. Main-tab rows have NO Edit/Delete —
+     *  actual count; the Shortcuts header has a small green
+     *  + Add (no count pill — v2.10.11). Main-tab rows have NO Edit/Delete —
      *  rows just accumulate; Edit/Delete live only on the
      *  See-all full page (wordBank*Row showActions = false here).
      *  Row icons: tag for shortcuts, open book for learned
-     *  (the old muted dot is gone). 4-row cap, alphabetical
+     *  (the old muted dot is gone). 5-row cap (v2.10.11), alphabetical
      *  sorting, keepScrollInBox inner scroll — all as before. */
     private fun refreshWordBank() {
         val q = wbQuery.trim().lowercase()
@@ -475,13 +475,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.layout_wb_section_learned).visibility =
             if (wbTab == "learned") View.VISIBLE else View.GONE
 
-        // --- Shortcuts (count pill = TOTAL count, always). ---
+        // --- Shortcuts. ---
         // v2.8.9 — অক্ষর অনুযায়ী সাজানো (Murad, 8 Dec): আগের
         // অক্ষর প্রথমে, পরের অক্ষর শেষে (case-insensitive;
         // সংখ্যা অক্ষরের আগে)। শুধু দেখানো ক্রম — স্টোরেজ বদলায় না।
         val entries = SettingsStore.dictionaryEntries(this)
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.shortcut })
-        findViewById<TextView>(R.id.text_wb_count_dict).text = entries.size.toString()
         val shownDict = entries.filter { q.isEmpty() ||
             it.shortcut.lowercase().contains(q) || it.word.lowercase().contains(q) }
         val dictContainer = findViewById<LinearLayout>(R.id.layout_wordbank_dictionary)
@@ -490,7 +489,7 @@ class MainActivity : AppCompatActivity() {
             dictContainer.addView(wordBankEmptyText(
                 if (q.isEmpty()) "No shortcuts yet." else "No matches found."))
         } else {
-            shownDict.take(4).forEachIndexed { i, e ->
+            shownDict.take(5).forEachIndexed { i, e ->
                 if (i > 0) dictContainer.addView(wordBankDivider())
                 dictContainer.addView(wordBankShortcutRow(e.shortcut, e.word, false))
             }
@@ -499,13 +498,13 @@ class MainActivity : AppCompatActivity() {
         // v2.10.4 — XML-এ nestedScrollingEnabled দিলে ইনফ্লেশনে ক্র্যাশ (লাইন ২৬২); কোডে সেট করা।
         dictScroll.isNestedScrollingEnabled = false
         keepScrollInBox(dictScroll)
-        val dictRows = shownDict.size.coerceAtMost(4)
+        val dictRows = shownDict.size.coerceAtMost(5)
         dictScroll.layoutParams.height = if (shownDict.isEmpty()) wbDp(42)
         else dictRows * wbDp(32) + (dictRows - 1) * wbDp(1)
         dictScroll.requestLayout()
-        // See-all bottom row: only when more matches than the 4 shown.
+        // See-all bottom row: only when more matches than the 5 shown.
         findViewById<View>(R.id.row_wb_see_all_dict).visibility =
-            if (shownDict.size > 4) View.VISIBLE else View.GONE
+            if (shownDict.size > 5) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.text_wb_see_all_dict).text =
             "See all ${shownDict.size} shortcuts"
 
@@ -520,7 +519,7 @@ class MainActivity : AppCompatActivity() {
                 if (q.isEmpty()) "No learned words yet — long-press a + word from suggestion."
                 else "No matches found."))
         } else {
-            shownLearned.take(4).forEachIndexed { i, w ->
+            shownLearned.take(5).forEachIndexed { i, w ->
                 if (i > 0) learnedContainer.addView(wordBankDivider())
                 learnedContainer.addView(wordBankRow(w, false))
             }
@@ -528,7 +527,7 @@ class MainActivity : AppCompatActivity() {
         val learnedScroll = findViewById<NestedScrollView>(R.id.scroll_wordbank_learned)
         learnedScroll.isNestedScrollingEnabled = false
         keepScrollInBox(learnedScroll)
-        val learnedRows = shownLearned.size.coerceAtMost(4)
+        val learnedRows = shownLearned.size.coerceAtMost(5)
         // v2.10.7 — the empty box wraps its content now (was a
         // fixed 42dp, which clipped even one line): the message
         // may run to two lines and must never be cut off.
@@ -536,13 +535,10 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         else learnedRows * wbDp(32) + (learnedRows - 1) * wbDp(1)
         learnedScroll.requestLayout()
-        // Header link + bottom row both carry the count (never plain "See all").
-        findViewById<TextView>(R.id.text_wb_see_all_learned).apply {
-            visibility = if (shownLearned.size > 4) View.VISIBLE else View.GONE
-            text = "See all ${shownLearned.size}"
-        }
+        // Bottom row carries the count (never plain "See all");
+        // the header "See all N" link is gone (v2.10.11).
         findViewById<View>(R.id.row_wb_see_all_learned).visibility =
-            if (shownLearned.size > 4) View.VISIBLE else View.GONE
+            if (shownLearned.size > 5) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.text_wb_see_all_learned_row).text =
             "See all ${shownLearned.size} words"
         // Keep the separate full page in sync when the tab's data
@@ -919,8 +915,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    // One learned word: book icon + word (15sp). The row is 32dp
-    // tall (the delete box's tap zone, v2.10.6). showActions =
+    // One learned word: book icon + word (16sp = Manage row
+    // titles, v2.10.11). The row is explicitly 32dp tall — the
+    // scroll-height formula (rows * 32dp) only matches if the row
+    // really is 32dp; before, wrap_content rows were ~20dp and the
+    // card showed an empty band under the last row (v2.10.11).
+    // showActions =
     // false on the main tab (Murad, 10 Dec 2026 — no Edit/Delete
     // there, rows just accumulate); true on the See-all page,
     // where the boxed ✕ deletes (Undo bar).
@@ -928,12 +928,15 @@ class MainActivity : AppCompatActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(32)
+            )
             setPadding(wbDp(16), 0, if (showActions) 0 else wbDp(16), 0)
             addView(wordBankBookIcon())
             addView(TextView(this@MainActivity).apply {
                 this.text = text
                 setTextColor(Color.WHITE)
-                textSize = 15f
+                textSize = 16f
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
@@ -951,12 +954,18 @@ class MainActivity : AppCompatActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // v2.10.11 — explicit 32dp height (see wordBankRow):
+            // 16sp text like the Manage titles, and the row really
+            // is 32dp so the scroll-height formula leaves no gap.
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(32)
+            )
             setPadding(wbDp(16), 0, if (showActions) 0 else wbDp(16), 0)
             addView(wordBankTagIcon())
             addView(TextView(this@MainActivity).apply {
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
-                textSize = 15f
+                textSize = 16f
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
@@ -1182,9 +1191,6 @@ class MainActivity : AppCompatActivity() {
             openWordBankSub("dict", wbQuery)
         }
         findViewById<View>(R.id.row_wb_see_all_learned).setOnClickListener {
-            openWordBankSub("learned", wbQuery)
-        }
-        findViewById<TextView>(R.id.text_wb_see_all_learned).setOnClickListener {
             openWordBankSub("learned", wbQuery)
         }
         // v2.10.8 — Dictionary Backup & Restore (Murad,
