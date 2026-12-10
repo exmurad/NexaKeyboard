@@ -1762,7 +1762,7 @@ Check your internet connection — voice typing needs it."
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_dark_panel"
+                        android:background="@drawable/bg_account_row"
                         android:orientation="vertical">
 
                         <LinearLayout
@@ -2683,6 +2683,236 @@ Check your internet connection — voice typing needs it."
                                 android:src="@drawable/ic_chevron_right"
                                 android:tint="#FFFFFF" />
                         </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
+                            android:id="@+id/row_vibration"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Keypress vibration"
+                                android:src="@drawable/ic_vibration"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Keypress vibration"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_vibration"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Light"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
+                            android:id="@+id/row_keypress_sound"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Keypress sound"
+                                android:src="@drawable/ic_keypress_sound"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Keypress sound"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_keypress_sound"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Off"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <Switch
+                                android:id="@+id/switch_keypress_sound"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="false"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
+                        </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
+                            android:id="@+id/row_long_press_delay"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Long-press delay"
+                                android:src="@drawable/ic_long_press"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Long-press delay"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_long_press_delay"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Medium"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
+                        </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
+                            android:id="@+id/row_glide_typing"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Glide typing"
+                                android:src="@drawable/ic_glide"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Glide typing"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:id="@+id/text_sub_glide_typing"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="On"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <Switch
+                                android:id="@+id/switch_glide_typing"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- v2.7.41 (3) — Tone সেকশন তোলা: মোড এখন কীবোর্ডের
@@ -2961,6 +3191,46 @@ Check your internet connection — voice typing needs it."
                         </LinearLayout>
                     </LinearLayout>
 
+                    <!-- Keypress vibration (v2.10.12) -->
+                    <LinearLayout
+                        android:id="@+id/block_vibration"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
+                        <LinearLayout
+                            android:id="@+id/segment_vibration"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- Long-press delay (v2.10.12) -->
+                    <LinearLayout
+                        android:id="@+id/block_long_press_delay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <!-- v2.8.3 — option rows, filled in code by
+                             setupOptionRows — same card style as the
+                             Settings list, no more segments. -->
+                        <LinearLayout
+                            android:id="@+id/segment_long_press_delay"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
                     <!-- Gemini API key — v2.10.3 Option 1 (Murad):
                          active key large card on top (green edge +
                          ACTIVE pill), other keys as compact rows,
@@ -3040,6 +3310,24 @@ Check your internet connection — voice typing needs it."
 
                         <LinearLayout
                             android:id="@+id/layout_account"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                    <!-- v2.10.12 (2) — Purchase page (packages +
+                         payment): the whole page is built in code
+                         (refreshPurchaseUi) into layout_purchase
+                         below — same pattern as layout_account. -->
+                    <LinearLayout
+                        android:id="@+id/block_purchase"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/layout_purchase"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical" />

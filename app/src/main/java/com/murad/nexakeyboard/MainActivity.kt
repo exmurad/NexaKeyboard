@@ -258,7 +258,9 @@ class MainActivity : AppCompatActivity() {
         R.id.block_key_font_size, R.id.block_keyboard_height,
         R.id.block_theme_preset, R.id.block_key_colour,
         R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key,
-        R.id.block_ai_writing_mode, R.id.block_account
+        R.id.block_ai_writing_mode, R.id.block_account,
+        R.id.block_vibration, R.id.block_long_press_delay,
+        R.id.block_purchase
     )
 
     private fun openSettingsSub(blockId: Int, title: String) {
@@ -345,6 +347,19 @@ class MainActivity : AppCompatActivity() {
         val en = if (SettingsStore.autocorrectEnglish(this)) "on" else "off"
         findViewById<TextView>(R.id.text_sub_autocorrect).text =
             "Bangla $bn · English $en"
+        // v2.10.12 (5) — Typing rows: vibration / sound /
+        // long-press delay / glide typing (Worker B reads the
+        // same keys; defaults match the task exactly).
+        val vib = SettingsStore.prefs(this).getString("vibration_mode", "light") ?: "light"
+        findViewById<TextView>(R.id.text_sub_vibration).text =
+            vib.replaceFirstChar { it.uppercase() }
+        findViewById<TextView>(R.id.text_sub_keypress_sound).text =
+            if (SettingsStore.prefs(this).getBoolean("keypress_sound", false)) "On" else "Off"
+        val lpd = SettingsStore.prefs(this).getString("long_press_delay", "medium") ?: "medium"
+        findViewById<TextView>(R.id.text_sub_long_press_delay).text =
+            lpd.replaceFirstChar { it.uppercase() }
+        findViewById<TextView>(R.id.text_sub_glide_typing).text =
+            if (SettingsStore.prefs(this).getBoolean("glide_typing", true)) "On" else "Off"
         val activeKey = SettingsStore.apiKeys(this).firstOrNull { it.active }
         findViewById<TextView>(R.id.text_sub_api_key).text =
             activeKey?.name ?: "No key added"
@@ -1090,6 +1105,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_autocorrect).setOnClickListener {
             openSettingsSub(R.id.block_autocorrect, "Auto-correction")
         }
+        // v2.10.12 (5) — Typing selector rows open their sub-page.
+        findViewById<LinearLayout>(R.id.row_vibration).setOnClickListener {
+            openSettingsSub(R.id.block_vibration, "Keypress vibration")
+        }
+        findViewById<LinearLayout>(R.id.row_long_press_delay).setOnClickListener {
+            openSettingsSub(R.id.block_long_press_delay, "Long-press delay")
+        }
         findViewById<LinearLayout>(R.id.row_api_key).setOnClickListener {
             openSettingsSub(R.id.block_api_key, "Gemini API key")
         }
@@ -1141,9 +1163,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         // v2.10.5 — Home quick actions (mockup).
+        // v2.10.12 (2) — Upgrade opens the purchase page now
+        // (packages + payment live there); the Account page has
+        // no offers any more.
         findViewById<Button>(R.id.home_btn_upgrade).setOnClickListener {
             showPage(3)
-            openSettingsSub(R.id.block_account, "Account")
+            openSettingsSub(R.id.block_purchase, "Upgrade")
+            refreshPurchaseUi()
         }
         findViewById<LinearLayout>(R.id.home_tile_writing).setOnClickListener {
             showPage(3)
@@ -1394,6 +1420,38 @@ class MainActivity : AppCompatActivity() {
             refreshSettingsRows()
         }
 
+        // v2.10.12 (5) — Keypress vibration as option rows
+        // (Off / Light / Medium; default Light). Worker B reads
+        // the same "vibration_mode" key.
+        setupOptionRows(
+            findViewById(R.id.segment_vibration),
+            listOf(
+                Triple("off", "Off", "No vibration"),
+                Triple("light", "Light", "Gentle vibration"),
+                Triple("medium", "Medium", "Stronger vibration")
+            ),
+            SettingsStore.prefs(this).getString("vibration_mode", "light") ?: "light"
+        ) { v ->
+            SettingsStore.prefs(this).edit().putString("vibration_mode", v).apply()
+            refreshSettingsRows()
+        }
+
+        // v2.10.12 (5) — Long-press delay as option rows
+        // (Short / Medium / Long; default Medium). Worker B reads
+        // the same "long_press_delay" key.
+        setupOptionRows(
+            findViewById(R.id.segment_long_press_delay),
+            listOf(
+                Triple("short", "Short", "Faster long-press"),
+                Triple("medium", "Medium", "Default delay"),
+                Triple("long", "Long", "Slower long-press")
+            ),
+            SettingsStore.prefs(this).getString("long_press_delay", "medium") ?: "medium"
+        ) { v ->
+            SettingsStore.prefs(this).edit().putString("long_press_delay", v).apply()
+            refreshSettingsRows()
+        }
+
         // v2.8.5 — AI Writing Mode as option rows: the same three
         // choices as the keyboard's Mode panel, writing the same
         // SettingsStore.tone the keyboard reads.
@@ -1423,6 +1481,26 @@ class MainActivity : AppCompatActivity() {
         swShowKeyAlts.isChecked = SettingsStore.showKeyAlts(this)
         swShowKeyAlts.setOnCheckedChangeListener { _, checked ->
             SettingsStore.setShowKeyAlts(this, checked)
+        }
+
+        // v2.10.12 (5) — Keypress sound (default: off). Worker B
+        // reads the same "keypress_sound" key.
+        val swKeypressSound = findViewById<Switch>(R.id.switch_keypress_sound)
+        swKeypressSound.isChecked =
+            SettingsStore.prefs(this).getBoolean("keypress_sound", false)
+        swKeypressSound.setOnCheckedChangeListener { _, checked ->
+            SettingsStore.prefs(this).edit().putBoolean("keypress_sound", checked).apply()
+            refreshSettingsRows()
+        }
+
+        // v2.10.12 (5) — Glide typing (default: on). Worker B
+        // reads the same "glide_typing" key.
+        val swGlideTyping = findViewById<Switch>(R.id.switch_glide_typing)
+        swGlideTyping.isChecked =
+            SettingsStore.prefs(this).getBoolean("glide_typing", true)
+        swGlideTyping.setOnCheckedChangeListener { _, checked ->
+            SettingsStore.prefs(this).edit().putBoolean("glide_typing", checked).apply()
+            refreshSettingsRows()
         }
 
         // ---------- 5. Theme presets ----------
@@ -1783,6 +1861,8 @@ class MainActivity : AppCompatActivity() {
     // signup); this remembers which one is shown. Default: login.
     private var accountShowSignup: Boolean = false
     private var accountMsgView: TextView? = null
+    // v2.10.12 (2) — the purchase page's own inline message line.
+    private var purchaseMsgView: TextView? = null
 
     private fun isValidAccountEmail(email: String): Boolean {
         val at = email.indexOf("@")
@@ -1791,6 +1871,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun accountMsg(text: String, ok: Boolean) {
         accountMsgView?.let {
+            it.text = text
+            it.setTextColor(Color.parseColor(if (ok) "#81C784" else "#FF8A80"))
+            it.visibility = View.VISIBLE
+        }
+    }
+
+    // v2.10.12 (1) — auth ERRORS as a popup dialog on top (above
+    // the keyboard), not in the inline line below the form: the
+    // inline line sits under the keyboard when it is open, so
+    // errors were invisible. Success / progress messages stay
+    // inline (accountMsg). The dialog has an OK button and is
+    // dismissible; showing it hides any stale inline progress
+    // text ("Logging in…") under the form.
+    private fun accountErrorPopup(text: String) {
+        accountMsgView?.visibility = View.GONE
+        purchaseMsgView?.visibility = View.GONE
+        AlertDialog.Builder(this)
+            .setTitle("Error")
+            .setMessage(text)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    // v2.10.12 (2) — the purchase page's inline message line
+    // (same role as accountMsg, but for the purchase page).
+    private fun purchaseMsg(text: String, ok: Boolean) {
+        purchaseMsgView?.let {
             it.text = text
             it.setTextColor(Color.parseColor(if (ok) "#81C784" else "#FF8A80"))
             it.visibility = View.VISIBLE
@@ -1979,20 +2086,20 @@ class MainActivity : AppCompatActivity() {
                     val pw = passInput.text.toString()
                     val cp = confirmInput.text.toString()
                     if (name.isEmpty()) {
-                        accountMsg("Enter your name", false); return@accountButton
+                        accountErrorPopup("Enter your name"); return@accountButton
                     }
                     if (!isValidAccountEmail(e)) {
-                        accountMsg("Enter a valid email", false); return@accountButton
+                        accountErrorPopup("Enter a valid email"); return@accountButton
                     }
                     if (ph.isEmpty()) {
-                        accountMsg("Enter your phone number", false); return@accountButton
+                        accountErrorPopup("Enter your phone number"); return@accountButton
                     }
                     if (pw.length < 6) {
-                        accountMsg("Password must be at least 6 characters", false)
+                        accountErrorPopup("Password must be at least 6 characters")
                         return@accountButton
                     }
                     if (pw != cp) {
-                        accountMsg("Passwords don't match", false); return@accountButton
+                        accountErrorPopup("Passwords don't match"); return@accountButton
                     }
                     accountMsg("Creating account…", true)
                     AuthRepository.signUp(this, e, pw, name, ph) { result ->
@@ -2002,9 +2109,9 @@ class MainActivity : AppCompatActivity() {
                                 refreshSettingsRows()
                                 accountMsg("Account created — logged in as $e", true)
                             }
-                            is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
+                            is AuthRepository.AuthResult.Fail -> accountErrorPopup(result.reason)
                             AuthRepository.AuthResult.AlreadyExists ->
-                                accountMsg("Account already exists — log in with your password", false)
+                                accountErrorPopup("Account already exists — log in with your password")
                             AuthRepository.AuthResult.NeedsEmailConfirmation -> {
                                 accountMsg(
                                     "Account created — check your email to confirm, then log in",
@@ -2022,7 +2129,7 @@ class MainActivity : AppCompatActivity() {
                 form.addView(accountButton("Continue with Google") {
                     val url = AuthRepository.googleAuthUrl()
                     if (url == null) {
-                        accountMsg("Server not set up yet", false); return@accountButton
+                        accountErrorPopup("Server not set up yet"); return@accountButton
                     }
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }.apply {
@@ -2064,11 +2171,11 @@ class MainActivity : AppCompatActivity() {
                     if (!isValidAccountEmail(e)) {
                         // ফোন নম্বর দিয়ে লগইন এখনো আসেনি —
                         // ইমেইল দিয়ে লগ ইন করতে হবে।
-                        accountMsg("Enter your email to log in — phone login isn't ready yet", false)
+                        accountErrorPopup("Enter your email to log in — phone login isn't ready yet")
                         return@accountButton
                     }
                     if (pw.length < 6) {
-                        accountMsg("Password must be at least 6 characters", false)
+                        accountErrorPopup("Password must be at least 6 characters")
                         return@accountButton
                     }
                     accountMsg("Logging in…", true)
@@ -2079,11 +2186,11 @@ class MainActivity : AppCompatActivity() {
                                 refreshSettingsRows()
                                 accountMsg("Logged in as $e", true)
                             }
-                            is AuthRepository.AuthResult.Fail -> accountMsg(result.reason, false)
+                            is AuthRepository.AuthResult.Fail -> accountErrorPopup(result.reason)
                             AuthRepository.AuthResult.AlreadyExists ->
-                                accountMsg("Account already exists — log in with your password", false)
+                                accountErrorPopup("Account already exists — log in with your password")
                             AuthRepository.AuthResult.NeedsEmailConfirmation ->
-                                accountMsg("Check your email to confirm, then log in", false)
+                                accountErrorPopup("Check your email to confirm, then log in")
                         }
                     }
                 }.apply {
@@ -2095,7 +2202,7 @@ class MainActivity : AppCompatActivity() {
                 form.addView(accountButton("Continue with Google") {
                     val url = AuthRepository.googleAuthUrl()
                     if (url == null) {
-                        accountMsg("Server not set up yet", false); return@accountButton
+                        accountErrorPopup("Server not set up yet"); return@accountButton
                     }
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }.apply {
@@ -2112,10 +2219,12 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener {
                         val e = emailInput.text.toString().trim()
                         if (!isValidAccountEmail(e)) {
-                            accountMsg("Enter your email above first", false); return@setOnClickListener
+                            accountErrorPopup("Enter your email above first"); return@setOnClickListener
                         }
                         accountMsg("Sending reset link…", true)
-                        AuthRepository.resetPassword(e) { ok, m -> accountMsg(m, ok) }
+                        AuthRepository.resetPassword(e) { ok, m ->
+                            if (ok) accountMsg(m, true) else accountErrorPopup(m)
+                        }
                     }
                 })
                 form.addView(TextView(this).apply {
@@ -2148,116 +2257,48 @@ class MainActivity : AppCompatActivity() {
             // v2.10.3 (item 9) — মেসেজ উপরে, লগ-আউট বাটনের
             // ঠিক নিচে — কীবোর্ড খোলা থাকলেও দেখা যায়।
             container.addView(msg)
+        }
+    }
 
-            // ----- Free trial -----
-            // v2.10.3 (item 10) — ট্রায়াল শেষ হয়ে গেলে এই
-            // সেকশনটাই (টাইটেল+কার্ড) দেখাবে না — শুধু তখনই
-            // দেখাবে যখন ট্রায়াল শুরু করা যাবে বা চলছে।
-            if (LicenseManager.isTrialAvailable(this) || LicenseManager.trialDaysLeft(this) > 0) {
-            container.addView(accountSectionTitle("FREE TRIAL"))
-            val trialCard = accountCard()
-            if (LicenseManager.isTrialAvailable(this)) {
-                trialCard.addView(accountText(
-                    "Try all AI features free for 7 days — no payment needed.",
-                    14f, "#97A8B4"))
-                trialCard.addView(accountButton("Start 7-day free trial") {
-                    if (LicenseManager.startTrial(this)) {
-                        refreshAccountUi()
-                        refreshSettingsRows()
-                        accountMsg("Free trial started — 7 days of AI features", true)
-                    } else {
-                        accountMsg("Free trial already used on this device", false)
-                    }
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = wbDp(12) }
-                })
-            } else {
-                trialCard.addView(accountText(
-                    "Your free trial is running — " +
-                    "${LicenseManager.trialDaysLeft(this)} day(s) left.",
-                    14f, "#97A8B4"))
-            }
-            container.addView(trialCard)
-            }
+    /** v2.10.12 (2) — Purchase sub-page (free trial +
+     *  packages + bKash/Nagad payment), built in code into
+     *  layout_purchase — same pattern as refreshAccountUi.
+     *  Moved out of the Account page: the Account page shows no
+     *  offers any more; Home's Upgrade button opens this page
+     *  instead. The trial section moved here too, so the Account
+     *  page keeps only the customer's own info (email, package,
+     *  expiry, log out) and the trial can still be started. */
+    private fun refreshPurchaseUi() {
+        val container = findViewById<LinearLayout>(R.id.layout_purchase)
+        container.removeAllViews()
+        purchaseMsgView = null
+        val msg = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 14f
+            setPadding(0, wbDp(12), 0, 0)
+        }
+        purchaseMsgView = msg
+        container.addView(msg)
 
-            // ----- Packages -----
-            container.addView(accountSectionTitle("PACKAGES"))
-            val packagesContainer = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = ContextCompat.getDrawable(
-                    this@MainActivity, R.drawable.bg_dark_panel
-                )
-            }
-            setupOptionRows(
-                packagesContainer,
-                LicenseManager.PACKAGES.map {
-                    Triple(it.id, "${it.name} — ৳${it.priceBdt}", it.blurb)
-                },
-                accountSelectedPackage
-            ) { v -> accountSelectedPackage = v }
-            container.addView(packagesContainer)
-
-            // ----- bKash / Nagad payment (manual TrxID, v2.10.2) -----
-            container.addView(accountSectionTitle("PAYMENT METHOD"))
-            val methodContainer = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = ContextCompat.getDrawable(
-                    this@MainActivity, R.drawable.bg_dark_panel
-                )
-            }
-            setupOptionRows(
-                methodContainer,
-                listOf(
-                    Triple("bkash", "bKash", "Personal — ${ServerConfig.BKASH_NUMBER}"),
-                    Triple("nagad", "Nagad", "Personal — ${ServerConfig.NAGAD_NUMBER}")
-                ),
-                accountSelectedMethod
-            ) { v ->
-                accountSelectedMethod = v
-                refreshAccountUi()
-            }
-            container.addView(methodContainer)
-            val methodLabel = LicenseManager.methodName(accountSelectedMethod)
-            container.addView(accountSectionTitle("PAY WITH ${methodLabel.uppercase()}"))
-            val payCard = accountCard()
-            val payNumber = if (accountSelectedMethod == "nagad")
-                ServerConfig.NAGAD_NUMBER else ServerConfig.BKASH_NUMBER
-            payCard.addView(accountText(
-                if (payNumber.isBlank()) {
-                    "Send money to this $methodLabel number: (number will be added soon)"
+        // ----- Free trial -----
+        // v2.10.3 (item 10) — ট্রায়াল শেষ হয়ে গেলে এই
+        // সেকশনটাই (টাইটেল+কার্ড) দেখাবে না — শুধু তখনই
+        // দেখাবে যখন ট্রায়াল শুরু করা যাবে বা চলছে।
+        if (LicenseManager.isTrialAvailable(this) || LicenseManager.trialDaysLeft(this) > 0) {
+        container.addView(accountSectionTitle("FREE TRIAL"))
+        val trialCard = accountCard()
+        if (LicenseManager.isTrialAvailable(this)) {
+            trialCard.addView(accountText(
+                "Try all AI features free for 7 days — no payment needed.",
+                14f, "#97A8B4"))
+            trialCard.addView(accountButton("Start 7-day free trial") {
+                if (LicenseManager.startTrial(this)) {
+                    refreshPurchaseUi()
+                    refreshAccountUi()
+                    refreshSettingsRows()
+                    purchaseMsg("Free trial started — 7 days of AI features", true)
                 } else {
-                    "Send money to this $methodLabel number: $payNumber"
-                }, 14f, "#97A8B4"))
-            val trxInput = EditText(this).apply {
-                hint = "$methodLabel transaction ID (TrxID)"
-                inputType = InputType.TYPE_CLASS_TEXT
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#97A8B4"))
-                // v2.10.3 — ডিফল্ট আন্ডারলাইন hint-এর উপর দিয়ে
-                // দাগ টানত; তুলে দিয়ে নিচে প্যাডিং দেওয়া হলো।
-                background = null
-                setPadding(0, wbDp(8), 0, wbDp(8))
-            }
-            payCard.addView(trxInput)
-            payCard.addView(accountButton("I have paid — submit TrxID") {
-                val def = LicenseManager.packageById(accountSelectedPackage)
-                if (def == null) {
-                    accountMsg("Choose a package first", false); return@accountButton
-                }
-                accountMsg("Submitting…", true)
-                LicenseManager.submitPayment(
-                    this, trxInput.text.toString(), accountSelectedPackage,
-                    accountSelectedMethod
-                ) { ok, m ->
-                    accountMsg(m, ok)
-                    if (ok) {
-                        trxInput.setText("")
-                        refreshAccountUi()
-                        accountMsg(m, ok)
-                    }
+                    accountErrorPopup("Free trial already used on this device")
                 }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -2265,36 +2306,128 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = wbDp(12) }
             })
-            payCard.addView(accountButton("Send TrxID via WhatsApp") {
-                val def = LicenseManager.packageById(accountSelectedPackage)
-                    ?: run { accountMsg("Choose a package first", false); return@accountButton }
-                val trx = trxInput.text.toString().trim()
-                val text = URLEncoder.encode(
-                    "NexaKeyboard ${def.name} package (৳${def.priceBdt}) — " +
-                    "$methodLabel TrxID: ${if (trx.isEmpty()) "(not entered yet)" else trx}",
-                    "UTF-8"
-                )
-                startActivity(Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse(whatsappLink(WHATSAPP_NUMBER) + "?text=$text")
-                ))
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = wbDp(8) }
-            })
-            container.addView(payCard)
-
-            // v2.10.8 — PENDING PAYMENTS section removed entirely
-            // (Murad, 10 Dec 2026): it never disappears on its own
-            // and is not needed — a customer with a payment problem
-            // contacts Murad on WhatsApp, and sees the package
-            // themselves once activated. The TrxID submit flow
-            // above and the Supabase `payments` submission
-            // (LicenseManager.submitPayment) are untouched — that
-            // is how Murad verifies payments.
+        } else {
+            trialCard.addView(accountText(
+                "Your free trial is running — " +
+                "${LicenseManager.trialDaysLeft(this)} day(s) left.",
+                14f, "#97A8B4"))
         }
+        container.addView(trialCard)
+        }
+
+        // ----- Packages -----
+        container.addView(accountSectionTitle("PACKAGES"))
+        val packagesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(
+                this@MainActivity, R.drawable.bg_dark_panel
+            )
+        }
+        setupOptionRows(
+            packagesContainer,
+            LicenseManager.PACKAGES.map {
+                Triple(it.id, "${it.name} — ৳${it.priceBdt}", it.blurb)
+            },
+            accountSelectedPackage
+        ) { v -> accountSelectedPackage = v }
+        container.addView(packagesContainer)
+
+        // ----- bKash / Nagad payment (manual TrxID, v2.10.2) -----
+        container.addView(accountSectionTitle("PAYMENT METHOD"))
+        val methodContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(
+                this@MainActivity, R.drawable.bg_dark_panel
+            )
+        }
+        setupOptionRows(
+            methodContainer,
+            listOf(
+                Triple("bkash", "bKash", "Personal — ${ServerConfig.BKASH_NUMBER}"),
+                Triple("nagad", "Nagad", "Personal — ${ServerConfig.NAGAD_NUMBER}")
+            ),
+            accountSelectedMethod
+        ) { v ->
+            accountSelectedMethod = v
+            refreshPurchaseUi()
+        }
+        container.addView(methodContainer)
+        val methodLabel = LicenseManager.methodName(accountSelectedMethod)
+        container.addView(accountSectionTitle("PAY WITH ${methodLabel.uppercase()}"))
+        val payCard = accountCard()
+        val payNumber = if (accountSelectedMethod == "nagad")
+            ServerConfig.NAGAD_NUMBER else ServerConfig.BKASH_NUMBER
+        payCard.addView(accountText(
+            if (payNumber.isBlank()) {
+                "Send money to this $methodLabel number: (number will be added soon)"
+            } else {
+                "Send money to this $methodLabel number: $payNumber"
+            }, 14f, "#97A8B4"))
+        val trxInput = EditText(this).apply {
+            hint = "$methodLabel transaction ID (TrxID)"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#97A8B4"))
+            // v2.10.3 — ডিফল্ট আন্ডারলাইন hint-এর উপর দিয়ে
+            // দাগ টানত; তুলে দিয়ে নিচে প্যাডিং দেওয়া হলো।
+            background = null
+            setPadding(0, wbDp(8), 0, wbDp(8))
+        }
+        payCard.addView(trxInput)
+        payCard.addView(accountButton("I have paid — submit TrxID") {
+            val def = LicenseManager.packageById(accountSelectedPackage)
+            if (def == null) {
+                accountErrorPopup("Choose a package first"); return@accountButton
+            }
+            purchaseMsg("Submitting…", true)
+            LicenseManager.submitPayment(
+                this, trxInput.text.toString(), accountSelectedPackage,
+                accountSelectedMethod
+            ) { ok, m ->
+                if (ok) {
+                    purchaseMsg(m, true)
+                    trxInput.setText("")
+                    refreshPurchaseUi()
+                    purchaseMsg(m, true)
+                } else {
+                    accountErrorPopup(m)
+                }
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = wbDp(12) }
+        })
+        payCard.addView(accountButton("Send TrxID via WhatsApp") {
+            val def = LicenseManager.packageById(accountSelectedPackage)
+                ?: run { accountErrorPopup("Choose a package first"); return@accountButton }
+            val trx = trxInput.text.toString().trim()
+            val text = URLEncoder.encode(
+                "NexaKeyboard ${def.name} package (৳${def.priceBdt}) — " +
+                "$methodLabel TrxID: ${if (trx.isEmpty()) "(not entered yet)" else trx}",
+                "UTF-8"
+            )
+            startActivity(Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse(whatsappLink(WHATSAPP_NUMBER) + "?text=$text")
+            ))
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = wbDp(8) }
+        })
+        container.addView(payCard)
+
+        // v2.10.8 — PENDING PAYMENTS section removed entirely
+        // (Murad, 10 Dec 2026): it never disappears on its own
+        // and is not needed — a customer with a payment problem
+        // contacts Murad on WhatsApp, and sees the package
+        // themselves once activated. The TrxID submit flow
+        // above and the Supabase `payments` submission
+        // (LicenseManager.submitPayment) are untouched — that
+        // is how Murad verifies payments.
     }
 
     /**

@@ -271,7 +271,7 @@ object LicenseManager {
         if (!ServerConfig.isConfigured) return "Free for now — server not set up yet"
         val pkg = storedPackage(context)
         return when (pkg) {
-            "lifetime" -> "Lifetime Premium ✓"
+            "lifetime" -> "Lifetime Premium"
             "insider" -> "Insider"
             "trial" -> {
                 val left = trialDaysLeft(context)

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.10.12 (5) — Glide typing (Settings row): a smooth
+         S-curve glide trail ending in an arrowhead — the finger
+         gliding across keys. Monochrome #000000, tinted white at
+         runtime like the other Settings icons. -->
+    <!-- Glide trail -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M3,17 C7,17 7,7 12,7 C17,7 17,15 21,15" />
+    <!-- Arrowhead at the end of the trail -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,12 L21,15 L18,18" />
+</vector>

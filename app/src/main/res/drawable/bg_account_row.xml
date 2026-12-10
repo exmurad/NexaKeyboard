@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.10.12 (4) — Settings Account row accent: green left edge,
+     same dark card body as bg_api_key_card. Same construction as
+     bg_api_key_card_active.xml (5dp green strip #43A047 + #334A58
+     body, 16dp corners — the dark layer's left corners are rounded
+     11dp, i.e. 16dp minus the 5dp strip, so the strip follows the
+     card's rounded corner as one integrated band). Applied to the
+     card that holds the Account row in Settings. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#43A047" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+    <item android:left="5dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#334A58" />
+            <corners
+                android:topLeftRadius="11dp"
+                android:bottomLeftRadius="11dp"
+                android:topRightRadius="16dp"
+                android:bottomRightRadius="16dp" />
+        </shape>
+    </item>
+</layer-list>

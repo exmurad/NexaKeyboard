@@ -41,6 +41,12 @@ import org.json.JSONArray
  *                      (v2.7.13 (১): word frequency, top 300)
  *  learned_bigrams     String, JSON array of {"p": prev, "n": next,
  *                      "c": count} (v2.7.13 (১): next-word, top 300)
+ *  vibration_mode      String: "off" | "light" | "medium", default "light"
+ *                      (v2.10.12 (5): keypress vibration)
+ *  keypress_sound      Boolean, default false (v2.10.12 (6))
+ *  long_press_delay    String: "short" | "medium" | "long", default
+ *                      "medium" (v2.10.12 (7): 250ms / 400ms / 650ms)
+ *  glide_typing        Boolean, default true (v2.10.12 (14))
  */
 object SettingsStore {
 
@@ -370,6 +376,37 @@ object SettingsStore {
     fun setShowKeyAlts(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("show_key_alts", enabled).apply()
     }
+
+    /** v2.10.12 (5) — কি-চাপের ভাইব্রেশন: "off" | "light" |
+     *  "medium", ডিফল্ট "light" (চালু)। অচেনা মান থাকলে "light"। */
+    fun vibrationMode(context: Context): String {
+        val v = prefs(context).getString("vibration_mode", "light") ?: "light"
+        return if (v in listOf("off", "light", "medium")) v else "light"
+    }
+
+    /** v2.10.12 (6) — কি-চাপের শব্দ: ডিফল্ট বন্ধ। */
+    fun isKeypressSoundEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("keypress_sound", false)
+
+    /** v2.10.12 (7) — লং-প্রেসের সময়: "short" | "medium" |
+     *  "long", ডিফল্ট "medium"। অচেনা মান থাকলে "medium"। */
+    fun longPressDelay(context: Context): String {
+        val v = prefs(context).getString("long_press_delay", "medium") ?: "medium"
+        return if (v in listOf("short", "medium", "long")) v else "medium"
+    }
+
+    /** v2.10.12 (7) — লং-প্রেসের সময় মিলিসেকেন্ডে:
+     *  short 250ms / medium 400ms / long 650ms। */
+    fun longPressDelayMs(context: Context): Long =
+        when (longPressDelay(context)) {
+            "short" -> 250L
+            "long" -> 650L
+            else -> 400L
+        }
+
+    /** v2.10.12 (14) — গ্লাইড টাইপিং: ডিফল্ট চালু। */
+    fun isGlideTypingEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("glide_typing", true)
 
     // v2.7.4 — ডিফল্ট আবার "Refine" (v2.7.3-এ "Original" করা
     // হয়েছিল — মুরাদ বললেন ইনস্টলের পর Refine-ই থাকবে)।

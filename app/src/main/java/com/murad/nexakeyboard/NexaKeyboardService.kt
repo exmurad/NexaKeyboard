@@ -44,6 +44,7 @@ import android.text.style.SuperscriptSpan
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -87,10 +88,11 @@ enum class Mode {
  * NexaKeyboard — version 2.4 (mic permission fix, shorter keyboard,
  * clearer Gemini key UX).
  *
- * The keyboard is now FLAT like Gboard: letter keys have no grey
- * boxes at all — just the letter on the dark (#000000, v2.7.28 —
- * real black) or light (#FFFFFF) background. Only the spacebar (dark grey pill) and the
- * Enter key (blue pill) have a background. Each key also shows a
+ * The keyboard is now FLAT like Gboard: letter keys are a slightly
+ * lighter shade than the background (v2.10.12 — no borders at all),
+ * just the letter on the dark (#000000, v2.7.28 — real black) or
+ * light (#F1F3F4) background. Only the spacebar (dark grey pill) and
+ * the Enter key have a background. Each key also shows a
  * small secondary symbol in its top corner, like Gboard's long-press
  * alternates (tap = main letter, long-press = secondary symbol).
  *
@@ -338,7 +340,7 @@ class NexaKeyboardService : InputMethodService() {
     // নতুন স্ক্রলে ওটার দরকার নেই।
     // v2.7.62-EMOJI-SCROLL-TARGET
     private var emojiScrollToCategory = -1
-    private enum class SuggestionSlotKind { NORMAL, LEARNED, DICT }
+    private enum class SuggestionSlotKind { NORMAL, LEARNED, DICT, EMOJI }
     private data class SuggestionSlot(val display: String, val value: String, val kind: SuggestionSlotKind)
     private var suggestionSlots: List<SuggestionSlot> = emptyList()
     // v2.7.42 (1c-i) — সাজেশন গণনা ব্যাকগ্রাউন্ড থ্রেডে
@@ -419,6 +421,26 @@ class NexaKeyboardService : InputMethodService() {
     // পর্যন্ত updateSuggestions আর সাজেশন ফিরিয়ে আনতে
     // পারবে না — MENUS↔SUGGESTIONS দোলা (ব্লিংক) অসম্ভব হবে।
     private var stripLatchedToMenus = false
+    // ---------- v2.10.12 (5–14) state ----------
+    // (5/6) ডাবল-স্পেস (10): শেষ স্পেসের সময় + সেটা একা ছিল কিনা।
+    private var lastSpaceCommitMs = 0L
+    private var lastSpaceWasSingle = false
+    // (8) এক হাতে চালানো: 0 = ফুল-উইডথ, -1 = কীবোর্ড বামে,
+    // +1 = কীবোর্ড ডানে (ফাঁকা স্ট্রিপ উল্টো পাশে)।
+    private var oneHandedSide = 0
+    // (9) স্পেসবার-স্লাইড কার্সর: makeKeyView-র স্পেসবার-শাখার
+    // স্থানীয় ভেরিয়েবলে থাকে (এখানে নয়) — সার্ভিস-স্তরের
+    // হেলপার moveCursorBy() নিচে (গ্লাইড হেলপারের পাশে)।
+    // (11) ইমোজি সার্চ: চালু কিনা + চলতি কোয়েরি (খালি = সব)।
+    private var emojiSearchActive = false
+    private var emojiSearchQuery = ""
+    // (14) গ্লাইড টাইপিং (শুধু ইংরেজি): চলতি স্ট্রোকের pointer,
+    // পেরোনো অক্ষর (পরপর ডুপ্লিকেট ছাড়া), DOWN-এ কমিট হয়েছিল
+    // কিনা, আর স্ট্রোকের শুরুতে শিফট ছিল কিনা।
+    private var glidePointerId = -1
+    private val glidePath = mutableListOf<String>()
+    private var glideFirstCommitted = false
+    private var glideStartShifted = false
     // v2.5.15 — নতুন কপি সাথে সাথে সাজেশন বারে: ক্লিপবোর্ডের বদল
     // নিজে থেকে শুনে চিপ refresh করা হয়। নতুন করে কপি মানেই নতুন
     // জিনিস — তাই আগের পেস্টের দাগ (lastPastedClipboardText) মুছে
@@ -1159,8 +1181,12 @@ class NexaKeyboardService : InputMethodService() {
     // ব্রাইট সাদা #FFFFFF (আগে #F1F3F4)। কি-গুলো
     // (#3C4043/#5F6368) কালো ব্যাকগ্রাউন্ড থেকে আলাদা
     // বোঝা যায় — কি-র রং বদলানো হয়নি।
+    // v2.10.12 (13) — লাইটে #FFFFFF → #F1F3F4: কি ব্যাকগ্রাউন্ডের
+    // চেয়ে হালকা হতে হলে ব্যাকগ্রাউন্ডটাই একটু গাঢ় হতে হয়
+    // (Gboard-ধাঁচে — লাইটে ধূসর ব্যাকগ্রাউন্ড, সাদা কি);
+    // #F1F3F4-ই v2.7.28-এর আগের লাইট ব্যাকগ্রাউন্ড।
     private fun bgColor() =
-        if (darkTheme) Color.parseColor("#000000") else Color.parseColor("#FFFFFF")
+        if (darkTheme) Color.parseColor("#000000") else Color.parseColor("#F1F3F4")
 
     // v2.5.16 — শুধু ২টা রং: "white" (সাদা কি, দুই থিমেই)
     // আর "dark" (ডার্ক ধূসর কি)। আগের রং থাকলে dark ধরা হয়।
@@ -1381,10 +1407,16 @@ class NexaKeyboardService : InputMethodService() {
             // না — ওভারলে সারিতে (নিচে toolsRow) বসে, ফ্রেমে
             // টুলবারের পরে (উপরে) যোগ হয়।
             val density = resources.displayMetrics.density
+            // v2.10.12 (8) — এক হাতে চালানো: সরু মোডে টুলবারের
+            // চওড়া ৮০% — সমান-দূরত্বের হিসাব সেই চওড়াতেই
+            // (মেনু/মাইক সরু ভিউয়ের কিনারায় অ্যাঙ্কর থাকে);
+            // toolCount+1 = এক হাতের টুলের সেল (নিচে)।
+            val effectiveWidthDp = resources.displayMetrics.widthPixels / density *
+                (if (oneHandedSide == 0) 1f else 0.8f)
             val anchoredSpacing = ToolbarSymmetry.anchoredSpacingDp(
-                screenWidthDp = resources.displayMetrics.widthPixels / density,
+                screenWidthDp = effectiveWidthDp,
                 menuIconDp = toolbarIconSizeDp().toFloat(),
-                toolCount = toolbarOrder.size
+                toolCount = toolbarOrder.size + 1
             )
             // টুলবার-কোঅর্ডিনেটে: টুলবারের বাম কিনারা
             // স্ক্রিনে ৬dp-তে (root প্যাডিং ৪dp + ফ্রেম
@@ -1473,6 +1505,18 @@ class NexaKeyboardService : InputMethodService() {
                 )
                 toolbarButtonViews[item] = view
             }
+            // v2.10.12 (8) — এক হাতে চালানো: স্ট্রিপের শেষ টুল
+            // (মাইকের ঠিক আগে, "◐" = অর্ধেক চওড়া) — ফিক্সড,
+            // ড্র্যাগ নয়, টুলবার অর্ডারে ঢোকে না (toolbarButtonViews-
+            // এও নয় — ড্র্যাগ-ড্রপের হিসাব অক্ষত); সমান-দূরত্বের
+            // হিসাবে (উপরে toolCount+1) ধরা আছে, তাই মেনু/মাইক
+            // অ্যাঙ্কর একটুও নড়ে না। সরু অবস্থায় ধূসর থাকে।
+            val oneHandedButton = makeToolbarButton("◐") { toggleOneHanded() }
+            if (oneHandedSide != 0) oneHandedButton.background = toolbarActiveBg()
+            toolsRow.addView(
+                oneHandedButton,
+                LinearLayout.LayoutParams(0, dp(32), 1f)
+            )
             // v2.7.7 — ইউনিফায়েড স্ট্রিপের মাঝের কন্টেইনার
             // (৩/৪/৫/৬): টুলবারের আইটেমগুলোর জায়গায়, অবস্থা
             // অনুযায়ী এতে ওয়ার্ড সাজেশন, ভয়েস স্ট্যাটাস
@@ -1833,7 +1877,9 @@ class NexaKeyboardService : InputMethodService() {
         updateSuggestions()
         // v2.5.17 — নিচের ন্যাভিগেশন বার কীবোর্ডের রঙে (Gboard-এর মতো)।
         applyWindowColors()
-        return root
+        // v2.10.12 (8) — এক হাতে চালানো: সরু মোডে পুরো ভিউ
+        // ৮০% চওড়ায় এক পাশে (পাশের স্ট্রিপসহ)।
+        return wrapOneHanded(root)
     }
 
     private fun keyBackground(isSpecial: Boolean, isEnter: Boolean = false): GradientDrawable =
@@ -2059,6 +2105,8 @@ class NexaKeyboardService : InputMethodService() {
         // শুধু বাড়তি দ্রুত পথ, বদলি নয়।
         // শেষ প্যারামিটার — আগের positional কলগুলো না ভাঙতে।
         slidePopupOnMove: Boolean = false,
+        // v2.10.12 (9) — স্পেসবার-স্লাইড কার্সর: শুধু SPACE কি-তে true।
+        spaceSlide: Boolean = false,
     ): View {
         // v2.5.17 — Gboard-এর মতো overlap লেআউট: ছোট বিকল্প চিহ্ন
         // (৯sp, আগের সাইজই) কি-র উপরের ডান কোণে, আর মূল অক্ষর
@@ -2310,6 +2358,8 @@ class NexaKeyboardService : InputMethodService() {
             val glideLpRunnable = Runnable {
                 if (!glideLpCancelled) {
                     glideLpFired = true
+                    // v2.10.12 (14) — লং-প্রেস ফুটলে গ্লাইড নয়।
+                    glideStrokeCancel()
                     // v2.7.28 (৭) — long-press ফুটলে shade/preview
                     // সরে যাও — alt পপআপই এখন ফিডব্যাক।
                     setKeyPressedVisual(false)
@@ -2335,14 +2385,33 @@ class NexaKeyboardService : InputMethodService() {
                 glideDownY = ry
                 noteTouchDown(id)
                 setKeyPressedVisual(true)
-                key.postDelayed(
-                    glideLpRunnable,
-                    ViewConfiguration.getLongPressTimeout().toLong()
-                )
+                // v2.10.12 (11) — ইমোজি সার্চে অক্ষরের কি-তে
+                // লং-প্রেস পপআপ নয় (টাইপই উদ্দেশ্য)।
+                if (!(mode == Mode.EMOJI && emojiSearchActive)) {
+                    key.postDelayed(
+                        glideLpRunnable,
+                        longPressDelayMs()
+                    )
+                }
+                // v2.10.12 (14) — গ্লাইড স্ট্রোক শুরু (ইংরেজি
+                // অক্ষরে; ট্যাপে কিছু বদলায় না)।
+                glideStrokeStart(id, label, false)
             }
             fun glideFinishUp(event: MotionEvent, id: Int) {
                 key.removeCallbacks(glideLpRunnable)
                 setKeyPressedVisual(false)
+                // v2.10.12 (14) — গ্লাইড স্ট্রোক শেষ: ডিকোড হলে
+                // শব্দ বসে, ট্যাপের অক্ষর নয়; না হলে আগের মতোই।
+                if (id == glidePointerId) {
+                    val (gWord, gFirst, gShifted) = glideStrokeEnd()
+                    if (gWord != null) {
+                        commitGlideWord(gWord, gFirst, gShifted)
+                        noteTouchUp(id)
+                        glideLpFired = false
+                        glidePointerId = -1
+                        return
+                    }
+                }
                 val (rx, ry) = glidePointerRaw(event, id)
                 if (glideLpFired) {
                     // v2.7.6 — পপআপ দেখিয়ে তারপর বসানো:
@@ -2420,6 +2489,10 @@ class NexaKeyboardService : InputMethodService() {
                                     }
                                 }
                             }
+                            // v2.10.12 (14) — গ্লাইড: আঙুল যে অক্ষরের
+                            // উপরে, সেটা পথে যোগ হয় (লং-প্রেস ফুটলে
+                            // নয়; স্লপ পেরিয়ে lp বাতিল হলেও চলে)।
+                            if (!glideLpFired) glideStrokeMove(rx, ry)
                         }
                         true
                     }
@@ -2435,6 +2508,8 @@ class NexaKeyboardService : InputMethodService() {
                     MotionEvent.ACTION_CANCEL -> {
                         key.removeCallbacks(glideLpRunnable)
                         setKeyPressedVisual(false)
+                        // v2.10.12 (14) — বাতিলে গ্লাইডের দাগ মুছে।
+                        glideStrokeCancel()
                         if (glideLpFired) dismissAltPopup()
                         if (glidePointerId != -1) {
                             noteTouchUp(glidePointerId)
@@ -2452,6 +2527,45 @@ class NexaKeyboardService : InputMethodService() {
             // বসবে (tapFarOutsideKey-এর নিয়ম — অক্ষরের কি-র
             // মতোই), আর মাল্টি-টাচে দ্বিতীয় আঙুলও ধরা হবে।
             var plainPointerId = -1
+            // v2.10.12 (9) — স্পেসবার-স্লাইড কার্সর: DOWN-এর x,
+            // স্লাইড শুরু হয়েছে কিনা, জমা dx, আর DOWN-টা আসল
+            // (ফাঁকা থেকে স্লাইড করে আসা সিনথেটিক DOWN নয়) কিনা।
+            var spaceDownX0 = 0f
+            var spaceLastX = 0f
+            var spaceAccumDx = 0f
+            var spaceSliding = false
+            var spaceDownFresh = true
+            fun spaceSlideDown(x: Float, fresh: Boolean) {
+                spaceDownX0 = x
+                spaceLastX = x
+                spaceAccumDx = 0f
+                spaceSliding = false
+                spaceDownFresh = fresh
+            }
+            // v2.10.12 (9) — স্লাইড: আঙুল slop পেরোলে স্লাইড-মোড;
+            // তারপর প্রতি ~১২dp-তে কার্সর এক ঘর (DPAD) — ট্যাপে
+            // (স্লাইড না হলে) স্পেসই বসে।
+            fun spaceSlideMove(x: Float) {
+                if (!spaceSliding) {
+                    if (kotlin.math.abs(x - spaceDownX0) <=
+                        ViewConfiguration.get(this).scaledTouchSlop
+                    ) return
+                    spaceSliding = true
+                    spaceAccumDx = x - spaceDownX0
+                } else {
+                    spaceAccumDx += x - spaceLastX
+                }
+                spaceLastX = x
+                val step = dp(12).toFloat()
+                while (spaceAccumDx >= step) {
+                    moveCursorBy(1)
+                    spaceAccumDx -= step
+                }
+                while (spaceAccumDx <= -step) {
+                    moveCursorBy(-1)
+                    spaceAccumDx += step
+                }
+            }
             // v2.7.42 (1a) — DOWN-কমিট: অক্ষর DOWN-এই বসে
             // (Gboard-ধাঁচে), UP-এ আর কমিট নয় — ডাবল-কমিট
             // রোধে UP শুধু পরিষ্কার করে (shade off, pointer
@@ -2478,10 +2592,21 @@ class NexaKeyboardService : InputMethodService() {
                         // DOWN-এ কমিট নয় (ইমোজি গ্রিড: স্ক্রলের
                         // শুরুতে আঙুল পড়লেই ইমোজি বসে যেত);
                         // কমিট হবে UP-এ (পরিষ্কার ট্যাপে)।
+                        var downCommitted = false
                         if (commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
                             key.performClick()
                             onClick()
+                            downCommitted = true
                         }
+                        if (spaceSlide) {
+                            spaceSlideDown(
+                                event.getX(0),
+                                downCommitBlockedPointers.add(plainPointerId)
+                            )
+                        }
+                        // v2.10.12 (14) — গ্লাইড স্ট্রোক শুরু
+                        // (ইংরেজি অক্ষরে; ট্যাপে কিছু বদলায় না)।
+                        glideStrokeStart(plainPointerId, label, downCommitted)
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
@@ -2493,10 +2618,29 @@ class NexaKeyboardService : InputMethodService() {
                             plainPointerId = event.getPointerId(idx)
                             noteTouchDown(plainPointerId)
                             setKeyPressedVisual(true)
+                            var downCommitted = false
                             if (commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
                                 key.performClick()
                                 onClick()
+                                downCommitted = true
                             }
+                            if (spaceSlide) {
+                                spaceSlideDown(
+                                    event.getX(idx),
+                                    downCommitBlockedPointers.add(plainPointerId)
+                                )
+                            }
+                            glideStrokeStart(plainPointerId, label, downCommitted)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (spaceSlide && plainPointerId != -1) {
+                            val idx = event.findPointerIndex(plainPointerId)
+                            if (idx >= 0 && spaceDownFresh) spaceSlideMove(event.getX(idx))
+                        } else if (plainPointerId != -1 && plainPointerId == glidePointerId) {
+                            val (rx, ry) = pointerRawCoords(key, event, plainPointerId)
+                            glideStrokeMove(rx, ry)
                         }
                         true
                     }
@@ -2505,9 +2649,23 @@ class NexaKeyboardService : InputMethodService() {
                             // v2.7.51 (5) — UP-কমিট (ইমোজি গ্রিড):
                             // স্ক্রল হলে ScrollView CANCEL পাঠায়,
                             // তাই UP আসে শুধু পরিষ্কার ট্যাপে।
+                            // v2.10.12 (9) — স্পেসবার: স্লাইড হলে
+                            // স্পেস বসবে না (কার্সরই সরেছে); ফাঁকা
+                            // থেকে স্লাইড করে আসা DOWN-এও নয়।
                             if (!commitOnDown) {
-                                key.performClick()
-                                onClick()
+                                val allowCommit =
+                                    if (spaceSlide) spaceDownFresh && !spaceSliding else true
+                                if (allowCommit) {
+                                    key.performClick()
+                                    onClick()
+                                }
+                            }
+                            // v2.10.12 (14) — গ্লাইড স্ট্রোক শেষ:
+                            // ডিকোড হলে শব্দ বসে (DOWN-কমিট থাকলে
+                            // সেটা মুছে), না হলে আগের মতোই ট্যাপ।
+                            if (plainPointerId == glidePointerId) {
+                                val (gWord, gFirst, gShifted) = glideStrokeEnd()
+                                if (gWord != null) commitGlideWord(gWord, gFirst, gShifted)
                             }
                             plainFinishUp(event, plainPointerId)
                         }
@@ -2517,8 +2675,16 @@ class NexaKeyboardService : InputMethodService() {
                         val id = event.getPointerId(event.actionIndex)
                         if (id == plainPointerId) {
                             if (!commitOnDown) {
-                                key.performClick()
-                                onClick()
+                                val allowCommit =
+                                    if (spaceSlide) spaceDownFresh && !spaceSliding else true
+                                if (allowCommit) {
+                                    key.performClick()
+                                    onClick()
+                                }
+                            }
+                            if (id == glidePointerId) {
+                                val (gWord, gFirst, gShifted) = glideStrokeEnd()
+                                if (gWord != null) commitGlideWord(gWord, gFirst, gShifted)
                             }
                             plainFinishUp(event, id)
                         }
@@ -2526,6 +2692,10 @@ class NexaKeyboardService : InputMethodService() {
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         setKeyPressedVisual(false)
+                        // v2.10.12 (9/14) — বাতিলে স্লাইড/গ্লাইডের
+                        // দাগ মুছে (কমিট নয়)।
+                        glideStrokeCancel()
+                        spaceSliding = false
                         if (plainPointerId != -1) {
                             // v2.7.42 (1a) — স্লাইড-CANCEL (সারি এখনো
                             // এই pointer ট্র্যাক করছে — gapTouchTargets-এ
@@ -2543,6 +2713,165 @@ class NexaKeyboardService : InputMethodService() {
             }
         }
         return key
+    }
+
+    /** v2.10.12 (9) — কার্সর এক ঘর সরাও (স্পেসবার-স্লাইড):
+     *  DPAD কি-ইভেন্টে — ফিল্ডের ধরন নির্বিশেষে চলে, কার্সরের
+     *  অবস্থান পড়তে হয় না। */
+    private fun moveCursorBy(delta: Int) {
+        val ic = currentInputConnection ?: return
+        val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+    }
+
+    /** v2.10.12 (14) — pointer-এর স্ক্রিন-স্থানাঙ্ক (গ্লাইড
+     *  হিট-টেস্টের জন্য; makeKeyView-র glidePointerRaw-এর
+     *  সার্ভিস-স্তরের সংস্করণ)। */
+    private fun pointerRawCoords(view: View, event: MotionEvent, id: Int): Pair<Float, Float> {
+        val idx = event.findPointerIndex(id)
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return if (idx >= 0) {
+            (loc[0] + event.getX(idx)) to (loc[1] + event.getY(idx))
+        } else {
+            event.rawX to event.rawY
+        }
+    }
+
+    /** v2.10.12 (14) — গ্লাইড স্ট্রোক শুরু: শুধু ইংরেজি
+     *  লেআউটে, শুধু এক-অক্ষরের (a–z) কি-তে, শুধু গ্লাইড
+     *  সেটিং চালু থাকলে। ট্যাপে কিছু বদলায় না — পথে
+     *  একটাই অক্ষর থাকলে glideStrokeEnd() null দেয়। */
+    private fun glideStrokeStart(pointerId: Int, label: String, downCommitted: Boolean) {
+        if (mode != Mode.ENGLISH) return
+        if (!SettingsStore.isGlideTypingEnabled(this)) return
+        if (label.length != 1) return
+        val letter = label[0].lowercaseChar()
+        if (letter !in 'a'..'z') return
+        glidePointerId = pointerId
+        glidePath.clear()
+        glidePath.add(letter.toString())
+        glideFirstCommitted = downCommitted
+        glideStartShifted = effectiveShift()
+    }
+
+    /** v2.10.12 (14) — গ্লাইড স্ট্রোকের MOVE: আঙুল এখন যে
+     *  অক্ষরের কি-র উপরে, সেটা পথে যোগ হয় (পরপর একই অক্ষর
+     *  একবারই — 'hello'-র 'll' একবার ধরা হয়)। */
+    private fun glideStrokeMove(rawX: Float, rawY: Float) {
+        if (glidePointerId == -1) return
+        val letter = glideLetterAt(rawX, rawY) ?: return
+        if (letter != glidePath.lastOrNull()) glidePath.add(letter)
+    }
+
+    /** v2.10.12 (14) — (rawX, rawY)-তে যে অক্ষরের কি আছে
+     *  (a–z), তার ছোট হাতের রূপ; না থাকলে null। */
+    private fun glideLetterAt(rawX: Float, rawY: Float): String? {
+        val container = rowsContainerView as? LinearLayout ?: return null
+        val loc = IntArray(2)
+        for (i in 0 until container.childCount) {
+            val row = container.getChildAt(i) as? LinearLayout ?: continue
+            for (j in 0 until row.childCount) {
+                val child = row.getChildAt(j)
+                val def = keyViewDefs[child] ?: continue
+                val out = def.output
+                if (out.length != 1 || out[0] !in 'a'..'z') continue
+                child.getLocationOnScreen(loc)
+                if (rawX >= loc[0] && rawX < loc[0] + child.width &&
+                    rawY >= loc[1] && rawY < loc[1] + child.height
+                ) return out
+            }
+        }
+        return null
+    }
+
+    /** v2.10.12 (14) — স্ট্রোক শেষ: ডিকোড করা শব্দ (বা null)
+     *  + DOWN-কমিট হয়েছিল কিনা + শিফট ছিল কিনা; দাগ মুছে। */
+    private fun glideStrokeEnd(): Triple<String?, Boolean, Boolean> {
+        val first = glideFirstCommitted
+        val shifted = glideStartShifted
+        val word = glideDecodeWord(glidePath)
+        glideStrokeCancel()
+        return Triple(word, first, shifted)
+    }
+
+    private fun glideStrokeCancel() {
+        glidePointerId = -1
+        glidePath.clear()
+        glideFirstCommitted = false
+        glideStartShifted = false
+    }
+
+    /** v2.10.12 (14) — পথের অক্ষর থেকে শব্দ ডিকোড:
+     *  পথের অক্ষরগুলো (পরপর ডুপ্লিকেট ছাড়া) জোড়া দিয়ে শব্দ
+     *  বানাও; হুবহু শব্দ হলে সেটাই, নইলে SuggestionEngine-এর
+     *  fuzzy-সাজেশন (পথের প্রথম+শেষ অক্ষর মিলতে হবে)। পথে
+     *  বাড়তি অক্ষর ঢুকে থাকলে (আঙুল মাঝের কি ছুঁয়ে গেলে)
+     *  ভেতরের একটা অক্ষর বাদ দিয়েও চেষ্টা হয়। */
+    private fun glideDecodeWord(path: List<String>): String? {
+        if (path.size < 2) return null
+        val collapsed = path.joinToString("")
+        if (collapsed.length < 2) return null
+        val first = path.first()
+        val last = path.last()
+        val attempts = mutableListOf(collapsed)
+        for (i in 1 until collapsed.length - 1) {
+            if (attempts.size >= 4) break
+            attempts.add(collapsed.removeRange(i, i + 1))
+        }
+        for (attempt in attempts) {
+            if (attempt.length < 2) continue
+            if (SuggestionEngine.isKnownWord(attempt) &&
+                attempt.startsWith(first) && attempt.endsWith(last)
+            ) return attempt
+            val hit = SuggestionEngine.suggest(attempt, false).firstOrNull {
+                it.lowercase().startsWith(first) && it.lowercase().endsWith(last)
+            }
+            if (hit != null) return hit
+        }
+        return null
+    }
+
+    /** v2.10.12 (14) — গ্লাইড শব্দ কমিট: DOWN-কমিট থাকলে
+     *  (plain-শাখা) সেই একটা অক্ষর মুছে শব্দ বসে — তখন
+     *  undo snapshot আর নেওয়া হয় না (DOWN-কমিটের snapshot-ই
+     *  পুরো শব্দের আগের অবস্থা ধরে); শিফট থাকলে শব্দের
+     *  প্রথম অক্ষর বড় হাতের, তারপর শিফট অফ (ট্যাপের মতোই)। */
+    private fun commitGlideWord(word: String, firstCommitted: Boolean, startShifted: Boolean) {
+        val ic = currentInputConnection ?: return
+        if (!firstCommitted) pushUndoSnapshot()
+        if (firstCommitted) {
+            ic.deleteSurroundingText(1, 0)
+            if (fieldTextMirror != null) fieldTextMirror = fieldTextMirror!!.dropLast(1)
+        }
+        val out = if (startShifted) word.replaceFirstChar { it.uppercaseChar() } else word
+        ic.commitText(out, 1)
+        if (fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + out).takeLast(500)
+        stripTypingActive = true
+        stripLatchedToMenus = false
+        if (startShifted && !capsLock) {
+            shift = false
+            refreshShiftVisual()
+        }
+        if (!firstCommitted) keyFeedback()
+        updateSuggestions()
+    }
+
+    /** v2.10.12 (11) — ইমোজি সার্চের ফলাফলে / ইমোজি-গ্রিডের
+     *  ইমোজিতে ট্যাপ (সার্চ চালু থাকলে): ইমোজিটা ফিল্ডে বসে,
+     *  সার্চ বন্ধ হয়ে ইমোজি গ্রিডে ফেরে। */
+    private fun commitEmojiFromSearch(emoji: String) {
+        val ic = currentInputConnection ?: return
+        pushUndoSnapshot()
+        pendingPreBase = null
+        ic.commitText(emoji, 1)
+        if (fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + emoji).takeLast(500)
+        stripTypingActive = false
+        emojiSearchActive = false
+        emojiSearchQuery = ""
+        keyFeedback()
+        refreshKeyboard()
     }
 
     /** v2.7.9 (১) — টাচ-ট্র্যাকিং: pointer ডাউন হলে id
@@ -2973,9 +3302,10 @@ class NexaKeyboardService : InputMethodService() {
                         } else {
                             null
                         }
-                    // v2.5.16 — সাদা কি: সাদা ব্যাকগ্রাউন্ড + গাঢ়
-                    // লেখা; ডার্ক কি আগের মতোই flat/transparent।
-                    val letterBg = if (keyColour == "white") letterKeyBg() else null
+                    // v2.10.12 (13) — সব অক্ষরের কি-তেই শেডিং
+                    // (আগে শুধু সাদা keyColour-এ ব্যাকগ্রাউন্ড
+                    // ছিল, ডার্ক কি flat/transparent ছিল)।
+                    val letterBg = letterKeyBg()
                     // v2.7.18 (২) — বাংলা কি-তে corner alt লেবেল
                     // কখনোই আঁকবে না (সুইচ ON থাকলেও না) — শুধু
                     // ইংরেজি কি-তে দেখায়। long-press পপআপ/
@@ -3107,8 +3437,11 @@ class NexaKeyboardService : InputMethodService() {
                             // v2.7.43 (7) — নিচের সারির বাটন পিলের
                             // নিচের লাইনে (স্পেসবার নিজে নয়)।
                             bottomAlignContent = bottomAlign && k.type != SpecialKey.SPACE,
-                            commitOnDown = commitOnDown,
-                            slidePopupOnMove = k.type == SpecialKey.DOT
+                            // v2.10.12 (9) — স্পেসবার UP-কমিট (স্লাইড
+                            // ধরতে DOWN-এ কমিট নয়) + স্লাইড-কার্সর।
+                            commitOnDown = commitOnDown && k.type != SpecialKey.SPACE,
+                            slidePopupOnMove = k.type == SpecialKey.DOT,
+                            spaceSlide = k.type == SpecialKey.SPACE
                         )
                     if (k.type == SpecialKey.SHIFT) {
                         shiftKeyView = keyView
@@ -3131,13 +3464,19 @@ class NexaKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
-    /** সাদা কি-র ব্যাকগ্রাউন্ড (v2.5.16): সাদা, কি-র আকার
-     *  অনুযায়ী গোল/চৌকো। */
+    /** v2.10.12 (13) — কি-র শেডিং (বর্ডার ছাড়াই, Gboard-ধাঁচে):
+     *  কি ব্যাকগ্রাউন্ডের চেয়ে একটু হালকা — ডার্ক কি ডার্ক থিমে
+     *  #202124 (ব্যাকগ্রাউন্ড #000000), সাদা কি সবসময় #FFFFFF,
+     *  আর লাইট থিমে কি #FFFFFF (ব্যাকগ্রাউন্ড #F1F3F4)।
+     *  setStroke কোথাও নেই — কোনো বর্ডার/আউটলাইন নেই। */
     private fun letterKeyBg(): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = if (keyShape == "square") 0f else dp(10).toFloat()
-            setColor(Color.parseColor("#FFFFFF"))
+            setColor(
+                if (keyColour != "white" && darkTheme) Color.parseColor("#202124")
+                else Color.parseColor("#FFFFFF")
+            )
         }
 
     /** ভাষা কি হোল্ড করলে Android-এর ইনপুট মেথড পিকার খোলে,
@@ -4467,6 +4806,112 @@ class NexaKeyboardService : InputMethodService() {
         // ইমোজি ৩৫১-ই আছে, একটাও বাদ যায়নি।
         val rowPx = dp(keyHeightDp) + 2 * dp(keyVerticalMarginDp)
         val cats = EmojiList.categories
+        // v2.10.12 (11) — ইমোজি সার্চ-বক্স (সবসময় উপরে):
+        // 🔍 + লেখা + ✕। বক্সটা TextView (EditText নয় — IME-র
+        // ভেতরে EditText ফোকাস নিতে পারে না; ট্যাপে সার্চ
+        // চালু হয়, তারপর অক্ষরের কি-তে টাইপ করলে কোয়েরি
+        // বাড়ে)। ✕-এ সার্চ বন্ধ হয়ে গ্রিডে ফেরে।
+        val searchRowH = dp(48)
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, searchRowH
+            )
+        }
+        searchRow.addView(TextView(this).apply {
+            text = "🔍"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), 0)
+        })
+        searchRow.addView(TextView(this).apply {
+            text = if (emojiSearchQuery.isEmpty()) "Search emojis" else emojiSearchQuery
+            textSize = 14f
+            setTextColor(
+                if (emojiSearchQuery.isEmpty()) {
+                    if (darkTheme) Color.parseColor("#9AA0A6") else Color.parseColor("#5F6368")
+                } else textColor()
+            )
+            isSingleLine = true
+            setPadding(dp(4), 0, dp(4), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            setOnClickListener {
+                if (!emojiSearchActive) {
+                    emojiSearchActive = true
+                    refreshKeyboard()
+                }
+            }
+        })
+        searchRow.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 18f
+            setTextColor(textColor())
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnClickListener {
+                emojiSearchActive = false
+                emojiSearchQuery = ""
+                refreshKeyboard()
+            }
+        })
+        root.addView(searchRow)
+        // v2.10.12 (11) — সার্চ চালু: ফলাফলের অনুভূমিক
+        // স্ট্রিপ (সর্বোচ্চ ৬০) + অক্ষরের কীবোর্ড (নম্বর সারি
+        // ছাড়া — জায়গা বাঁচাতে; কীবোর্ড সার্চে সামান্য লম্বা
+        // হয়, Dictionary Add-এর মতোই)। টাইপে কোয়েরি বাড়ে,
+        // refreshKeyboard()-এ ফিল্টার বদলায়; ফলাফলে ট্যাপে
+        // ইমোজি ফিল্ডে বসে সার্চ বন্ধ হয়।
+        if (emojiSearchActive) {
+            val results = EmojiNames.search(emojiSearchQuery).take(60)
+            if (results.isEmpty()) {
+                root.addView(TextView(this).apply {
+                    text = "No emojis found"
+                    textSize = 16f
+                    setTextColor(textColor())
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+                    )
+                })
+            } else {
+                val strip = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                for (emoji in results) {
+                    strip.addView(TextView(this).apply {
+                        text = emoji
+                        textSize = 24f
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(4), dp(8), dp(4))
+                        setOnClickListener { commitEmojiFromSearch(emoji) }
+                    })
+                }
+                root.addView(HorizontalScrollView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+                    )
+                    addView(strip)
+                })
+            }
+            addRow(root, EnglishLayout.row1.map { UiKey.Char(it) })
+            addRow(
+                root, EnglishLayout.row2.map { UiKey.Char(it) },
+                leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f
+            )
+            addRow(
+                root,
+                listOf(UiKey.Special(SpecialKey.SHIFT, if (shift) "⇪" else "⇧", 1.5f)) +
+                    EnglishLayout.row3.map { UiKey.Char(it) } +
+                    listOf(UiKey.Special(SpecialKey.DELETE, "⌫", 1.8f))
+            )
+            addBottomRow(root, isBangla = false)
+            return
+        }
         // v2.7.51 (3) — হেডার (বর্তমান ক্যাটাগরির নাম, ১৪sp
         // বোল্ড — অন্য প্যানেলের হেডারের মতো): স্ক্রল করলে
         // বর্তমান ক্যাটাগরি বদলায়, হেডারও সাথে সাথে বদলায়
@@ -4530,7 +4975,7 @@ class NexaKeyboardService : InputMethodService() {
                 // তোলা হলো: মোট উচ্চতা অক্ষরের কীবোর্ডের সমান —
                 // কীবোর্ড আর নিচে নামে না।
                 // v2.7.50 (7) — ট্যাব-সারির (এক সারি) জায়গা কমানো।
-                rowsAreaHeightPx() - 2 * rowPx - emojiHeaderH - dp(2)
+                rowsAreaHeightPx() - 2 * rowPx - emojiHeaderH - dp(2) - searchRowH
             )
             addView(grid)
         }
@@ -5266,6 +5711,7 @@ class NexaKeyboardService : InputMethodService() {
     private fun commitAlt(alt: String) {
         if (mode == Mode.BANGLA && alt.length == 1 && alt[0] in 'a'..'z') return
         pushUndoSnapshot()
+        keyFeedback()
         if (mode == Mode.BANGLA) {
             val ch = alt.firstOrNull()
             commitBangla(
@@ -5747,9 +6193,28 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun onCharKey(def: KeyDef) {
+        // v2.10.12 (11) — ইমোজি সার্চ চালু থাকলে (ইমোজি মোডে)
+        // অক্ষর ফিল্ডে নয়, সার্চ-কোয়েরিতে যায়; ইমোজি কি
+        // চাপলে সেটা ফিল্ডে বসে সার্চ বন্ধ হয়।
+        if (mode == Mode.EMOJI && emojiSearchActive) {
+            val out = if (effectiveShift()) def.shiftOutput ?: def.output else def.output
+            if (out in EmojiNames.allEmojis) {
+                commitEmojiFromSearch(out)
+                return
+            }
+            if (out.length == 1 && out[0].isLetter()) {
+                emojiSearchQuery += out.lowercase()
+                keyFeedback()
+                refreshKeyboard()
+            }
+            return
+        }
         closeToolbarPanel()
         dismissAltPopup()
         val ic = currentInputConnection ?: return
+        // v2.10.12 (10) — অক্ষর বসলে ডাবল-স্পেসের ধারাবাহিকতা ভাঙে।
+        lastSpaceWasSingle = false
+        keyFeedback()
         // v2.7.18 — স্ট্রিপ নিয়ম: অক্ষর টাইপ শুরু হলেই
         // স্ট্রিপ সাজেশন অবস্থায় যায় (টুলবার ফেরে শুধু স্পেসে)।
         // v2.7.26 (L5) — নতুন অক্ষর টাইপ করলেই latch খোলে:
@@ -5870,6 +6335,36 @@ class NexaKeyboardService : InputMethodService() {
             toggleModePanel()
             return
         }
+        // v2.10.12 (11) — ইমোজি সার্চ: স্পেস/ডিলিট/এন্টার/ABC/
+        // ডট কোয়েরিতেই কাজ করে, ফিল্ডে নয় (ABC = সার্চ বন্ধ;
+        // ডট কোয়েরিতে যায় না — উপেক্ষা)।
+        if (mode == Mode.EMOJI && emojiSearchActive) {
+            when (type) {
+                SpecialKey.SPACE -> {
+                    if (emojiSearchQuery.isNotEmpty() && !emojiSearchQuery.endsWith(" ")) {
+                        emojiSearchQuery += " "
+                        keyFeedback()
+                        refreshKeyboard()
+                    }
+                    return
+                }
+                SpecialKey.DELETE -> {
+                    if (emojiSearchQuery.isNotEmpty()) {
+                        emojiSearchQuery = emojiSearchQuery.dropLast(1)
+                        if (!holdRepeatTick) keyFeedback()
+                        refreshKeyboard()
+                    }
+                    return
+                }
+                SpecialKey.ENTER, SpecialKey.ABC -> {
+                    emojiSearchActive = false
+                    refreshKeyboard()
+                    return
+                }
+                SpecialKey.DOT -> return
+                else -> { }
+            }
+        }
         closeToolbarPanel()
         // v2.7.62 (2) — অ্যাকশন বাটনে খোলা প্যানেল বন্ধ:
         // Clipboard মোডে (আইকন ধূসর) Translate/
@@ -5893,6 +6388,12 @@ class NexaKeyboardService : InputMethodService() {
         }
         dismissAltPopup()
         val ic = currentInputConnection
+        // v2.10.12 (5/6) — কি-প্রেসের ফিডব্যাক (মাইক বাদ — তার
+        // নিজের ভাইব্রেশন আছে; hold-repeat-এর tick-গুলোতেও নয়)।
+        if (type != SpecialKey.MIC && !holdRepeatTick) keyFeedback()
+        // v2.10.12 (10) — স্পেস ছাড়া যেকোনো কি ডাবল-স্পেসের
+        // ধারাবাহিকতা ভাঙে।
+        if (type != SpecialKey.SPACE) lastSpaceWasSingle = false
         // v2.7.18 — স্ট্রিপ নিয়ম: টুলবার ফেরে শুধু স্পেসে।
         if (type == SpecialKey.SPACE) stripTypingActive = false
         // v2.7.18 (৫) — কার-রো/বাতিল-ফ্ল্যাগ: স্পেস/ডট/
@@ -5920,6 +6421,12 @@ class NexaKeyboardService : InputMethodService() {
         ) {
             karRowConsonant = null
             karDismissedOnce = false
+            // v2.10.12 (11) — মোড বদলালে (শিফট ছাড়া) ইমোজি
+            // সার্চও বন্ধ (কোয়েরিসহ মুছে)।
+            if (type != SpecialKey.SHIFT) {
+                emojiSearchActive = false
+                emojiSearchQuery = ""
+            }
         }
         if (type == SpecialKey.SYMBOLS || type == SpecialKey.SYMBOLS_PAGE ||
             type == SpecialKey.ABC || type == SpecialKey.EMOJI ||
@@ -6065,13 +6572,35 @@ class NexaKeyboardService : InputMethodService() {
             }
             SpecialKey.SPACE -> {
                 flushPending()
-                // v2.7.13 (১) — শব্দ শেষ হলো: শেখো (ফ্রিকোয়েন্সি + bigram)।
-                learnCurrentWord()
-                pushUndoSnapshot()
-                ic?.commitText(" ", 1)
-                // v2.7.42 (1c-iii) — মিররে স্পেস যোগ করো।
-                if (ic != null && fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + " ").takeLast(500)
-                updateSuggestions()
+                // v2.10.12 (10) — ডাবল-স্পেস → দাঁড়ি/পিরিয়ড + স্পেস:
+                // আগের স্পেসের ৪০০ms-এর ভেতরে আরেক স্পেস চাপলে
+                // আগের স্পেসটা মুছে "। "/"। " বসে (বাংলায় দাঁড়ি,
+                // ইংরেজিতে পিরিয়ড); ধীরে চাপলে দুটো স্পেসই থাকে।
+                val nowSpace = SystemClock.uptimeMillis()
+                if (lastSpaceWasSingle && lastSpaceCommitMs > 0L &&
+                    nowSpace - lastSpaceCommitMs < 400L
+                ) {
+                    lastSpaceCommitMs = 0L
+                    lastSpaceWasSingle = false
+                    pushUndoSnapshot()
+                    ic?.deleteSurroundingText(1, 0)
+                    val punct = if (mode == Mode.BANGLA) "। " else ". "
+                    ic?.commitText(punct, 1)
+                    if (ic != null && fieldTextMirror != null) {
+                        fieldTextMirror = (fieldTextMirror!!.dropLast(1) + punct).takeLast(500)
+                    }
+                    updateSuggestions()
+                } else {
+                    // v2.7.13 (১) — শব্দ শেষ হলো: শেখো (ফ্রিকোয়েন্সি + bigram)।
+                    learnCurrentWord()
+                    pushUndoSnapshot()
+                    ic?.commitText(" ", 1)
+                    // v2.7.42 (1c-iii) — মিররে স্পেস যোগ করো।
+                    if (ic != null && fieldTextMirror != null) fieldTextMirror = (fieldTextMirror!! + " ").takeLast(500)
+                    lastSpaceCommitMs = nowSpace
+                    lastSpaceWasSingle = true
+                    updateSuggestions()
+                }
             }
             SpecialKey.DOT -> {
                 flushPending()
@@ -6222,6 +6751,92 @@ class NexaKeyboardService : InputMethodService() {
         // rebuild on the next onStartInputView.
         lastBuiltLayoutFingerprint = currentLayoutFingerprint()
         updateSuggestions()
+    }
+
+    /** v2.10.12 (8) — এক হাতে চালানো টগল (স্ট্রিপের "◐"):
+     *  ফুল → ডানদিকে সরু (ডানহাতি), সরু → ফুল। পাশ বদল আর
+     *  ফুল-উইডথে ফেরা পাশের স্ট্রিপের বাটনে (wrapOneHanded)। */
+    private fun toggleOneHanded() {
+        oneHandedSide = if (oneHandedSide == 0) 1 else 0
+        refreshKeyboard()
+    }
+
+    private fun flipOneHandedSide() {
+        if (oneHandedSide == 0) return
+        oneHandedSide = -oneHandedSide
+        refreshKeyboard()
+    }
+
+    private fun exitOneHanded() {
+        if (oneHandedSide == 0) return
+        oneHandedSide = 0
+        refreshKeyboard()
+    }
+
+    /** v2.10.12 (8) — এক হাতে চালানো: পুরো কীবোর্ড-ভিউ
+     *  (টুলবার + সারিসহ) স্ক্রিনের ৮০% চওড়ায় এক পাশে;
+     *  বাকি ২০% ফাঁকা স্ট্রিপে পাশ-বদল ("⇄") আর ফুল-উইডথে
+     *  ফেরার ("↔") বাটন। টুলবারের মেনু/মাইক অ্যাঙ্কর সরু
+     *  ভিউয়ের ভেতরেই থাকে (buildView-এ effective width)। */
+    private fun wrapOneHanded(root: LinearLayout): View {
+        if (oneHandedSide == 0) return root
+        val sideStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bgColor())
+        }
+        val flipButton = Button(this).apply {
+            text = "⇄"
+            textSize = 20f
+            isAllCaps = false
+            minimumHeight = 0
+            setTextColor(textColor())
+            background = toolbarRippleBg()
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            setOnClickListener { flipOneHandedSide() }
+        }
+        val expandButton = Button(this).apply {
+            text = "↔"
+            textSize = 20f
+            isAllCaps = false
+            minimumHeight = 0
+            setTextColor(textColor())
+            background = toolbarRippleBg()
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            setOnClickListener { exitOneHanded() }
+        }
+        sideStrip.addView(
+            flipButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        sideStrip.addView(
+            expandButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(bgColor())
+        }
+        val rootLp = LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f
+        )
+        val stripLp = LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.MATCH_PARENT, 0.2f
+        )
+        if (oneHandedSide < 0) {
+            container.addView(root, rootLp)
+            container.addView(sideStrip, stripLp)
+        } else {
+            container.addView(sideStrip, stripLp)
+            container.addView(root, rootLp)
+        }
+        return container
     }
 
     /**
@@ -6377,6 +6992,46 @@ class NexaKeyboardService : InputMethodService() {
         } catch (e: Exception) {
         }
     }
+
+    /** v2.10.12 (5) — কি-চাপের ভাইব্রেশন (মাইক বাদ — তার
+     *  নিজের vibrateMic() আগের মতোই): light ~18ms,
+     *  medium ~40ms, off = কিছু নয়। */
+    private fun vibrateKeyOnce(ms: Long) {
+        try {
+            val vib = getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator ?: return
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                vib.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(ms)
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    /** v2.10.12 (5/6) — কি-প্রেসের ফিডব্যাক: ভাইব্রেশন
+     *  (vibration_mode — ডিফল্ট light) + কি-চাপের শব্দ
+     *  (keypress_sound — ডিফল্ট বন্ধ)। মাইকের পথে ডাকা হয়
+     *  না (toggleVoiceTyping → vibrateMic)। */
+    private fun keyFeedback() {
+        when (SettingsStore.vibrationMode(this)) {
+            "off" -> { }
+            "medium" -> vibrateKeyOnce(40)
+            else -> vibrateKeyOnce(18)
+        }
+        if (SettingsStore.isKeypressSoundEnabled(this)) {
+            try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                am?.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    /** v2.10.12 (7) — লং-প্রেসের সময় (Settings থেকে,
+     *  চাপের মুহূর্তে পড়া — বদলালেই সাথে সাথে কার্যকর):
+     *  short 250ms / medium 400ms / long 650ms। */
+    private fun longPressDelayMs(): Long = SettingsStore.longPressDelayMs(this)
 
     /** v2.7.58 — ভয়েস টাইপিং থামানো: ফাইল-ভিত্তিক পথ
      *  (stopFileVoiceTyping) — রেকর্ড থামিয়ে পুরো ফাইল
@@ -8102,7 +8757,19 @@ class NexaKeyboardService : InputMethodService() {
         if (word.isNotEmpty()) slotList.add(SuggestionSlot(word, word, SuggestionSlotKind.NORMAL))
         for (s in merged) slotList.add(SuggestionSlot(s, s, SuggestionSlotKind.NORMAL))
         val seenSlotValues = mutableSetOf<String>()
-        val slots = slotList.filter { seenSlotValues.add(it.value.lowercase()) }.take(3)
+        val baseSlots = slotList.filter { seenSlotValues.add(it.value.lowercase()) }.take(3).toMutableList()
+        // v2.10.12 (12) — সাজেশনে ইমোজি (Gboard-ধাঁচে): টাইপ করা
+        // শব্দের অর্থের ইমোজি থাকলে ৩ স্লটের একটায় দেখাবে —
+        // খালি থাকলে যোগ, ভরা থাকলে শেষ স্লটের জায়গায় (মাঝের
+        // সেরা স্লট অক্ষত; বোল্ড নয়, '+'-ও নয়)।
+        val emojiForWord = if (word.isNotEmpty()) EmojiNames.emojiForWord(word) else null
+        val slots: List<SuggestionSlot> = if (emojiForWord != null &&
+            baseSlots.none { it.value == emojiForWord }
+        ) {
+            val emojiSlot = SuggestionSlot(emojiForWord, emojiForWord, SuggestionSlotKind.EMOJI)
+            if (baseSlots.size < 3) baseSlots.add(emojiSlot) else baseSlots[2] = emojiSlot
+            baseSlots
+        } else baseSlots
         val dictCenterSlot = slots.firstOrNull { it.kind == SuggestionSlotKind.DICT || it.kind == SuggestionSlotKind.LEARNED }
         val dictSet = dictEntriesSnap.flatMap { listOf(it.word.lowercase(), it.shortcut.lowercase()) }.toSet()
         val learnedDictSet = learnedDictSnap.map { it.lowercase() }.toSet()
@@ -8133,10 +8800,11 @@ class NexaKeyboardService : InputMethodService() {
         for (i in suggestionViews.indices) {
             val slot = slots.getOrNull(i)
             val isBold = result.boldFlags.getOrNull(i) == true
-            val addable = slot != null && !isBold
+            val addable = slot != null && !isBold && slot.kind != SuggestionSlotKind.EMOJI
             val (slotText, slotSize) = slot?.let {
                 when (it.kind) {
                     SuggestionSlotKind.LEARNED -> learnedDisplay(it.display, slotView = suggestionViews[i], addPlus = addable)
+                    SuggestionSlotKind.EMOJI -> it.display to 16f
                     else -> normalSlotDisplay(it.display, suggestionViews[i], addPlus = addable)
                 }
             } ?: ("" to 16f)
@@ -8770,7 +9438,10 @@ class NexaKeyboardService : InputMethodService() {
      *  টুলের সংখ্যা যাই হোক)। */
     private fun centerWidthPx(): Int {
         toolbarCenterView?.width?.takeIf { it > 0 }?.let { return it }
-        return (resources.displayMetrics.widthPixels - 2 * stripSideWidthPx())
+        // v2.10.12 (8) — সরু মোডে সেন্টার ৮০% চওড়া।
+        val w = (resources.displayMetrics.widthPixels *
+            (if (oneHandedSide == 0) 1f else 0.8f)).toInt()
+        return (w - 2 * stripSideWidthPx())
     }
 
     /** v2.7.24 (২) — ডিকশনারি এন্ট্রির সেন্টার-ডিসপ্লে: পুরো
@@ -8907,6 +9578,7 @@ class NexaKeyboardService : InputMethodService() {
                 when (slot.kind) {
                     SuggestionSlotKind.LEARNED -> commitLearnedEntry(slot.value)
                     SuggestionSlotKind.DICT -> onSuggestionClicked(slot.value)
+                    SuggestionSlotKind.EMOJI -> onSuggestionClicked(slot.value)
                     SuggestionSlotKind.NORMAL -> onSuggestionClicked(slot.value)
                 }
             }
@@ -8921,6 +9593,7 @@ class NexaKeyboardService : InputMethodService() {
         when (slot.kind) {
             SuggestionSlotKind.LEARNED -> commitLearnedEntry(slot.value)
             SuggestionSlotKind.DICT -> onSuggestionClicked(slot.value)
+            SuggestionSlotKind.EMOJI -> onSuggestionClicked(slot.value)
             SuggestionSlotKind.NORMAL -> onSuggestionClicked(slot.value)
         }
     }
@@ -8970,6 +9643,12 @@ class NexaKeyboardService : InputMethodService() {
         }
         val value = slot.value
         forceStripToMenus()
+        // v2.10.12 (12) — ইমোজি স্লট long-press: শুধু কমিট,
+        // Learned Dictionary-তে সেভ নয় (ইমোজি শব্দ নয়)।
+        if (slot.kind == SuggestionSlotKind.EMOJI) {
+            onSuggestionClicked(value)
+            return true
+        }
         if (!isInAnyDictionary(value)) {
             addToLearnedDictionary(value)
             toast("ডিকশনারিতে সেভ করা হয়েছে")
@@ -8978,6 +9657,9 @@ class NexaKeyboardService : InputMethodService() {
             SuggestionSlotKind.LEARNED -> commitLearnedEntry(value)
             SuggestionSlotKind.DICT -> onSuggestionClicked(value)
             SuggestionSlotKind.NORMAL -> onSuggestionClicked(value)
+            // v2.10.12 (12) — EMOJI এখানে পৌঁছায় না (উপরে early return),
+            // তবু when-exhaustive রাখতে শাখা লাগে।
+            SuggestionSlotKind.EMOJI -> onSuggestionClicked(value)
         }
         return true
     }
