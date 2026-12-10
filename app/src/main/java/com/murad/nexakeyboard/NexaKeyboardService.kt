@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -462,13 +463,35 @@ class NexaKeyboardService : InputMethodService() {
     private val glidePath = mutableListOf<String>()
     private var glideFirstCommitted = false
     private var glideStartShifted = false
+    // v2.10.18 (4) — জ্যামিতিক ডিকোডার: স্ট্রোকের কাঁচা পয়েন্ট
+    // (স্ক্রিন কোঅর্ডিনেট) + ইংরেজি অক্ষরের কি-কেন্দ্র + এক
+    // কি-প্রস্থ (দূরত্বের একক)। কি-লেবেলের পথে মাঝের অক্ষর
+    // ছুটে গেলেও (যেমন "should"-এ 'l') শব্দ মিলবে।
+    private val glidePoints = mutableListOf<Pair<Float, Float>>()
+    private var glideKeyCenters: Map<Char, Pair<Float, Float>> = emptyMap()
+    private var glideKeyWidthPx: Float = 0f
+    // v2.10.18 (4) — গ্লাইড ট্রেইল: আঙুলের পথে লেজের মতো
+    // দাগ (Gboard-ধাঁচে) — পপআপে আঁকা হয়, টাচ নেয় না।
+    private var glideTrailPopup: PopupWindow? = null
+    private var glideTrailView: GlideTrailView? = null
+    // v2.10.18 (4) — plain লিসনারে DOWN-কমিট বাদ দেওয়া
+    // গ্লাইড (প্রথম অক্ষর ফিল্ডে বসে থাকবে না)।
+    private var plainGlideDeferred = false
     // v2.5.15 — নতুন কপি সাথে সাথে সাজেশন বারে: ক্লিপবোর্ডের বদল
-    // নিজে থেকে শুনে চিপ refresh করা হয়। নতুন করে কপি মানেই নতুন
-    // জিনিস — তাই আগের পেস্টের দাগ (lastPastedClipboardText) মুছে
-    // দেওয়া হয়, হুবহু একই লেখা আবার কপি করলেও এবার চিপে দেখাবে।
+    // নিজে থেকে শুনে চিপ refresh করা হয়।
+    // v2.10.18 (2) — মুরাদের নিয়ম: একবার পেস্ট করা লেখা আর
+    // চিপে ফিরবে না — হুবহু একই লেখা আবার কপি করলেও নয়।
+    // তাই নতুন লেখা আগে পড়ে, সেটা পেস্ট করা লেখা থেকে
+    // আলাদা হলেই শুধু পেস্টের দাগ মুছবে।
     private val clipboardListener =
         ClipboardManager.OnPrimaryClipChangedListener {
-            lastPastedClipboardText = null
+            val newClipText = try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+            } catch (e: Exception) {
+                null
+            }
+            if (newClipText != lastPastedClipboardText) lastPastedClipboardText = null
             clipboardChipDirty = true
             // v2.7.0 — THE FIX for "copies don't stay": the old
             // listener never SAVED the new clip — history was only
@@ -478,12 +501,7 @@ class NexaKeyboardService : InputMethodService() {
             // Save it here, the moment it is copied, into the
             // persistent history (SharedPreferences).
             if (SettingsStore.isClipboardEnabled(this)) {
-                val text = try {
-                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
-                } catch (e: Exception) {
-                    null
-                }
+                val text = newClipText
                 if (!text.isNullOrBlank()) {
                     // v2.7.10 (7) — নতুন করে কপি করা লেখা আবার
                     // হিস্ট্রিতে আসবে (Clear/ডিলিটের suppression তুলে নাও)।
@@ -844,7 +862,35 @@ class NexaKeyboardService : InputMethodService() {
         // সমান হতেই হবে; না মিললে (বাইরের এডিট/পেস্ট/AI/
         // Undo) মিরর বাতিল — পরের pushUndoSnapshot আবার IPC পড়বে।
         val m = fieldTextMirror
-        if (m != null && m.length != minOf(newSelStart, 500)) fieldTextMirror = null
+        val mirrorInvalid = m != null && m.length != minOf(newSelStart, 500)
+        if (mirrorInvalid) fieldTextMirror = null
+        // v2.10.18 (2) — অ্যাপের নিজের পেস্ট (লং-প্রেস → Paste):
+        // কীবোর্ড জানত না বলে পেস্টের দাগ বসত না, চিপ ফিরে
+        // আসত। মিরর ভেঙেছে (বাইরের এডিট) আর কার্সরের আগের
+        // লেখা ক্লিপবোর্ডের উপরের লেখা দিয়ে শেষ হলে — সেটাই
+        // অ্যাপ-পেস্ট; দাগ বসাও।
+        if (mirrorInvalid && newSelStart == newSelEnd) {
+            try {
+                val before = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString()
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clipTop = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+                if (!before.isNullOrEmpty() && !clipTop.isNullOrEmpty() &&
+                    before.endsWith(clipTop) && !(m?.endsWith(clipTop) == true)
+                ) {
+                    lastPastedClipboardText = clipTop
+                    clipboardChipDirty = true
+                }
+            } catch (_: Exception) { }
+        }
+        // v2.10.18 (1) — ভুল শব্দে ট্যাপ: কার্সর শব্দের ভেতরে
+        // গেলে (কার্সরের পরেও শব্দ চলছে) সাজেশন গণনা করো —
+        // ট্যাপ করা শব্দের সংশোধন স্ট্রিপে দেখাবে (Gboard-ধাঁচে)।
+        if (newSelStart == newSelEnd && newSelStart != oldSelStart) {
+            try {
+                val after = currentInputConnection?.getTextAfterCursor(40, 0)?.toString()
+                if (!after.isNullOrEmpty() && after[0].isLetter()) updateSuggestions()
+            } catch (_: Exception) { }
+        }
         refreshShiftVisual()
     }
 
@@ -962,6 +1008,7 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        hideGlideTrail()
         // v2.7.7 (১৪) — কীবোর্ড সত্যিই লুকালো: পরেরবার দেখা
         // দিলে হোম ভিউতে ফিরবে (onStartInputView দেখো)।
         inputViewWasFinished = true
@@ -1329,6 +1376,9 @@ class NexaKeyboardService : InputMethodService() {
         clipboardChipTextView = null
         clipboardFullText = null
         clipboardChipDirty = true
+        clipboardEntityTexts = emptyList()
+        clipboardEntityChipViews = emptyList()
+        clipboardEntityChipTextViews = emptyList()
         letterKeyViews.clear()
         keyViewDefs.clear()
         toolbarCenterView = null
@@ -1340,6 +1390,7 @@ class NexaKeyboardService : InputMethodService() {
         menuButtonView = null
         toolbarPanelView = null
         rowsContainerView = null
+        hideGlideTrail()
         toolbarView = null
         shiftKeyView = null
         lastShiftVisual = null
@@ -1753,6 +1804,68 @@ class NexaKeyboardService : InputMethodService() {
                 chip,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
+            // v2.10.18 (3) — নম্বর/ইমেইল চিপ (সর্বোচ্চ ২টা):
+            // পুরো লেখার চিপের পরে, একই ধাঁচে (পেস্ট আইকন +
+            // লেখা) — চাপলে শুধু ওই নম্বর/ইমেইলটাই পেস্ট হয়।
+            // WRAP_CONTENT (ওজন নেই): নিজের চওড়া নেবে, বাকিটা
+            // পুরো লেখার চিপের; GONE থাকলে জায়গা নেয় না।
+            val entityViews = mutableListOf<LinearLayout>()
+            val entityTextViews = mutableListOf<TextView>()
+            for (i in 0 until 2) {
+                val et = TextView(this).apply {
+                    textSize = 16f
+                    setTypeface(null, Typeface.NORMAL)
+                    setTextColor(suggestionColor())
+                    isSingleLine = true
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    maxWidth = dp(110)
+                }
+                val echip = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    background = null
+                    visibility = View.GONE
+                    addView(
+                        ImageView(this@NexaKeyboardService).apply {
+                            setImageResource(R.drawable.ic_paste)
+                            imageTintList =
+                                android.content.res.ColorStateList.valueOf(suggestionColor())
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        },
+                        LinearLayout.LayoutParams(dp(20), dp(20))
+                    )
+                    addView(
+                        et,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                    )
+                }
+                val idx = i
+                echip.setOnClickListener { onClipboardEntityClicked(idx) }
+                echip.setOnLongClickListener {
+                    val t = clipboardEntityTexts.getOrNull(idx)
+                    if (t != null) {
+                        lastPastedClipboardText = t
+                        clipboardChipDirty = true
+                        updateSuggestions()
+                    }
+                    true
+                }
+                entityViews.add(echip)
+                entityTextViews.add(et)
+                center.addView(
+                    echip,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+            clipboardEntityChipViews = entityViews
+            clipboardEntityChipTextViews = entityTextViews
             toolbar.addView(
                 center,
                 // v2.7.40 (3) — সেন্টার ওজন ১f: টুল দেখা গেলে
@@ -2459,7 +2572,7 @@ class NexaKeyboardService : InputMethodService() {
                 }
                 // v2.10.12 (14) — গ্লাইড স্ট্রোক শুরু (ইংরেজি
                 // অক্ষরে; ট্যাপে কিছু বদলায় না)।
-                glideStrokeStart(id, label, false)
+                glideStrokeStart(id, label, false, rx, ry)
             }
             fun glideFinishUp(event: MotionEvent, id: Int) {
                 key.removeCallbacks(glideLpRunnable)
@@ -2677,8 +2790,16 @@ class NexaKeyboardService : InputMethodService() {
                         // DOWN-এ কমিট নয় (ইমোজি গ্রিড: স্ক্রলের
                         // শুরুতে আঙুল পড়লেই ইমোজি বসে যেত);
                         // কমিট হবে UP-এ (পরিষ্কার ট্যাপে)।
+                        // v2.10.18 (4) — গ্লাইডের প্রথম অক্ষর DOWN-এ
+                        // বসবে না (ফিল্ডে দূষণ হয়ে থাকত): ইংরেজি
+                        // অক্ষরে গ্লাইড চালু থাকলে কমিট UP-এ হবে
+                        // (ট্যাপ হলে অক্ষর, গ্লাইড হলে শব্দ)।
+                        val deferGlideDown = mode == Mode.ENGLISH &&
+                            SettingsStore.isGlideTypingEnabled(this) &&
+                            label.length == 1 && label[0].lowercaseChar() in 'a'..'z'
+                        plainGlideDeferred = deferGlideDown
                         var downCommitted = false
-                        if (commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
+                        if (!deferGlideDown && commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
                             key.performClick()
                             onClick()
                             downCommitted = true
@@ -2691,7 +2812,8 @@ class NexaKeyboardService : InputMethodService() {
                         }
                         // v2.10.12 (14) — গ্লাইড স্ট্রোক শুরু
                         // (ইংরেজি অক্ষরে; ট্যাপে কিছু বদলায় না)।
-                        glideStrokeStart(plainPointerId, label, downCommitted)
+                        val (prx, pry) = pointerRawCoords(key, event, plainPointerId)
+                        glideStrokeStart(plainPointerId, label, downCommitted, prx, pry)
                         true
                     }
                     MotionEvent.ACTION_POINTER_DOWN -> {
@@ -2703,8 +2825,16 @@ class NexaKeyboardService : InputMethodService() {
                             plainPointerId = event.getPointerId(idx)
                             noteTouchDown(plainPointerId)
                             setKeyPressedVisual(true)
+                            // v2.10.18 (4) — গ্লাইডের প্রথম অক্ষর DOWN-এ
+                            // বসবে না (ফিল্ডে দূষণ হয়ে থাকত): ইংরেজি
+                            // অক্ষরে গ্লাইড চালু থাকলে কমিট UP-এ হবে
+                            // (ট্যাপ হলে অক্ষর, গ্লাইড হলে শব্দ)।
+                            val deferGlideDown = mode == Mode.ENGLISH &&
+                                SettingsStore.isGlideTypingEnabled(this) &&
+                                label.length == 1 && label[0].lowercaseChar() in 'a'..'z'
+                            plainGlideDeferred = deferGlideDown
                             var downCommitted = false
-                            if (commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
+                            if (!deferGlideDown && commitOnDown && downCommitBlockedPointers.add(plainPointerId)) {
                                 key.performClick()
                                 onClick()
                                 downCommitted = true
@@ -2715,7 +2845,8 @@ class NexaKeyboardService : InputMethodService() {
                                     downCommitBlockedPointers.add(plainPointerId)
                                 )
                             }
-                            glideStrokeStart(plainPointerId, label, downCommitted)
+                            val (prx, pry) = pointerRawCoords(key, event, plainPointerId)
+                            glideStrokeStart(plainPointerId, label, downCommitted, prx, pry)
                         }
                         true
                     }
@@ -2748,10 +2879,20 @@ class NexaKeyboardService : InputMethodService() {
                             // v2.10.12 (14) — গ্লাইড স্ট্রোক শেষ:
                             // ডিকোড হলে শব্দ বসে (DOWN-কমিট থাকলে
                             // সেটা মুছে), না হলে আগের মতোই ট্যাপ।
+                            var gWord: String? = null
                             if (plainPointerId == glidePointerId) {
-                                val (gWord, gFirst, gShifted) = glideStrokeEnd()
-                                if (gWord != null) commitGlideWord(gWord, gFirst, gShifted)
+                                val (w, gFirst, gShifted) = glideStrokeEnd()
+                                gWord = w
+                                if (w != null) commitGlideWord(w, gFirst, gShifted)
                             }
+                            // v2.10.18 (4) — DOWN-কমিট বাদ দেওয়া
+                            // গ্লাইড: শব্দ না এলে (ট্যাপ) অক্ষরটা
+                            // UP-এ বসবে — নইলে ট্যাপে কিছুই আসত না।
+                            if (plainGlideDeferred && gWord == null) {
+                                key.performClick()
+                                onClick()
+                            }
+                            plainGlideDeferred = false
                             plainFinishUp(event, plainPointerId)
                         }
                         true
@@ -2767,10 +2908,17 @@ class NexaKeyboardService : InputMethodService() {
                                     onClick()
                                 }
                             }
+                            var gWord2: String? = null
                             if (id == glidePointerId) {
-                                val (gWord, gFirst, gShifted) = glideStrokeEnd()
-                                if (gWord != null) commitGlideWord(gWord, gFirst, gShifted)
+                                val (w, gFirst, gShifted) = glideStrokeEnd()
+                                gWord2 = w
+                                if (w != null) commitGlideWord(w, gFirst, gShifted)
                             }
+                            if (plainGlideDeferred && gWord2 == null) {
+                                key.performClick()
+                                onClick()
+                            }
+                            plainGlideDeferred = false
                             plainFinishUp(event, id)
                         }
                         true
@@ -2780,6 +2928,7 @@ class NexaKeyboardService : InputMethodService() {
                         // v2.10.12 (9/14) — বাতিলে স্লাইড/গ্লাইডের
                         // দাগ মুছে (কমিট নয়)।
                         glideStrokeCancel()
+                        plainGlideDeferred = false
                         spaceSliding = false
                         if (plainPointerId != -1) {
                             // v2.7.42 (1a) — স্লাইড-CANCEL (সারি এখনো
@@ -2839,7 +2988,88 @@ class NexaKeyboardService : InputMethodService() {
      *  লেআউটে, শুধু এক-অক্ষরের (a–z) কি-তে, শুধু গ্লাইড
      *  সেটিং চালু থাকলে। ট্যাপে কিছু বদলায় না — পথে
      *  একটাই অক্ষর থাকলে glideStrokeEnd() null দেয়। */
-    private fun glideStrokeStart(pointerId: Int, label: String, downCommitted: Boolean) {
+    /** v2.10.18 (4) — গ্লাইড ট্রেইলের আঁকার ভিউ: স্ক্রিন
+     *  কোঅর্ডিনেটের পয়েন্টগুলোকে নিজের (পপআপের) কোঅর্ডিনেটে
+     *  বদলে মসৃণ পথ আঁকে। টাচ নেয় না (পপআপ isTouchable=false)। */
+    private inner class GlideTrailView(context: Context) : View(context) {
+        var points: List<Pair<Float, Float>> = emptyList()
+        private val trailPaint = Paint().apply {
+            color = textColor()
+            alpha = 160
+            strokeWidth = dp(5).toFloat()
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            isAntiAlias = true
+        }
+        private val trailPath = Path()
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (points.size < 2) return
+            val loc = IntArray(2)
+            getLocationOnScreen(loc)
+            trailPath.reset()
+            trailPath.moveTo(points[0].first - loc[0], points[0].second - loc[1])
+            for (i in 1 until points.size) {
+                trailPath.lineTo(points[i].first - loc[0], points[i].second - loc[1])
+            }
+            canvas.drawPath(trailPath, trailPaint)
+        }
+    }
+
+    /** v2.10.18 (4) — ট্রেইল পপআপ দেখাও (কি-সারির উপরে,
+     *  টাচ নেয় না — আঙুলের টাচ কীবোর্ডেই যায়)। */
+    private fun showGlideTrail() {
+        if (glideTrailPopup?.isShowing == true) return
+        val container = rowsContainerView as? LinearLayout ?: return
+        val w = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val h = container.height.takeIf { it > 0 } ?: dp(280)
+        val view = GlideTrailView(this).apply { points = glidePoints.toList() }
+        val popup = PopupWindow(view, w, h, false)
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.isTouchable = false
+        popup.isFocusable = false
+        popup.showAtLocation(container, Gravity.NO_GRAVITY, 0, 0)
+        glideTrailPopup = popup
+        glideTrailView = view
+    }
+
+    /** v2.10.18 (4) — ট্রেইল লুকাও + দাগ মুছো। */
+    private fun hideGlideTrail() {
+        try { glideTrailPopup?.dismiss() } catch (_: Exception) { }
+        glideTrailPopup = null
+        glideTrailView = null
+        glidePoints.clear()
+    }
+
+    /** v2.10.18 (4) — ইংরেজি অক্ষরের কি-কেন্দ্র (স্ক্রিন
+     *  কোঅর্ডিনেট): glideLetterAt-এর মতোই সারি ঘুরে। */
+    private fun glideKeyCentersFor(): Map<Char, Pair<Float, Float>> {
+        val container = rowsContainerView as? LinearLayout ?: return emptyMap()
+        val loc = IntArray(2)
+        val out = mutableMapOf<Char, Pair<Float, Float>>()
+        for (i in 0 until container.childCount) {
+            val row = container.getChildAt(i) as? LinearLayout ?: continue
+            for (j in 0 until row.childCount) {
+                val child = row.getChildAt(j)
+                val def = keyViewDefs[child] ?: continue
+                val o = def.output
+                if (o.length != 1 || o[0] !in 'a'..'z') continue
+                child.getLocationOnScreen(loc)
+                out[o[0]] = (loc[0] + child.width / 2f) to (loc[1] + child.height / 2f)
+            }
+        }
+        return out
+    }
+
+    /** v2.10.18 (4) — এক কি-প্রস্থ (px): q–w কেন্দ্রের দূরত্ব। */
+    private fun glideKeyWidthFrom(centers: Map<Char, Pair<Float, Float>>): Float {
+        val q = centers['q'] ?: return 0f
+        val w = centers['w'] ?: return 0f
+        return kotlin.math.abs(w.first - q.first).takeIf { it > 0f } ?: 0f
+    }
+
+    private fun glideStrokeStart(pointerId: Int, label: String, downCommitted: Boolean, rawX: Float = 0f, rawY: Float = 0f) {
         if (mode != Mode.ENGLISH) return
         if (!SettingsStore.isGlideTypingEnabled(this)) return
         if (label.length != 1) return
@@ -2850,6 +3080,12 @@ class NexaKeyboardService : InputMethodService() {
         glidePath.add(letter.toString())
         glideFirstCommitted = downCommitted
         glideStartShifted = effectiveShift()
+        // v2.10.18 (4) — জ্যামিতিক ডিকোডারের কাঁচা পয়েন্ট +
+        // কি-কেন্দ্র (স্ট্রোকের শুরুতে একবারই)।
+        glidePoints.clear()
+        glidePoints.add(rawX to rawY)
+        glideKeyCenters = glideKeyCentersFor()
+        glideKeyWidthPx = glideKeyWidthFrom(glideKeyCenters)
     }
 
     /** v2.10.12 (14) — গ্লাইড স্ট্রোকের MOVE: আঙুল এখন যে
@@ -2857,6 +3093,16 @@ class NexaKeyboardService : InputMethodService() {
      *  একবারই — 'hello'-র 'll' একবার ধরা হয়)। */
     private fun glideStrokeMove(rawX: Float, rawY: Float) {
         if (glidePointerId == -1) return
+        // v2.10.18 (4) — কাঁচা পয়েন্ট (৬px-এর বেশি সরলেই) +
+        // ট্রেইল আপডেট (কি-র মাঝখানে থাকলেও পথ আঁকবে)।
+        val lastPt = glidePoints.lastOrNull()
+        if (lastPt == null || kotlin.math.abs(rawX - lastPt.first) > 6f ||
+            kotlin.math.abs(rawY - lastPt.second) > 6f
+        ) {
+            glidePoints.add(rawX to rawY)
+            if (glidePoints.size == 2) showGlideTrail()
+            glideTrailView?.let { it.points = glidePoints.toList(); it.invalidate() }
+        }
         val letter = glideLetterAt(rawX, rawY) ?: return
         if (letter != glidePath.lastOrNull()) glidePath.add(letter)
     }
@@ -2897,59 +3143,191 @@ class NexaKeyboardService : InputMethodService() {
         glidePath.clear()
         glideFirstCommitted = false
         glideStartShifted = false
+        hideGlideTrail()
     }
 
-    /** v2.10.14 (3) — পথের অক্ষর থেকে শব্দ ডিকোড (v2.10.12-এর
-     *  সংস্করণে দুটো ভুল ছিল — kotlinc-টেস্টে ধরা পড়ে):
-     *  (ক) ডবল-অক্ষর মুছে যাওয়া শব্দ হুবহু মিলে যেত
-     *  ("good" → "god"); (খ) তালিকায় নেই এমন শব্দে fuzzy
-     *  অন্য শব্দ বসিয়ে দিত ("murad" → "mad")। ক্রম:
-     *  (১) আঁকা শব্দে ডবল-অক্ষর খুলে (শুধু মাঝের অক্ষর),
-     *  (২) হুবহু, (৩) fuzzy — শুধু আঁকা শব্দের কাছের ভুলে
-     *  (দৈর্ঘ্যের পার্থক্য ≤ ১), (৪) কিছুই না মিললে আঁকা
-     *  অক্ষরগুলোই (৩+ অক্ষরের পথে) — নাম/তালিকার বাইরের
-     *  শব্দও পুরো বসবে, শুধু প্রথম অক্ষর নয়। ট্যাপ
-     *  (১ অক্ষর) আর ২-অক্ষরের স্লিপ আগের মতোই null দেয় —
-     *  ট্যাপের আচরণ বদলায় না। */
+    /** v2.10.18 (4) — পথ থেকে শব্দ ডিকোড (জ্যামিতিক):
+     *  (১) আঁকা শব্দ হুবহু ডিকশনারিতে থাকলে সেটাই (পরিষ্কার
+     *  গ্লাইড); (২) নইলে জ্যামিতিক মিল — মেইন ডিকশনারি +
+     *  শেখা শব্দ থেকে আঙুলের পথের সবচেয়ে সম্ভাব্য শব্দ
+     *  (ডবল-অক্ষরও এতেই মেলে — "hello"-র 'l' পথে দুইবার
+     *  আসে); (৩) কিছুই না মিললে null — আবর্জনা অক্ষর আর
+     *  বসবে না (v2.10.14-এর ধাপ (৪) তোলা হলো — শুধু
+     *  ডিকশনারির শব্দই আসবে)। ট্যাপ (১ অক্ষর) আর ২-অক্ষরের
+     *  স্লিপ আগের মতোই null দেয়। */
     private fun glideDecodeWord(path: List<String>): String? {
         if (path.size < 2) return null
         val collapsed = path.joinToString("")
         if (collapsed.length < 2) return null
         val first = path.first()
         val last = path.last()
-        fun fits(word: String) = word.startsWith(first) && word.endsWith(last)
-        val attempts = mutableListOf(collapsed)
-        for (i in 1 until collapsed.length - 1) {
-            if (attempts.size >= 4) break
-            attempts.add(collapsed.removeRange(i, i + 1))
-        }
-        // (১) ডবল-অক্ষর খুলে — শুধু আঁকা শব্দে (collapsed),
-        // শুধু মাঝের অক্ষর, ৩+ অক্ষরে। delete-one attempt-এ
-        // ডবল লাগালে মনগড়া শব্দ হয় ("great"→"gret"→"greet")।
-        if (collapsed.length >= 3) {
-            for (i in 0 until collapsed.length - 1) {
-                val doubled = collapsed.substring(0, i) + collapsed[i] + collapsed.substring(i)
-                if (SuggestionEngine.isKnownWord(doubled) && fits(doubled)) return doubled
+        // (১) হুবহু।
+        if (glideIsKnownWord(collapsed) && collapsed.startsWith(first) && collapsed.endsWith(last)) return collapsed
+        // (২) জ্যামিতিক মিল।
+        return glideGeometricBest(first, last)
+    }
+
+    /** v2.10.18 (4) — ডিকশনারির শব্দ? (বিল্ট-ইন + শেখা)। */
+    private fun glideIsKnownWord(word: String): Boolean {
+        if (SuggestionEngine.isKnownWord(word)) return true
+        val lower = word.lowercase()
+        return learnedDictionaryEntries.any { it.lowercase() == lower }
+    }
+
+    /** v2.10.18 (4) — গ্লাইডের প্রার্থী শব্দ: পুরো ইংরেজি
+     *  ডিকশনারি + মুরাদের শেখানো (Learned) ডিকশনারির
+     *  এক-শব্দের এন্ট্রি। শর্টকাট ডিকশনারি নয় (বড় লেখা)। */
+    private fun glideCandidateWords(): List<String> {
+        val learned = learnedDictionaryEntries
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 2 && it.all { c -> c in 'a'..'z' } }
+            .distinct()
+        return SuggestionEngine.allEnglishWords() + learned
+    }
+
+    /** v2.10.18 (4) — সবচেয়ে পরিচিত শব্দ (প্রায়-টাইয়ে
+     *  জেতে): পথ অস্পষ্ট হলে ("should" বনাম "salad")
+     *  পরিচিত শব্দই বসবে। */
+    private val glideCommonWords: Set<String> = setOf(
+        "the", "be", "to", "of", "and", "a", "in", "that", "have", "it", "for", "not", "on", "with",
+        "he", "as", "you", "do", "at", "this", "but", "his", "by", "from", "they", "we", "say", "her",
+        "she", "or", "an", "will", "my", "one", "all", "would", "there", "their", "what", "so", "up",
+        "out", "if", "about", "who", "get", "which", "go", "me", "when", "make", "can", "like", "time",
+        "no", "just", "him", "know", "take", "people", "into", "year", "your", "good", "some", "could",
+        "them", "see", "other", "than", "then", "now", "look", "only", "come", "its", "over", "think",
+        "also", "back", "after", "use", "two", "how", "our", "work", "first", "well", "way", "even",
+        "new", "want", "because", "any", "these", "give", "day", "most", "us", "is", "are", "was", "were",
+        "been", "has", "had", "should", "may", "might", "must", "shall", "does", "did", "done", "says",
+        "goes", "went", "gone", "gets", "got", "makes", "made", "knows", "knew", "takes", "took", "taken",
+        "sees", "saw", "seen", "comes", "came", "thinks", "thought", "gives", "gave", "given", "finds",
+        "found", "tells", "told", "works", "worked", "calls", "called", "tries", "tried", "asks", "asked",
+        "needs", "needed", "feels", "felt", "becomes", "became", "leaves", "left", "puts", "means", "meant",
+        "keeps", "kept", "lets", "begins", "began", "begun", "seems", "seemed", "helps", "helped", "talks",
+        "talked", "turns", "turned", "starts", "started", "shows", "showed", "shown", "hears", "heard",
+        "plays", "played", "runs", "ran", "moves", "moved", "lives", "lived", "believes", "believed",
+        "holds", "held", "brings", "brought", "happens", "happened", "writes", "wrote", "written", "sits",
+        "sat", "stands", "stood", "loses", "lost", "pays", "paid", "meets", "met", "includes", "included",
+        "continues", "continued", "sets", "learns", "learnt", "learned", "changes", "changed", "leads",
+        "led", "understands", "understood", "watches", "watched", "follows", "followed", "stops", "stopped",
+        "creates", "created", "speaks", "spoke", "spoken", "reads", "spends", "spent", "grows", "grew",
+        "grown", "opens", "opened", "walks", "walked", "wins", "won", "offers", "offered", "remembers",
+        "remembered", "loves", "loved", "considers", "considered", "appears", "appeared", "buys", "bought",
+        "waits", "waited", "serves", "served", "dies", "died", "sends", "sent", "expects", "expected",
+        "builds", "built", "stays", "stayed", "falls", "fell", "fallen", "cuts", "reaches", "reached",
+        "kills", "killed", "remains", "remained", "suggests", "suggested", "raises", "raised", "passes",
+        "passed", "sells", "sold", "requires", "required", "reports", "reported", "decides", "decided",
+        "pulls", "pulled", "returns", "returned", "explains", "explained", "hopes", "hoped", "develops",
+        "developed", "carries", "carried", "breaks", "broke", "broken", "receives", "received", "agrees",
+        "agreed", "supports", "supported", "hits", "produces", "produced", "eats", "ate", "eaten", "covers",
+        "covered", "catches", "caught", "draws", "drew", "drawn", "chooses", "chose", "chosen", "said",
+        "leave", "little", "late", "life", "lose", "love", "long", "great", "old", "right", "big", "high",
+        "different", "small", "large", "next", "early", "young", "important", "few", "public", "bad",
+        "same", "able", "last", "own", "home", "hand", "part", "place", "case", "week", "company", "system",
+        "program", "question", "night", "point", "government", "number", "water", "room", "mother", "area",
+        "money", "story", "fact", "month", "lot", "business", "study", "game", "power", "country", "book",
+        "eye", "job", "word", "issue", "side", "kind", "head", "house", "service", "friend", "father",
+        "children", "child", "woman", "women", "man", "men", "girl", "boy", "baby", "family", "school",
+        "city", "earth", "light", "thought", "while", "along", "close", "something", "seem", "hard", "open",
+        "example", "begin", "always", "those", "both", "paper", "together", "group", "often", "run"
+    )
+
+    /** v2.10.18 (4) — জ্যামিতিক সেরা শব্দ: প্রথম/শেষ অক্ষর
+     *  পথের প্রথম/শেষের সাথে মিলতেই হবে; বাকিটা স্কোরে। */
+    private fun glideGeometricBest(first: String, last: String): String? {
+        val centers = glideKeyCenters
+        val keyW = glideKeyWidthPx
+        if (centers.isEmpty() || keyW <= 0f || glidePoints.size < 2) return null
+        var best: String? = null
+        var bestScore = Float.MAX_VALUE
+        for (word in glideCandidateWords()) {
+            if (word.length < 2) continue
+            if (!word.startsWith(first) || !word.endsWith(last)) continue
+            val rawScore = glideScoreWord(word, centers, keyW) ?: continue
+            // পরিচিত শব্দের ছাড় (০.২): অস্পষ্ট পথে পরিচিত
+            // শব্দই জিতবে ("should" বনাম "salad")।
+            val score = rawScore - if (word in glideCommonWords) 0.2f else 0f
+            // কাছাকাছি স্কোরে (০.০২-এর মধ্যে) তালিকায় আগের
+            // (বেশি পরিচিত) শব্দই জিতবে — পরে আসা শব্দকে
+            // ছাড় দিতে হবে।
+            if (score < bestScore - 0.02f) {
+                bestScore = score
+                best = word
             }
         }
-        // (২) হুবহু।
-        for (attempt in attempts) {
-            if (attempt.length < 2) continue
-            if (SuggestionEngine.isKnownWord(attempt) && fits(attempt)) return attempt
-        }
-        // (৩) fuzzy — শুধু আঁকা শব্দের কাছের ভুলে (দৈর্ঘ্যের
-        // পার্থক্য ≤ ১, আঁকা শব্দের সাথে মেপে): "helo" →
-        // "hello" হ্যাঁ, "murad" → "mad" না।
-        for (attempt in attempts) {
-            if (attempt.length < 2) continue
-            val hit = SuggestionEngine.suggest(attempt, false).firstOrNull {
-                it.lowercase().startsWith(first) && it.lowercase().endsWith(last) &&
-                    kotlin.math.abs(it.length - collapsed.length) <= 1
+        if (best == null) return null
+        // থ্রেশহোল্ড: গড়ে প্রতি অক্ষরে ১.২ কি-প্রস্থের বেশি
+        // দূর হলে — পথটা ওই শব্দের নয়।
+        return if (bestScore <= 1.2f) best else null
+    }
+
+    /** v2.10.18 (4) — একটা শব্দের জ্যামিতিক স্কোর (কম = ভালো):
+     *  প্রতিটা অক্ষরের জন্য পথের পরের পয়েন্টগুলোতে কেন্দ্রের
+     *  সবচেয়ে কাছের দূরত্ব (কি-প্রস্থে, ১.৫-এ ক্যাপড); ১.৫-এর
+     *  বেশি দূরে হলে ওই অক্ষর "ছুটে গেছে" — ১.৫ পেনাল্টি,
+     *  ইনডেক্স এগোয় না। তারপর পথের দৈর্ঘ্য বনাম শব্দের
+     *  কি-পথের দৈর্ঘ্যের অনুপাতের পেনাল্টি (আঙুল অনেক বেশি
+     *  ঘুরলে ছোট শব্দকে পেনাল্টি)। ফল = গড় দূরত্ব + অনুপাত-পেনাল্টি। */
+    private fun glideScoreWord(word: String, centers: Map<Char, Pair<Float, Float>>, keyW: Float): Float? {
+        val pts = glidePoints
+        var idx = 0
+        var sum = 0f
+        for (ch in word) {
+            val c = centers[ch] ?: return null
+            var bestD = Float.MAX_VALUE
+            var j = idx
+            while (j < pts.size) {
+                val dx = pts[j].first - c.first
+                val dy = pts[j].second - c.second
+                val d = kotlin.math.sqrt(dx * dx + dy * dy) / keyW
+                if (d < bestD) bestD = d
+                j++
             }
-            if (hit != null) return hit
+            // সবচেয়ে কাছের পয়েন্টের কাছাকাছি (০.৩-এর মধ্যে)
+            // সবচেয়ে আগের পয়েন্টটাই নাও — একই অক্ষর পথে
+            // পরে আবার এলে (যেমন "leave"-র দুই 'e') ইনডেক্স
+            // লাফিয়ে এগিয়ে গিয়ে পরের অক্ষরগুলো ছুটে যেত।
+            var bestJ = -1
+            j = idx
+            while (j < pts.size) {
+                val dx = pts[j].first - c.first
+                val dy = pts[j].second - c.second
+                val d = kotlin.math.sqrt(dx * dx + dy * dy) / keyW
+                if (d <= bestD + 0.3f) { bestJ = j; break }
+                j++
+            }
+            if (bestD > 1.5f) {
+                sum += 1.5f
+            } else {
+                sum += bestD
+                idx = bestJ + 1
+            }
         }
-        // (৪) আঁকা অক্ষরগুলোই — ৩+ অক্ষরের পথে।
-        return if (path.size >= 3) collapsed else null
+        val pathLen = glidePathLength() / keyW
+        var wordLen = 0f
+        var prev: Pair<Float, Float>? = null
+        for (ch in word) {
+            val c = centers[ch] ?: return null
+            if (prev != null) {
+                val dx = c.first - prev.first
+                val dy = c.second - prev.second
+                wordLen += kotlin.math.sqrt(dx * dx + dy * dy) / keyW
+            }
+            prev = c
+        }
+        val ratio = if (wordLen > 0.5f) pathLen / wordLen else 1f
+        val lenPenalty = if (ratio > 1f) kotlin.math.ln(ratio) * 0.5f else 0f
+        return sum / word.length + lenPenalty
+    }
+
+    /** v2.10.18 (4) — কাঁচা পথের মোট দৈর্ঘ্য (px)। */
+    private fun glidePathLength(): Float {
+        var len = 0f
+        for (i in 1 until glidePoints.size) {
+            val dx = glidePoints[i].first - glidePoints[i - 1].first
+            val dy = glidePoints[i].second - glidePoints[i - 1].second
+            len += kotlin.math.sqrt(dx * dx + dy * dy)
+        }
+        return len
     }
 
     /** v2.10.12 (14) — গ্লাইড শব্দ কমিট: DOWN-কমিট থাকলে
@@ -8997,6 +9375,17 @@ class NexaKeyboardService : InputMethodService() {
         refreshShiftVisual()
     }
 
+    // v2.10.18 (1) — ট্যাপ-সংশোধন: কার্সর শব্দের ভেতরে থাকলে
+    // পুরো শব্দ (আগে+পরে) আর তার পরে-অংশের দৈর্ঘ্য — সাজেশন
+    // ট্যাপে পুরো শব্দটাই বদলাবে।
+    private var tapCorrectionWord: String? = null
+    private var tapCorrectionAfterLen: Int = 0
+    // v2.10.18 (3) — কপি করা লেখা থেকে আলাদা করা নম্বর/ইমেইল
+    // (সাজেশন বারের আলাদা চিপে) আর তাদের ভিউ।
+    private var clipboardEntityTexts: List<String> = emptyList()
+    private var clipboardEntityChipViews: List<LinearLayout> = emptyList()
+    private var clipboardEntityChipTextViews: List<TextView> = emptyList()
+
     private fun updateSuggestions() {
         // v2.7.7 — সাজেশন বার আর আলাদা সারি নয় (৬ নম্বর) —
         // শব্দের সাজেশন এখন টুলবারের একটাই স্ট্রিপে দেখায়
@@ -9027,6 +9416,56 @@ class NexaKeyboardService : InputMethodService() {
         // টাইপ ক্যাপিটাল হয় — তীর, লেবেল আর টাইপ মেলে না।
         // স্ট্রিপ/latch-এ হাত নেই।
         refreshShiftVisual()
+        // v2.10.18 (1) — ট্যাপ-সংশোধন: কার্সর শব্দের ভেতরে
+        // থাকলে (কার্সরের পরেও শব্দ চলছে) পুরো শব্দের
+        // সংশোধন সাজেশনে দেখাও — Gboard-ধাঁচে। টাইপের
+        // নরমাল ফ্লো নয়, সিঙ্ক্রোনাস (ট্যাপে সাথে সাথে)।
+        tapCorrectionWord = null
+        tapCorrectionAfterLen = 0
+        val afterText = try {
+            currentInputConnection?.getTextAfterCursor(40, 0)?.toString()
+        } catch (_: Exception) {
+            null
+        }
+        val afterWord = afterText?.takeWhile { it.isLetterOrDigit() } ?: ""
+        if (afterWord.isNotEmpty()) {
+            val fullWord = word + afterWord
+            if (fullWord.length >= 2) {
+                val corrections = SuggestionEngine.suggest(fullWord, isBangla)
+                    .filter { !it.equals(fullWord, ignoreCase = true) }
+                if (corrections.isNotEmpty()) {
+                    // in-flight async ফল বাতিল (gen বাড়িয়ে)।
+                    ++suggestionGen
+                    tapCorrectionWord = fullWord
+                    tapCorrectionAfterLen = afterWord.length
+                    stripLatchedToMenus = false
+                    stripTypingActive = true
+                    val tapSlots = (listOf(fullWord) + corrections)
+                        .distinctBy { it.lowercase() }.take(3)
+                        .map { SuggestionSlot(it, it, SuggestionSlotKind.NORMAL) }
+                    suggestionSlots = tapSlots
+                    dictCenterSlot = null
+                    dictCenterView?.text = ""
+                    for (i in suggestionViews.indices) {
+                        val slot = tapSlots.getOrNull(i)
+                        suggestionViews[i].text = slot?.display ?: ""
+                        suggestionViews[i].textSize = 16f
+                        suggestionViews[i].visibility = if (slot != null) View.VISIBLE else View.GONE
+                        suggestionViews[i].setTypeface(
+                            null,
+                            if (slot != null && SuggestionEngine.isKnownWord(slot.value)) Typeface.BOLD else Typeface.NORMAL
+                        )
+                    }
+                    for (i in suggestionDividers.indices) {
+                        suggestionDividers[i].visibility =
+                            if (tapSlots.getOrNull(i) != null && tapSlots.getOrNull(i + 1) != null) View.VISIBLE else View.GONE
+                    }
+                    updateStripState()
+                    refreshShiftVisual()
+                    return
+                }
+            }
+        }
         // v2.7.24 (৩) — ফিল্ডের লেখা পড়া না গেলে (WhatsApp
         // সার্চ: getTextBeforeCursor null) সাজেশন কখনোই
         // আসতে পারে না — তবু stripTypingActive=true স্ট্রিপকে
@@ -9267,6 +9706,12 @@ class NexaKeyboardService : InputMethodService() {
         refreshMenuButton()
         clipboardChipView?.visibility =
             if (state == StripState.CHIP) View.VISIBLE else View.GONE
+        // v2.10.18 (3) — নম্বর/ইমেইল চিপ: CHIP অবস্থায়,
+        // যতটা আছে ততটা (সর্বোচ্চ ২টা)।
+        for (i in clipboardEntityChipViews.indices) {
+            clipboardEntityChipViews[i].visibility =
+                if (state == StripState.CHIP && clipboardEntityTexts.getOrNull(i) != null) View.VISIBLE else View.GONE
+        }
         // v2.7.35 (6) — স্ট্যাটাস লেখা পর্যায় থেকে বসে —
         // শোনার সময় "এখনই বলুন", লেখার সময় "লেখা হচ্ছে";
         // v2.10.13 — লেখার পরে ডট অ্যানিমেশন (মুরাদ, 10 Dec
@@ -9471,6 +9916,7 @@ class NexaKeyboardService : InputMethodService() {
         }
         if (text.isNullOrEmpty()) {
             clipboardFullText = null
+            clipboardEntityTexts = emptyList()
             return
         }
         // v2.7.14 (২) — persisted দাগও দেখো: রিস্টার্টের পর
@@ -9479,9 +9925,19 @@ class NexaKeyboardService : InputMethodService() {
         if (text == pasted) {
             // ইতিমধ্যে পেস্ট করা হয়েছে — চিপে আর দেখাবে না।
             clipboardFullText = null
+            clipboardEntityTexts = emptyList()
             return
         }
         clipboardFullText = text
+        // v2.10.18 (3) — নম্বর/ইমেইল আলাদা চিপে (পেস্ট করা
+        // থাকলে বাদ — পুরো লেখা পেস্ট করলেও নম্বর/ইমেইল
+        // চিপ আর দেখাবে না)।
+        clipboardEntityTexts = extractClipEntities(text)
+            .filter { it != pasted && text != pasted }
+            .take(2)
+        for (i in clipboardEntityChipTextViews.indices) {
+            clipboardEntityChipTextViews[i].text = clipboardEntityTexts.getOrNull(i) ?: ""
+        }
         val flat = text.replace(Regex("\\s+"), " ")
         val preview = if (flat.length > 20) flat.take(20) + "…" else flat
         chipText.text = preview
@@ -9547,6 +10003,33 @@ class NexaKeyboardService : InputMethodService() {
         view.postDelayed(r, 120)
     }
 
+    /** v2.10.18 (3) — কপি করা লেখা থেকে ফোন নম্বর (বাংলাদেশি)
+     *  আর ইমেইল বের করো — লেখায় আসার ক্রমে (ডুপ্লিকেট বাদ)। */
+    private fun extractClipEntities(text: String): List<String> {
+        val found = mutableListOf<Pair<Int, String>>()
+        val phoneRe = Regex("""\+?8801[3-9]\d{8}|01[3-9]\d{8}""")
+        val emailRe = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+        for (m in phoneRe.findAll(text)) found.add(m.range.first to m.value)
+        for (m in emailRe.findAll(text)) found.add(m.range.first to m.value)
+        return found.sortedBy { it.first }.map { it.second }.distinct()
+    }
+
+    /** v2.10.18 (3) — নম্বর/ইমেইল চিপে ট্যাপ: শুধু ওই
+     *  নম্বর/ইমেইলটাই পেস্ট হয় (পুরো লেখা নয়)। */
+    private fun onClipboardEntityClicked(idx: Int) {
+        val text = clipboardEntityTexts.getOrNull(idx) ?: return
+        pasteClipboardEntity(text)
+    }
+
+    private fun pasteClipboardEntity(text: String) {
+        pushUndoSnapshot()
+        currentInputConnection?.commitText(text, 1)
+        SettingsStore.addClipboardItem(this, text)
+        lastPastedClipboardText = text
+        clipboardChipDirty = true
+        updateSuggestions()
+    }
+
     /** Tapping the clipboard chip pastes the FULL copied text. */
     private fun onClipboardChipClicked() {
         // v2.7.28 (৫) — চিপেও ধূসর ফ্ল্যাশ দেখিয়ে তারপর পেস্ট।
@@ -9592,7 +10075,16 @@ class NexaKeyboardService : InputMethodService() {
         pushUndoSnapshot()
         val word = currentWord()
         val prevWord = wordBeforeCurrentWord(word)
-        if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
+        // v2.10.18 (1) — ট্যাপ-সংশোধন: পুরো শব্দ (আগে+পরে)
+        // বদলাবে, শুধু আগের অংশ নয়।
+        val tapWord = tapCorrectionWord
+        if (tapWord != null && tapCorrectionAfterLen > 0 && tapWord.startsWith(word)) {
+            ic.deleteSurroundingText(word.length, tapCorrectionAfterLen)
+            tapCorrectionWord = null
+            tapCorrectionAfterLen = 0
+        } else if (word.isNotEmpty()) {
+            ic.deleteSurroundingText(word.length, 0)
+        }
         pendingPreBase = null
         // v2.7.38 (5) — সাজেশন ট্যাপে শুধু শব্দটাই বসবে,
         // শেষে কোনো স্পেস নয় (মুরাদ, ৪ ডিসেম্বর ১২:২৬ —
