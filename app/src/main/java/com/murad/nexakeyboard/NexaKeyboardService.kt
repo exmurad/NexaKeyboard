@@ -282,14 +282,22 @@ class NexaKeyboardService : InputMethodService() {
     // (voiceStatusView, মাইকের বামের বাটন) তোলা হলো।
     private var voiceStatusTextView: TextView? = null
     private var menuButtonView: ImageButton? = null
-    // v2.7.21 (4) — ডট অ্যানিমেশন তোলা: handler শুধু
-    // voiceNoInputRunnable আর runPendingRefreshes-এর জন্য থাকে।
+    // v2.7.21 (4) — ডট অ্যানিমেশন তোলা হয়েছিল; v2.10.13-এ
+    // স্ট্যাটাস লেখার ডট ফিরল (voiceDotsRunnable) — handler
+    // এখন voiceNoInputRunnable, runPendingRefreshes আর এই
+    // ডট-টিকের জন্য থাকে।
     private var voiceDotsHandler = Handler(Looper.getMainLooper())
     // v2.7.8 (৮) — নীরব সেশনে টুলবারের স্ট্রিপে সংক্ষিপ্ত
     // সময় "কোন ভয়েস ইনপুট পাওয়া যায়নি" দেখানো (টোস্ট নয় —
     // মুরাদ ০৯:২৪-এ পরিষ্কার করেছেন)।
     private var voiceNoInputActive = false
     private var voiceNoInputRunnable: Runnable? = null
+    // v2.10.13 — ভয়েস স্ট্যাটাসের ডট অ্যানিমেশন (মুরাদ, 10 Dec 2026):
+    // "এখনই বলুন"/"লেখা হচ্ছে"-র পরে তিন ডট, ১→২→৩→২→১ চক্রে
+    // বাড়ে-কমে (~৪৫০ms প্রতি ধাপে) — ভয়েস সেশন চলাকালীন।
+    // মাইকের পালস অ্যানিমেশন যেমন আছে তেমনই থাকে।
+    private var voiceDotsRunnable: Runnable? = null
+    private var voiceDotsIndex = 0
     // v2.7.9 (৬) — "কোন ভয়েস ইনপুট পাওয়া যায়নি" শুধু
     // মাইক চেপে নীরব থাকলেই আসবে — গেট ফ্ল্যাগ: মাইক চাপলেই
     // সেট হয়, দেখানোর পর/ক্যান্সেলে/ফিল্ড বদলে মুছে যায়।
@@ -1312,6 +1320,11 @@ class NexaKeyboardService : InputMethodService() {
         voiceNoInputActive = false
         voiceNoInputRunnable?.let { voiceDotsHandler.removeCallbacks(it) }
         voiceNoInputRunnable = null
+        // v2.10.13 — রিবিল্ডে পুরনো ডট-টিকও বাতিল (নইলে
+        // মরা ভিউতে পোস্ট চলতে থাকত)।
+        voiceDotsRunnable?.let { voiceDotsHandler.removeCallbacks(it) }
+        voiceDotsRunnable = null
+        voiceDotsIndex = 0
         // v2.7.30 (১) — রিবিল্ডে পুরনো anchor-এর ব্যানার
         // সরাও (পপআপ উইন্ডোটা শুধু); মেসেজটা হারাবে না —
         // নতুন anchor-এ আবার দেখাবে (নিচে retry)।
@@ -9128,9 +9141,10 @@ class NexaKeyboardService : InputMethodService() {
         refreshMenuButton()
         clipboardChipView?.visibility =
             if (state == StripState.CHIP) View.VISIBLE else View.GONE
-        // v2.7.35 (6) — স্ট্যাটাস লেখাটা স্থির (ডট নেই):
-        // প্রতিবার স্ট্রিপ রিফ্রেশে পর্যায় থেকে বসাও — শোনার
-        // সময় "এখনই বলুন", লেখার সময় "লেখা হচ্ছে"। "কোন
+        // v2.7.35 (6) — স্ট্যাটাস লেখা পর্যায় থেকে বসে —
+        // শোনার সময় "এখনই বলুন", লেখার সময় "লেখা হচ্ছে";
+        // v2.10.13 — লেখার পরে ডট অ্যানিমেশন (মুরাদ, 10 Dec
+        // 2026): ডট-সংখ্যা ১→২→৩→২→১ চক্রে বাড়ে-কমে। "কোন
         // ভয়েস ইনপুট পাওয়া যায়নি" মেসেজটা showVoiceNoInput
         // নিজে বসায় (updateStripState-এর পরে), তাই এখানে
         // সেটা ছোঁয়া হয় না।
@@ -9142,7 +9156,15 @@ class NexaKeyboardService : InputMethodService() {
             // voiceDiag লগেই থাকে (Share voice log)।
             // v2.9.10 — বলার সময় স্ট্রিপে লাইভ লেখা নয়:
             // শুধু "এখনই বলুন"/"লেখা হচ্ছে" + ✕ Cancel।
-            voiceStatusTextView?.text = if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+            // v2.10.13 — বেস লেখা + চলতি ডট-সংখ্যা; ডট-গণনা
+            // রিসেট হয় না (টিকই বাড়ায়), তাই updateStripState
+            // যতবারই ডাকা হোক ডট থামে না।
+            voiceStatusTextView?.text = voiceStatusTextWithDots()
+            startVoiceDotsAnimation()
+        } else {
+            // v2.10.13 — ভয়েস স্ট্যাটাস না দেখালে (সেশন শেষ,
+            // নো-ইনপুট/ক্যানসেল মেসেজ) ডট অ্যানিমেশন থামাও।
+            stopVoiceDotsAnimation()
         }
     }
 
@@ -9195,7 +9217,52 @@ class NexaKeyboardService : InputMethodService() {
 
     // v2.7.35 (6) — পুরনো Cancel ইউনিট তোলা: "এখনই বলুন"/
     // "লেখা হচ্ছে" লেখাটা এখন center-এ, updateStripState-এ
-    // পর্যায় থেকে স্থিরভাবে বসে (ডট ১→৫ লুপ আর নেই)।
+    // পর্যায় থেকে বসে। v2.10.13 — সেই লেখার পরে ডট
+    // অ্যানিমেশন ফিরল (১→২→৩→২→১ চক্র, ~৪৫০ms/ধাপ) — পুরনো
+    // ডট ১→৫ লুপ নয়, মুরাদের নতুন নির্দেশ অনুযায়ী।
+
+    // v2.10.13 — ডট চক্র: ১→২→৩→২→১→২→৩→২…
+    private val voiceDotsCycle = intArrayOf(1, 2, 3, 2)
+
+    /** v2.10.13 — ভয়েস স্ট্যাটাসের ডট-সহ লেখা: বেস লেখা
+     *  ("এখনই বলুন" শোনার সময়, "লেখা হচ্ছে" লেখার সময়)
+     *  + চলতি ডট-সংখ্যা। */
+    private fun voiceStatusTextWithDots(): String {
+        val base = if (micAnimState == 2) "লেখা হচ্ছে" else "এখনই বলুন"
+        val dots = voiceDotsCycle[voiceDotsIndex % voiceDotsCycle.size]
+        return base + ".".repeat(dots)
+    }
+
+    /** v2.10.13 — ডট অ্যানিমেশন শুরু (idempotent): ভয়েস
+     *  স্ট্যাটাস দেখা যাওয়া পর্যন্ত ~৪৫০ms পরপর ডট-সংখ্যা
+     *  ১→২→৩→২→১ চক্রে বদলায়। মাইকের পালস অ্যানিমেশন
+     *  আলাদা — এটা শুধু স্ট্যাটাস লেখার ডট। */
+    private fun startVoiceDotsAnimation() {
+        if (voiceDotsRunnable != null) return
+        voiceDotsIndex = 0
+        val r = object : Runnable {
+            override fun run() {
+                // সেশন শেষ হলে (স্ট্রিপ আর VOICE নয়, বা
+                // নো-ইনপুট মেসেজ) আর পোস্ট করো না।
+                if (currentStripState() != StripState.VOICE || voiceNoInputActive) {
+                    voiceDotsRunnable = null
+                    return
+                }
+                voiceStatusTextView?.text = voiceStatusTextWithDots()
+                voiceDotsIndex = (voiceDotsIndex + 1) % voiceDotsCycle.size
+                voiceDotsHandler.postDelayed(this, 450)
+            }
+        }
+        voiceDotsRunnable = r
+        voiceDotsHandler.post(r)
+    }
+
+    /** v2.10.13 — ডট অ্যানিমেশন থামাও (সেশন শেষে)। */
+    private fun stopVoiceDotsAnimation() {
+        voiceDotsRunnable?.let { voiceDotsHandler.removeCallbacks(it) }
+        voiceDotsRunnable = null
+        voiceDotsIndex = 0
+    }
 
     /** v2.7.8 (৮) — "কোন ভয়েস ইনপুট পাওয়া যায়নি" লেখা
      *  সরাও (নতুন সেশন শুরু হলে বা ক্যান্সেল করলে)। */
