@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -193,6 +195,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------- v2.10.15 — Keypress sound picker preview ----------
+    // The picked style's display name, used by the Settings row
+    // subtitle (refreshSettingsRows above).
+    private fun keypressSoundDisplayName(style: String): String = when (style) {
+        "soft" -> "Soft click"
+        "gentle" -> "Gentle tap"
+        "typewriter" -> "Typewriter"
+        "pop" -> "Pop"
+        else -> "Off"
+    }
+
+    private fun keypressSoundResId(style: String): Int = when (style) {
+        "soft" -> R.raw.key_soft
+        "gentle" -> R.raw.key_gentle
+        "typewriter" -> R.raw.key_typewriter
+        "pop" -> R.raw.key_pop
+        else -> 0
+    }
+
+    // Preview SoundPool: the 4 sounds are preloaded when the picker
+    // sub-page opens, so tapping a row plays it at once (SoundPool
+    // load is async — loading on tap would leave the first tap silent).
+    private var soundPreviewPool: SoundPool? = null
+    private val soundPreviewIds = mutableMapOf<String, Int>()
+
+    private fun preloadKeypressSoundPreview() {
+        try {
+            var pool = soundPreviewPool
+            if (pool == null) {
+                pool = SoundPool.Builder()
+                    .setMaxStreams(2)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .build()
+                soundPreviewPool = pool
+            }
+            val p = pool ?: return
+            for (style in listOf("soft", "gentle", "typewriter", "pop")) {
+                if (!soundPreviewIds.containsKey(style)) {
+                    soundPreviewIds[style] = p.load(this, keypressSoundResId(style), 1)
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun previewKeypressSound(style: String) {
+        if (style == "off") return
+        try {
+            preloadKeypressSoundPreview()
+            val id = soundPreviewIds[style] ?: return
+            soundPreviewPool?.play(id, 1.0f, 1.0f, 1, 0, 1.0f)
+        } catch (e: Exception) {
+        }
+    }
+
     // ---------- v2.8.0 — Bottom navigation pages ----------
     private var currentPage = 0
     private val pageIds = listOf(
@@ -260,7 +322,7 @@ class MainActivity : AppCompatActivity() {
         R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key,
         R.id.block_ai_writing_mode, R.id.block_account,
         R.id.block_vibration, R.id.block_long_press_delay,
-        R.id.block_purchase
+        R.id.block_purchase, R.id.block_keypress_sound
     )
 
     private fun openSettingsSub(blockId: Int, title: String) {
@@ -327,6 +389,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // v2.10.15 — release the keypress-sound preview SoundPool.
+    override fun onDestroy() {
+        soundPreviewPool?.release()
+        soundPreviewPool = null
+        soundPreviewIds.clear()
+        super.onDestroy()
+    }
+
     /** v2.8.2 — row subtitles show the live value of each setting. */
     private fun refreshSettingsRows() {
         val fontSize = SettingsStore.keyFontSize(this)
@@ -353,8 +423,10 @@ class MainActivity : AppCompatActivity() {
         val vib = SettingsStore.prefs(this).getString("vibration_mode", "light") ?: "light"
         findViewById<TextView>(R.id.text_sub_vibration).text =
             vib.replaceFirstChar { it.uppercase() }
+        // v2.10.15 — Keypress sound subtitle shows the picked sound
+        // (picker sub-page; "Off" = no sound, the default).
         findViewById<TextView>(R.id.text_sub_keypress_sound).text =
-            if (SettingsStore.prefs(this).getBoolean("keypress_sound", false)) "On" else "Off"
+            keypressSoundDisplayName(SettingsStore.keypressSoundStyle(this))
         val lpd = SettingsStore.prefs(this).getString("long_press_delay", "medium") ?: "medium"
         findViewById<TextView>(R.id.text_sub_long_press_delay).text =
             lpd.replaceFirstChar { it.uppercase() }
@@ -404,7 +476,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.home_account_ai).text =
             if (LicenseManager.isPremium(this)) "Unlocked" else "Locked"
         findViewById<Button>(R.id.home_btn_upgrade).visibility =
-            if (LicenseManager.isPremium(this)) View.GONE else View.VISIBLE
+            if (LicenseManager.isPermanentPremium(this)) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.home_info_learned).text =
             SettingsStore.learnedDictionaryEntries(this).size.toString()
         findViewById<TextView>(R.id.home_info_shortcuts).text =
@@ -1109,6 +1181,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_vibration).setOnClickListener {
             openSettingsSub(R.id.block_vibration, "Keypress vibration")
         }
+        // v2.10.15 — Keypress sound opens its picker sub-page; the
+        // preview sounds are preloaded so a tap on a row plays at once.
+        findViewById<LinearLayout>(R.id.row_keypress_sound).setOnClickListener {
+            preloadKeypressSoundPreview()
+            openSettingsSub(R.id.block_keypress_sound, "Keypress sound")
+        }
         findViewById<LinearLayout>(R.id.row_long_press_delay).setOnClickListener {
             openSettingsSub(R.id.block_long_press_delay, "Long-press delay")
         }
@@ -1269,6 +1347,7 @@ class MainActivity : AppCompatActivity() {
         // v2.10.0 — Account page + Google লগইনের deep-link ফেরত।
         refreshAccountUi()
         handleOAuthIntent(intent)
+        handleOpenTabIntent(intent)
 
         // ---------- 2. Gemini API key — v2.5.13 new design
         // (Murad's picture): multiple keys, masked key on a card,
@@ -1372,6 +1451,16 @@ class MainActivity : AppCompatActivity() {
         swTheme.isChecked = SettingsStore.isDarkTheme(this)
         swTheme.setOnCheckedChangeListener { _, checked ->
             SettingsStore.prefs(this).edit().putBoolean("dark_theme", checked).apply()
+        }
+
+        // v2.10.16 (9) — কি-শেডিং অন/অফ (প্লেইন কীবোর্ড)।
+        val swShading = findViewById<Switch>(R.id.switch_key_shading)
+        swShading.isChecked = SettingsStore.isKeyShadingEnabled(this)
+        swShading.setOnCheckedChangeListener { _, checked ->
+            SettingsStore.setKeyShadingEnabled(this, checked)
+        }
+        findViewById<LinearLayout>(R.id.row_key_shading).setOnClickListener {
+            swShading.toggle()
         }
 
         // v2.5.16 — key colour only 2: White and Dark.
@@ -1483,13 +1572,23 @@ class MainActivity : AppCompatActivity() {
             SettingsStore.setShowKeyAlts(this, checked)
         }
 
-        // v2.10.12 (5) — Keypress sound (default: off). Worker B
-        // reads the same "keypress_sound" key.
-        val swKeypressSound = findViewById<Switch>(R.id.switch_keypress_sound)
-        swKeypressSound.isChecked =
-            SettingsStore.prefs(this).getBoolean("keypress_sound", false)
-        swKeypressSound.setOnCheckedChangeListener { _, checked ->
-            SettingsStore.prefs(this).edit().putBoolean("keypress_sound", checked).apply()
+        // v2.10.15 — Keypress sound as option rows (Off + 4 soft
+        // sounds). Tapping a row previews that sound, then saves it;
+        // the keyboard reads the same "keypress_sound_style" key.
+        // v2.10.14's key_click.wav is gone entirely (Murad: harsh).
+        setupOptionRows(
+            findViewById(R.id.segment_keypress_sound),
+            listOf(
+                Triple("off", "Off", "No keypress sound"),
+                Triple("soft", "Soft click", "Quiet and light"),
+                Triple("gentle", "Gentle tap", "Barely-there tap"),
+                Triple("typewriter", "Typewriter", "Classic typewriter tick"),
+                Triple("pop", "Pop", "Soft bubble pop")
+            ),
+            SettingsStore.keypressSoundStyle(this)
+        ) { v ->
+            previewKeypressSound(v)
+            SettingsStore.prefs(this).edit().putString("keypress_sound_style", v).apply()
             refreshSettingsRows()
         }
 
@@ -1904,7 +2003,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun accountButton(text: String, onClick: () -> Unit): Button =
+    private fun accountButton(text: String, onClick: (Button) -> Unit): Button =
         Button(this).apply {
             this.text = text
             setBackgroundResource(R.drawable.bg_dark_button)
@@ -1912,8 +2011,41 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             setPadding(wbDp(16), wbDp(10), wbDp(16), wbDp(10))
-            setOnClickListener { onClick() }
+            setOnClickListener { onClick(this) }
         }
+
+    // v2.10.16 (10) — লগইন/সাইন-আপ বাটনে লোডিং স্পিনার: ক্লিকে
+    // বাটনের লেখা উঠে গিয়ে ভেতরে গোল স্পিনার ঘোরে; কাজ শেষে
+    // (সফল/ব্যর্থ — দুই ক্ষেত্রেই) লেখা ফিরে আসে। Google বাটনে
+    // ব্রাউজার খুলে যায় বলে ফিরে এলে প্যানেল নতুন করে বানানো
+    // হয় (onResume → refreshAccountUi) — স্পিনার এমনিই সরে।
+    private val accountLoadingButtons = mutableSetOf<Button>()
+
+    private fun setAccountButtonLoading(button: Button, loading: Boolean) {
+        if (loading) {
+            if (button in accountLoadingButtons) return
+            val raw = android.widget.ProgressBar(
+                this, null, android.R.attr.progressBarStyleSmall
+            ).indeterminateDrawable ?: return
+            val spinner = raw.mutate()
+            spinner.setTint(Color.WHITE)
+            button.tag = button.text
+            button.minimumHeight = button.height
+            button.text = ""
+            button.isEnabled = false
+            button.setCompoundDrawablesWithIntrinsicBounds(spinner, null, null, null)
+            (spinner as? android.graphics.drawable.Animatable)?.start()
+            accountLoadingButtons.add(button)
+        } else {
+            if (button !in accountLoadingButtons) return
+            (button.compoundDrawables[0] as? android.graphics.drawable.Animatable)?.stop()
+            button.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
+            button.text = button.tag as? CharSequence ?: ""
+            button.isEnabled = true
+            button.minimumHeight = 0
+            accountLoadingButtons.remove(button)
+        }
+    }
 
     private fun accountSectionTitle(text: String): TextView =
         TextView(this).apply {
@@ -2012,6 +2144,17 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleOAuthIntent(intent)
+        handleOpenTabIntent(intent)
+    }
+
+    /** v2.10.16 (4) — কীবোর্ডের স্ট্রিপ থেকে Settings চাপলে
+     *  ("open_tab" = "settings") সরাসরি Settings ট্যাবে (পেজ ৩)
+     *  যাবে, হোমে নয়। onCreate আর onNewIntent — দুই জায়গা
+     *  থেকেই ধরা হয়। */
+    private fun handleOpenTabIntent(intent: Intent?) {
+        if (intent?.getStringExtra("open_tab") == "settings") {
+            showPage(3)
+        }
     }
 
     /** Account সাব-পেজটা পুরো কোডে বানানো হয় (layout_account)
@@ -2019,6 +2162,9 @@ class MainActivity : AppCompatActivity() {
     private fun refreshAccountUi() {
         val container = findViewById<LinearLayout>(R.id.layout_account)
         container.removeAllViews()
+        // v2.10.16 (10) — প্যানেল নতুন করে বানানো হলে পুরনো
+        // বাটনের লোডিং-তথ্য আর দরকার নেই।
+        accountLoadingButtons.clear()
         accountMsgView = null
         val msg = TextView(this).apply {
             visibility = View.GONE
@@ -2079,7 +2225,7 @@ class MainActivity : AppCompatActivity() {
                 form.addView(phoneInput)
                 form.addView(passRow)
                 form.addView(confirmRow)
-                form.addView(accountButton("Sign up") {
+                form.addView(accountButton("Sign up") { btn ->
                     val name = nameInput.text.toString().trim()
                     val e = emailInput.text.toString().trim()
                     val ph = phoneInput.text.toString().trim()
@@ -2102,7 +2248,9 @@ class MainActivity : AppCompatActivity() {
                         accountErrorPopup("Passwords don't match"); return@accountButton
                     }
                     accountMsg("Creating account…", true)
+                    setAccountButtonLoading(btn, true)
                     AuthRepository.signUp(this, e, pw, name, ph) { result ->
+                        setAccountButtonLoading(btn, false)
                         when (result) {
                             is AuthRepository.AuthResult.Ok -> {
                                 refreshAccountUi()
@@ -2126,11 +2274,12 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = wbDp(12) }
                 })
-                form.addView(accountButton("Continue with Google") {
+                form.addView(accountButton("Continue with Google") { btn ->
                     val url = AuthRepository.googleAuthUrl()
                     if (url == null) {
                         accountErrorPopup("Server not set up yet"); return@accountButton
                     }
+                    setAccountButtonLoading(btn, true)
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(
@@ -2165,7 +2314,7 @@ class MainActivity : AppCompatActivity() {
                 val (passRow, passInput) = passwordField("Password")
                 form.addView(emailInput)
                 form.addView(passRow)
-                form.addView(accountButton("Log in") {
+                form.addView(accountButton("Log in") { btn ->
                     val e = emailInput.text.toString().trim()
                     val pw = passInput.text.toString()
                     if (!isValidAccountEmail(e)) {
@@ -2179,7 +2328,9 @@ class MainActivity : AppCompatActivity() {
                         return@accountButton
                     }
                     accountMsg("Logging in…", true)
+                    setAccountButtonLoading(btn, true)
                     AuthRepository.signIn(this, e, pw) { result ->
+                        setAccountButtonLoading(btn, false)
                         when (result) {
                             is AuthRepository.AuthResult.Ok -> {
                                 refreshAccountUi()
@@ -2199,11 +2350,12 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = wbDp(12) }
                 })
-                form.addView(accountButton("Continue with Google") {
+                form.addView(accountButton("Continue with Google") { btn ->
                     val url = AuthRepository.googleAuthUrl()
                     if (url == null) {
                         accountErrorPopup("Server not set up yet"); return@accountButton
                     }
+                    setAccountButtonLoading(btn, true)
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(

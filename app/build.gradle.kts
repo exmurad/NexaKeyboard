@@ -14,8 +14,8 @@ android {
         applicationId = "com.murad.nexakeyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 133
-        versionName = "2.10.14"
+        versionCode = 135
+        versionName = "2.10.16"
     }
 
     buildTypes {
@@ -64,21 +64,25 @@ run {
     }
 }
 
-// Keypress click sound: the WAV cannot be pushed to GitHub as a binary, so
-// it is stored as Base64 text in app/key_click.wav.b64 and decoded into
-// res/raw when this script is evaluated — i.e. before ANY build task
-// (including resource merging) runs, so R.raw.key_click always resolves.
-// (Same pattern as the launcher icon above.)
+// Keypress sounds (v2.10.15): the WAVs cannot be pushed to GitHub as
+// binaries, so each is stored as Base64 text (app/key_<name>.wav.b64)
+// and decoded into res/raw when this script is evaluated — i.e. before
+// ANY build task (including resource merging) runs, so R.raw.key_*
+// always resolves. (Same pattern as the launcher icon above.)
+// v2.10.14's single key_click.wav is gone entirely — Murad found it
+// harsh; the picker below offers 4 soft sounds instead.
 run {
-    val b64File = file("key_click.wav.b64")
-    if (b64File.exists()) {
-        val bytes = Base64.getMimeDecoder()
-            .decode(b64File.readText().replace("\\s".toRegex(), ""))
-        val dir = file("src/main/res/raw")
-        dir.mkdirs()
-        File(dir, "key_click.wav").writeBytes(bytes)
-        println("keypress sound: decoded key_click.wav.b64 (${bytes.size} bytes)")
-    } else {
-        println("keypress sound: key_click.wav.b64 not found, skipping")
+    for (name in listOf("key_soft", "key_gentle", "key_typewriter", "key_pop")) {
+        val b64File = file("$name.wav.b64")
+        if (b64File.exists()) {
+            val bytes = Base64.getMimeDecoder()
+                .decode(b64File.readText().replace("\\s".toRegex(), ""))
+            val dir = file("src/main/res/raw")
+            dir.mkdirs()
+            File(dir, "$name.wav").writeBytes(bytes)
+            println("keypress sound: decoded $name.wav.b64 (${bytes.size} bytes)")
+        } else {
+            println("keypress sound: $name.wav.b64 not found, skipping")
+        }
     }
 }

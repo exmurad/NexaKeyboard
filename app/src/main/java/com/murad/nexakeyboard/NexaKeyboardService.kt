@@ -182,7 +182,7 @@ class NexaKeyboardService : InputMethodService() {
     // আরও চিকন দেখাত)। নিচের সারির বাটনের bottom-align-ও
     // এই একই মান থেকে হিসাব হয় — দুটো জায়গায় আলাদা
     // সংখ্যা লিখলে আবার গরমিল হবে।
-    private val spacePillHeightFraction = 1f
+    private val spacePillHeightFraction = 0.8f
     private var keyFontSizeSp = 26f
     // v2.7.47 (3) — বাংলা স্বরবর্ণের ভিজ্যুয়াল সাইজ ব্যঞ্জনবর্ণের
     // সমান: একই sp-তেও স্বরবর্ণের গ্লিফ ~২১% লম্বা আর ~৩৮% বেশি
@@ -1045,11 +1045,12 @@ class NexaKeyboardService : InputMethodService() {
         suggestionBgThread = null
         // v2.7.42 (1d) — শেখা ডেটা বাকি থাকলে এখনই সেভ করো।
         flushLearnedSave()
-        // v2.10.14 (5) — কি-ক্লিক SoundPool ছাড়ো।
-        keyClickSoundPool?.release()
-        keyClickSoundPool = null
-        keyClickSoundId = 0
-        keyClickSoundLoaded = false
+        // v2.10.15 — কি-চাপের শব্দের SoundPool ছাড়ো।
+        keySoundPool?.release()
+        keySoundPool = null
+        keySoundId = 0
+        keySoundLoaded = false
+        keySoundLoadedStyle = null
         super.onDestroy()
     }
 
@@ -1065,6 +1066,10 @@ class NexaKeyboardService : InputMethodService() {
             // (54dp, 7 rows) the keyboard covered the whole display.
             else -> 44
         }
+        // v2.10.16 (7) — এক হাতের মোডে উচ্চতাও ৮০% (উপর থেকে
+        // খাটো): চওড়া ৮০% + উচ্চতা ৮০% — অনুপাত ঠিক থাকে,
+        // কীবোর্ড চ্যাপ্টা লাগে না।
+        if (oneHandedSide != 0) keyHeightDp = (keyHeightDp * 0.8f).toInt()
         autocorrectBangla = SettingsStore.autocorrectBangla(this)
         autocorrectEnglish = SettingsStore.autocorrectEnglish(this)
         toolbarOrder = SettingsStore.toolbarOrder(this)
@@ -1221,6 +1226,9 @@ class NexaKeyboardService : InputMethodService() {
     // v2.5.16 — শুধু ২টা রং: "white" (সাদা কি, দুই থিমেই)
     // আর "dark" (ডার্ক ধূসর কি)। আগের রং থাকলে dark ধরা হয়।
     private fun keyBg(): Int {
+        // v2.10.16 (9) — শেডিং বন্ধ থাকলে প্লেইন কীবোর্ড: কি-র
+        // রং ব্যাকগ্রাউন্ডের সমান (বাক্স দেখা যাবে না)।
+        if (!SettingsStore.isKeyShadingEnabled(this)) return bgColor()
         return when (keyColour) {
             "white" -> Color.parseColor("#FFFFFF")
             else -> if (darkTheme) Color.parseColor("#3C4043") else Color.parseColor("#D0D0D0")
@@ -1902,7 +1910,16 @@ class NexaKeyboardService : InputMethodService() {
             Mode.CLIPBOARD -> addClipboardRows(rowsContainer)
             Mode.PHRASES -> addPhraseRows(rowsContainer)
         }
-        root.addView(rowsContainer)
+        // v2.10.16 (5) — সাজেশন বার (স্ট্রিপ) আর কীবোর্ডের সারির
+        // মাঝখানে একটু ফাঁকা (৪dp), যাতে কোনটা কীবোর্ড আর
+        // উপরেরটা সাজেশন বার — পরিষ্কার বোঝা যায়।
+        root.addView(
+            rowsContainer,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        )
         // v2.5.14 — rebuild-এর পরেও স্ট্রিপের visibility ঠিক থাকুক
         // (refreshKeyboard-এ onStartInputView চলে না)।
         updateSuggestions()
@@ -2120,9 +2137,9 @@ class NexaKeyboardService : InputMethodService() {
         swipeWordDelete: Boolean = false,
         // v2.7.42 (4) — স্পেসবার পিল: ট্যাপ এরিয়া পুরো সারিই
         // থাকে (কি-র FrameLayout পুরো উচ্চতায়)।
-        // v2.10.14 (1) — পিল এখন পুরো উচ্চতায় (ডিফল্ট
-        // সাইজ — spacePillHeightFraction = 1f): v2.7.42-এর
-        // ~৬৫% চিকন পিল তোলা হলো।
+        // v2.10.16 (2) — পিল এখন ৮০% উচ্চতায় (ডিফল্ট
+        // সাইজ — spacePillHeightFraction = 0.8f): v2.7.42-এর
+        // ~৬৫% চিকন পিল তোলা হলো; v2.10.14-এর ১০০% বেশি উচু ছিল।
         isSpacePill: Boolean = false,
         // v2.7.43 (7) — নিচের সারির বাটনের কনটেন্ট পিলের
         // নিচের লাইনে (bottom-align)।
@@ -2232,8 +2249,9 @@ class NexaKeyboardService : InputMethodService() {
         // সেই লাইনে বসবে (bottom-align)। স্পেসবারের লেবেল
         // (পিলের উপরে, মাঝখানে) বদলায় না।
         val keyHForAlign = rowHeightPx ?: dp(rowHeightDp)
-        // v2.10.14 (1) — পিলের নিচের লাইন = কি-র নিচের লাইন
-        // (পিল পুরো উচ্চতায়) — এই মান spacePillHeightFraction
+        // v2.10.16 (2) — পিলের নিচের লাইন = কি-র নিচের লাইন
+        // থেকে ১০% উপরে (পিল ৮০% উচ্চতায়, উপরে-নিচে ১০% করে
+        // ফাঁকা) — এই মান spacePillHeightFraction
         // থেকেই হিসাব হয়, যাতে পিল বদলালে অ্যালাইনমেন্টও মেলে।
         val pillBottomMarginPx = (keyHForAlign - (keyHForAlign * spacePillHeightFraction).toInt()) / 2
         key.addView(
@@ -3569,9 +3587,13 @@ class NexaKeyboardService : InputMethodService() {
      *  পড়ত বলে মুরাদ হালকা করতে বলেছেন। সাদা keyColour-এ
      *  দুই থিমেই #FFFFFF (আগের মতো)। স্পেসবারও এই রংই
      *  মানে (spaceFillColor দেখো) — আলাদা স্পেসবার-শেড নেই। */
-    private fun letterKeyColor(): Int =
-        if (keyColour != "white" && darkTheme) Color.parseColor("#121212")
+    private fun letterKeyColor(): Int {
+        // v2.10.16 (9) — শেডিং বন্ধ থাকলে প্লেইন কীবোর্ড: কি-র
+        // রং ব্যাকগ্রাউন্ডের সমান (বাক্স দেখা যাবে না)।
+        if (!SettingsStore.isKeyShadingEnabled(this)) return bgColor()
+        return if (keyColour != "white" && darkTheme) Color.parseColor("#121212")
         else Color.parseColor("#FFFFFF")
+    }
 
     /** v2.10.12 (13) — কি-র শেডিং (বর্ডার ছাড়াই, Gboard-ধাঁচে):
      *  কি ব্যাকগ্রাউন্ডের চেয়ে সবে একটু হালকা (রং letterKeyColor
@@ -3641,7 +3663,10 @@ class NexaKeyboardService : InputMethodService() {
         "paste" -> R.drawable.ic_paste
         "copy" -> R.drawable.ic_copy
         "cut" -> R.drawable.ic_cut
-        "settings" -> R.drawable.ic_wrench
+        // v2.10.16 (6) — এক হাতে চালানো: আঙুল দিয়ে ফোনের
+        // কোনায় ট্যাপ (ic_one_handed); "◐" গ্লিফ আর নেই।
+        "onehanded" -> R.drawable.ic_one_handed
+        "settings" -> R.drawable.ic_settings
         // v2.7.4 — Rewrite/Undo/Redo আগে টেক্সট গ্লিফ (↻/↩/↪)
         // ছিল — ছোট আর চিকন দেখাত; এখন মোটা vector আইকন।
         "rewrite" -> R.drawable.ic_rewrite
@@ -3657,9 +3682,9 @@ class NexaKeyboardService : InputMethodService() {
     // v2.7.32 (2) - Grammar/Ask AI-ও এখন vector আইকন (ic_grammar /
     // ic_askai) — গ্লিফ আর নেই, তাই এখানে কিছু থাকে না।
     private fun toolbarItemGlyph(item: String): String? = when (item) {
-        // v2.10.14 (4) — এক হাতে চালানো: vector আইকন নেই, "◐"
-        // গ্লিফ (আগের ফিক্সড বাটনের মতোই)।
-        "onehanded" -> "◐"
+        // v2.10.16 (6) — এক হাতে চালানো এখন vector আইকন
+        // (ic_one_handed, toolbarItemIconRes দেখো) — "◐" গ্লিফ
+        // আর নেই, তাই এখানে কিছু থাকে না।
         else -> null
     }
 
@@ -6853,6 +6878,10 @@ class NexaKeyboardService : InputMethodService() {
     private fun refreshKeyboardNow() {
         dismissAltPopup()
         stopHoldRepeat()
+        // v2.10.16 (7) — rebuild-এর আগে সেটিংস নতুন করে পড়ো,
+        // যাতে এক হাতের মোড টগল করলেই উচ্চতার ৮০% স্কেল
+        // (loadSettings-এ) সঙ্গে সঙ্গে ধরে।
+        loadSettings()
         setInputView(buildView())
         // v2.7.20 (4) — built view's fingerprint updated: the
         // fingerprint now includes mode, so a manual mode change
@@ -6862,9 +6891,9 @@ class NexaKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
-    /** v2.10.12 (8) — এক হাতে চালানো টগল (স্ট্রিপের "◐"):
-     *  ফুল → ডানদিকে সরু (ডানহাতি), সরু → ফুল। পাশ বদল আর
-     *  ফুল-উইডথে ফেরা পাশের স্ট্রিপের বাটনে (wrapOneHanded)। */
+    /** v2.10.12 (8) — এক হাতে চালানো টগল (স্ট্রিপের এক হাতের
+     *  মোড আইকন): ফুল → ডানদিকে সরু (ডানহাতি), সরু → ফুল। পাশ
+     *  বদল আর ফুল-উইডথে ফেরা পাশের স্ট্রিপের বাটনে (wrapOneHanded)। */
     private fun toggleOneHanded() {
         oneHandedSide = if (oneHandedSide == 0) 1 else 0
         refreshKeyboard()
@@ -6960,6 +6989,9 @@ class NexaKeyboardService : InputMethodService() {
         flushPending()
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // v2.10.16 (4) — স্ট্রিপের মেনু থেকে Settings চাপলে
+            // সরাসরি অ্যাপের Settings ট্যাবে যাবে (হোমে নয়)।
+            putExtra("open_tab", "settings")
         }
         startActivity(intent)
     }
@@ -7118,20 +7150,36 @@ class NexaKeyboardService : InputMethodService() {
         }
     }
 
-    /** v2.10.14 (5) — মেকানিক্যাল কি-ক্লিক: SoundPool +
-     *  res/raw/key_click.wav (আসল মেকানিক্যাল সুইচের মতো
-     *  তীক্ষ্ণ ক্লিক, ~৫৫ms)। প্রথম কি-চাপে lazy-load হয়;
-     *  load শেষ হলে (onLoadComplete) তারপরের চাপ থেকে বাজে।
-     *  ভলিউম পূর্ণ (১.০) — সিস্টেমের কি-চাপের ইফেক্টের মতো
-     *  STREAM_SYSTEM-এর টাচ-সাউন্ড সেটিংসের উপর নির্ভর করে না। */
-    private var keyClickSoundPool: SoundPool? = null
-    private var keyClickSoundId: Int = 0
-    private var keyClickSoundLoaded: Boolean = false
+    /** v2.10.15 — কি-চাপের শব্দ (পিকার): SoundPool + res/raw-এর
+     *  ৪টা নরম শব্দ (soft / gentle / typewriter / pop)। বাছা শব্দ
+     *  SettingsStore.keypressSoundStyle থেকে পড়া হয় (ডিফল্ট "off"
+     *  = কোনো শব্দ নয়); স্টাইল বদলালে পরের চাপ থেকে নতুন শব্দ বাজে
+     *  (লোড হওয়া স্টাইল মনে রাখা হয়, মিললে আবার লোড হয় না)।
+     *  v2.10.14-এর key_click.wav পুরো বাদ — মুরাদ: বিকট শোনাতো।
+     *  ভলিউম পূর্ণ (১.০) — শব্দগুলো নিজেই নরম করে বানানো (পিক
+     *  ০.১৮–০.৩২), তাই জোরে বাজে না। */
+    private var keySoundPool: SoundPool? = null
+    private var keySoundId: Int = 0
+    private var keySoundLoaded: Boolean = false
+    private var keySoundLoadedStyle: String? = null
 
-    private fun playKeyClickSound() {
+    private fun keySoundResId(style: String): Int = when (style) {
+        "soft" -> R.raw.key_soft
+        "gentle" -> R.raw.key_gentle
+        "typewriter" -> R.raw.key_typewriter
+        "pop" -> R.raw.key_pop
+        else -> 0
+    }
+
+    private fun playKeypressSound() {
         try {
-            var pool = keyClickSoundPool
-            if (pool == null) {
+            val style = SettingsStore.keypressSoundStyle(this)
+            val resId = keySoundResId(style)
+            if (resId == 0) return
+            var pool = keySoundPool
+            if (pool == null || keySoundLoadedStyle != style) {
+                pool?.release()
+                keySoundLoaded = false
                 pool = SoundPool.Builder()
                     .setMaxStreams(4)
                     .setAudioAttributes(
@@ -7142,13 +7190,14 @@ class NexaKeyboardService : InputMethodService() {
                     )
                     .build()
                 pool.setOnLoadCompleteListener { _, sampleId, status ->
-                    if (sampleId == keyClickSoundId && status == 0) keyClickSoundLoaded = true
+                    if (sampleId == keySoundId && status == 0) keySoundLoaded = true
                 }
-                keyClickSoundPool = pool
-                keyClickSoundId = pool.load(this, R.raw.key_click, 1)
+                keySoundPool = pool
+                keySoundLoadedStyle = style
+                keySoundId = pool.load(this, resId, 1)
             }
-            if (keyClickSoundLoaded && keyClickSoundId != 0) {
-                pool?.play(keyClickSoundId, 1.0f, 1.0f, 1, 0, 1.0f)
+            if (keySoundLoaded && keySoundId != 0) {
+                pool?.play(keySoundId, 1.0f, 1.0f, 1, 0, 1.0f)
             }
         } catch (e: Exception) {
         }
@@ -7156,11 +7205,10 @@ class NexaKeyboardService : InputMethodService() {
 
     /** v2.10.12 (5/6) — কি-প্রেসের ফিডব্যাক: ভাইব্রেশন
      *  (vibration_mode — ডিফল্ট light) + কি-চাপের শব্দ
-     *  (keypress_sound — ডিফল্ট বন্ধ)। মাইকের পথে ডাকা হয়
+     *  (keypress_sound_style — ডিফল্ট "off")। মাইকের পথে ডাকা হয়
      *  না (toggleVoiceTyping → vibrateMic)।
-     *  v2.10.14 (5) — শব্দ আর সিস্টেমের FX_KEYPRESS_STANDARD
-     *  নয় (সেটাই নীরবতার কারণ ছিল — নিচে playKeyClickSound
-     *  দেখো): এখন মেকানিক্যাল ক্লিক বাজে। */
+     *  v2.10.15 — শব্দ এখন পিকার থেকে (soft / gentle /
+     *  typewriter / pop); key_click.wav পুরো বাদ। */
     private fun keyFeedback() {
         when (SettingsStore.vibrationMode(this)) {
             "off" -> { }
@@ -7168,7 +7216,7 @@ class NexaKeyboardService : InputMethodService() {
             else -> vibrateKeyOnce(18)
         }
         if (SettingsStore.isKeypressSoundEnabled(this)) {
-            playKeyClickSound()
+            playKeypressSound()
         }
     }
 

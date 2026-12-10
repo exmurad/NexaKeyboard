@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.10.16 (6) — One-handed mode: a finger tapping the phone's
+         corner. Same stroke style as the other toolbar icons. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7,2.5 h10 a2,2 0 0 1 2,2 v15 a2,2 0 0 1 -2,2 H7 a2,2 0 0 1 -2,-2 v-15 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#00000000"
+        android:pathData="M17,19 m-2.4,0 a2.4,2.4 0 1,1 4.8,0 a2.4,2.4 0 1,1 -4.8,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M18.8,20.8 L21.5,22.8" />
+</vector>

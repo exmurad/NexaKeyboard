@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.10.16 (9) — Key shading: a key with its top half shaded. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6,5 h12 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 H6 a3,3 0 0 1 -3,-3 V8 a3,3 0 0 1 3,-3 z" />
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#00000000"
+        android:pathData="M6,5 h12 a3,3 0 0 1 3,3 v4 H3 V8 a3,3 0 0 1 3,-3 z" />
+</vector>

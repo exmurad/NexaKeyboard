@@ -43,10 +43,16 @@ import org.json.JSONArray
  *                      "c": count} (v2.7.13 (১): next-word, top 300)
  *  vibration_mode      String: "off" | "light" | "medium", default "light"
  *                      (v2.10.12 (5): keypress vibration)
- *  keypress_sound      Boolean, default false (v2.10.12 (6))
+ *  keypress_sound_style String: "off" | "soft" | "gentle" |
+ *                      "typewriter" | "pop", default "off" (v2.10.15:
+ *                      picker replaces the v2.10.12 on/off toggle;
+ *                      v2.10.14's key_click.wav removed entirely)
  *  long_press_delay    String: "short" | "medium" | "long", default
  *                      "medium" (v2.10.12 (7): 250ms / 400ms / 650ms)
  *  glide_typing        Boolean, default true (v2.10.12 (14))
+ *  key_shading         Boolean, default true (v2.10.16 (9):
+ *                      key shading on/off — off = plain keyboard,
+ *                      no shade behind the keys)
  */
 object SettingsStore {
 
@@ -387,9 +393,18 @@ object SettingsStore {
         return if (v in listOf("off", "light", "medium")) v else "light"
     }
 
-    /** v2.10.12 (6) — কি-চাপের শব্দ: ডিফল্ট বন্ধ। */
+    /** v2.10.15 — কি-চাপের শব্দের ধরন: "off" | "soft" | "gentle" |
+     *  "typewriter" | "pop", ডিফল্ট "off" (কোনো শব্দ নয়)। v2.10.12-এর
+     *  on/off টগলের বদলে পিকার; v2.10.14-এর key_click.wav পুরো বাদ
+     *  (মুরাদ: বিকট শোনাতো)। অচেনা মান থাকলে "off"। */
+    fun keypressSoundStyle(context: Context): String {
+        val v = prefs(context).getString("keypress_sound_style", "off") ?: "off"
+        return if (v in listOf("off", "soft", "gentle", "typewriter", "pop")) v else "off"
+    }
+
+    /** v2.10.15 — কি-চাপের শব্দ চালু কি না (style "off" নয়)। */
     fun isKeypressSoundEnabled(context: Context): Boolean =
-        prefs(context).getBoolean("keypress_sound", false)
+        keypressSoundStyle(context) != "off"
 
     /** v2.10.12 (7) — লং-প্রেসের সময়: "short" | "medium" |
      *  "long", ডিফল্ট "medium"। অচেনা মান থাকলে "medium"। */
@@ -410,6 +425,15 @@ object SettingsStore {
     /** v2.10.12 (14) — গ্লাইড টাইপিং: ডিফল্ট চালু। */
     fun isGlideTypingEnabled(context: Context): Boolean =
         prefs(context).getBoolean("glide_typing", true)
+
+    /** v2.10.16 (9) — কি-শেডিং (কি-র পেছনের শেড): ডিফল্ট চালু;
+     *  বন্ধ থাকলে প্লেইন কীবোর্ড (কি-র পেছনে কোনো শেড নেই)। */
+    fun isKeyShadingEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("key_shading", true)
+
+    fun setKeyShadingEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("key_shading", enabled).apply()
+    }
 
     // v2.7.4 — ডিফল্ট আবার "Refine" (v2.7.3-এ "Original" করা
     // হয়েছিল — মুরাদ বললেন ইনস্টলের পর Refine-ই থাকবে)।

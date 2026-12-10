@@ -124,6 +124,14 @@ object LicenseManager {
         return false
     }
 
+    /** v2.10.16 (8) — স্থায়ী প্রিমিয়াম (lifetime / insider):
+     *  শুধু এদের ক্ষেত্রেই Home-এর Upgrade বাটন লুকিয়ে থাকে;
+     *  monthly / yearly / trial / free সবাই Upgrade দেখে। */
+    fun isPermanentPremium(context: Context): Boolean {
+        val pkg = storedPackage(context)
+        return pkg == "lifetime" || pkg == "insider"
+    }
+
     /** ৭ দিনের ফ্রি ট্রায়াল শুরু (এক ডিভাইসে একবারই)।
      *  false = এই ডিভাইসে ট্রায়াল আগেই নেওয়া হয়েছে। */
     fun startTrial(context: Context): Boolean {

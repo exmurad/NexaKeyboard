@@ -2746,6 +2746,63 @@ Check your internet connection — voice typing needs it."
                             android:background="#253C4A" />
 
                         <LinearLayout
+                            android:id="@+id/row_key_shading"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Key shading"
+                                android:src="@drawable/ic_key_shading"
+                                android:tint="#FFFFFF" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Key shading"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Shade behind the keys"
+                                    android:textColor="#97A8B4"
+                                    android:textSize="14sp" />
+                            </LinearLayout>
+
+                            <Switch
+                                android:id="@+id/switch_key_shading"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true"
+                                android:thumbTint="#FFFFFF"
+                                android:trackTint="@color/switch_track_tint" />
+                        </LinearLayout>
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#253C4A" />
+
+                        <LinearLayout
                             android:id="@+id/row_keypress_sound"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -2790,13 +2847,12 @@ Check your internet connection — voice typing needs it."
                                     android:textSize="14sp" />
                             </LinearLayout>
 
-                            <Switch
-                                android:id="@+id/switch_keypress_sound"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:checked="false"
-                                android:thumbTint="#FFFFFF"
-                                android:trackTint="@color/switch_track_tint" />
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
                         <View
                             android:layout_width="match_parent"
@@ -3225,6 +3281,25 @@ Check your internet connection — voice typing needs it."
                              Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_long_press_delay"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- Keypress sound picker (v2.10.15) — Off + 4 soft
+                         sounds, filled in code by setupOptionRows;
+                         tapping a row previews it, then saves it. -->
+                    <LinearLayout
+                        android:id="@+id/block_keypress_sound"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/segment_keypress_sound"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_dark_panel"
