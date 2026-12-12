@@ -1,5 +1,17 @@
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="#14BD9C" />
-    <corners android:radius="24dp" />
-</shape>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.10.27 — WhatsApp বাটন আধুনিক করা (মুরাদ): টিল
+     গ্রেডিয়েন্ট (#1CC8A5 → #0E9F8A, আসল #14BD9C ধরে),
+     পুরো গোল পিল, চাপলে রিপল। Help আর purchase পেজ
+     দুই জায়গাতেই একই। -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#40FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#1CC8A5"
+                android:endColor="#0E9F8A" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</ripple>

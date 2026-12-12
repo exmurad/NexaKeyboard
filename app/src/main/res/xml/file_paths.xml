@@ -4,4 +4,7 @@
      শুধু লগ ফাইলের URI-তেই পড়ার অনুমতি দেওয়া হয়। -->
 <paths>
     <files-path name="voice-log" path="." />
+    <!-- v2.10.29 — ডাউনলোড করা আপডেট APK
+         (cacheDir/updates) ইনস্টলারের কাছে পাঠানোর জন্য। -->
+    <cache-path name="updates" path="updates/" />
 </paths>

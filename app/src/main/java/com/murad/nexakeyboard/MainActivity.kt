@@ -140,6 +140,12 @@ class MainActivity : AppCompatActivity() {
         container: LinearLayout,
         options: List<Triple<String, String, String>>,
         current: String,
+        // v2.10.29 — অপশনের পাশে ছোট ব্যাজ (যেমন Yearly
+        // প্যাকেজে "Save 58%"); value → ব্যাজের লেখা।
+        badges: Map<String, String> = emptyMap(),
+        // v2.10.31 — ব্যাজের ব্যাকগ্রাউন্ড value অনুযায়ী
+        // (Lifetime সোনালি, Yearly সবুজ)।
+        badgeDrawables: Map<String, Int> = emptyMap(),
         onSelect: (String) -> Unit
     ) {
         container.removeAllViews()
@@ -148,24 +154,42 @@ class MainActivity : AppCompatActivity() {
         options.forEachIndexed { index, (value, title, subtitle) ->
             if (index > 0) {
                 container.addView(View(this).apply {
+                    // v2.10.27 — ডিভাইডার ইনসেট (সিলেক্ট
+                    // হাইলাইটের ইনসেটের সাথে মিলিয়ে)।
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
-                    )
+                    ).apply { marginStart = dp(16); marginEnd = dp(16) }
                     setBackgroundColor(Color.parseColor("#253C4A"))
                 })
             }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                val out = android.util.TypedValue()
-                theme.resolveAttribute(
-                    android.R.attr.selectableItemBackground, out, true
-                )
-                setBackgroundResource(out.resourceId)
+                // v2.10.27 — সিলেক্ট রোতে আধুনিক হাইলাইট
+                // (ইনসেট গোল ব্যাকগ্রাউন্ড + রিপল, মুরাদ:
+                // সিলেক্ট বাটনও সুন্দর হবে); বাকি রোতে আগের
+                // selectable রিপলই। মার্জিন ইনসেট যাতে
+                // হাইলাইট কার্ডের কোনা না ছাড়ায়।
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(8); marginEnd = dp(8)
+                    topMargin = dp(2); bottomMargin = dp(2)
+                }
+                if (value == current) {
+                    setBackgroundResource(R.drawable.bg_option_selected)
+                } else {
+                    val out = android.util.TypedValue()
+                    theme.resolveAttribute(
+                        android.R.attr.selectableItemBackground, out, true
+                    )
+                    setBackgroundResource(out.resourceId)
+                }
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 setOnClickListener {
                     onSelect(value)
-                    setupOptionRows(container, options, value, onSelect)
+                    setupOptionRows(container, options, value, badges, badgeDrawables, onSelect)
                 }
             }
             val texts = LinearLayout(this).apply {
@@ -174,11 +198,34 @@ class MainActivity : AppCompatActivity() {
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 ).apply { marginEnd = dp(12) }
             }
-            texts.addView(TextView(this).apply {
+            // v2.10.29 — টাইটেল + পাশে ব্যাজ (থাকলে)।
+            val titleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            titleRow.addView(TextView(this).apply {
                 text = title
                 textSize = 16f
                 setTextColor(Color.WHITE)
             })
+            badges[value]?.let { badgeText ->
+                titleRow.addView(TextView(this).apply {
+                    text = badgeText
+                    textSize = 11f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    background = ContextCompat.getDrawable(
+                        this@MainActivity,
+                        badgeDrawables[value] ?: R.drawable.bg_save_badge
+                    )
+                    setPadding(dp(8), dp(2), dp(8), dp(2))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = dp(8) }
+                })
+            }
+            texts.addView(titleRow)
             texts.addView(TextView(this).apply {
                 text = subtitle
                 textSize = 14f
@@ -188,7 +235,8 @@ class MainActivity : AppCompatActivity() {
             row.addView(texts)
             row.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ic_done_check)
-                setColorFilter(Color.WHITE)
+                // v2.10.27 — চেক সবুজ অ্যাকসেন্টে (আগে সাদা)।
+                setColorFilter(Color.parseColor("#66BB6A"))
                 visibility =
                     if (value == current) View.VISIBLE else View.INVISIBLE
                 layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
@@ -385,7 +433,7 @@ class MainActivity : AppCompatActivity() {
     // the list. The bottom navigation stays visible throughout.
     private val settingsSubBlocks = listOf(
         R.id.block_key_font_size, R.id.block_keyboard_height,
-        R.id.block_theme_preset, R.id.block_key_colour,
+        R.id.block_theme_preset,
         R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key,
         R.id.block_ai_writing_mode, R.id.block_account,
         R.id.block_vibration, R.id.block_long_press_delay,
@@ -478,9 +526,6 @@ class MainActivity : AppCompatActivity() {
             height.replaceFirstChar { it.uppercase() }
         findViewById<TextView>(R.id.text_sub_theme_preset).text =
             SettingsStore.themePreset(this)
-        val colour = SettingsStore.keyColour(this)
-        findViewById<TextView>(R.id.text_sub_key_colour).text =
-            colour.replaceFirstChar { it.uppercase() }
         val shape = SettingsStore.keyShape(this)
         findViewById<TextView>(R.id.text_sub_key_shape).text =
             shape.replaceFirstChar { it.uppercase() }
@@ -543,8 +588,10 @@ class MainActivity : AppCompatActivity() {
             if (current) R.drawable.bg_circle_green else R.drawable.bg_circle_grey)
         findViewById<TextView>(R.id.home_account_email).text =
             AuthRepository.currentEmail(this) ?: "Not logged in"
+        // v2.10.28 — হোমের Package রো আর Account-এর Status
+        // রো হুবহু একই লেখা/রং (statusLabelText দেখো)।
         findViewById<TextView>(R.id.home_account_package).text =
-            LicenseManager.packageLabel(this)
+            statusLabelText("#97A8B4")
         findViewById<TextView>(R.id.home_account_ai).text =
             if (LicenseManager.isPremium(this)) "Unlocked" else "Locked"
         findViewById<Button>(R.id.home_btn_upgrade).visibility =
@@ -1208,6 +1255,30 @@ class MainActivity : AppCompatActivity() {
         // বদলাবে না)।
         LicenseManager.syncLicenseIfDue(this)
 
+        // v2.10.29 — আপডেট ব্যবস্থা: ব্যাকগ্রাউন্ড দৈনিক
+        // চেক বসানো, অ্যাপ খুললে দিনে একবার পপআপ,
+        // নোটিফিকেশন অনুমতি একবার চাওয়া, Settings-এর
+        // "Check for updates" রো, আর নোটিফিকেশনে চাপ
+        // দিয়ে খুললে সরাসরি আপডেট ডায়ালগ।
+        UpdateManager.scheduleBackgroundCheck(this)
+        UpdateManager.maybeCheckOnAppOpen(this)
+        UpdateManager.maybeRequestNotificationPermission(this)
+        findViewById<LinearLayout>(R.id.row_check_updates)
+            .setOnClickListener { row ->
+                val subtitle =
+                    findViewById<TextView>(R.id.text_sub_check_updates)
+                row.isEnabled = false
+                UpdateManager.checkManually(this) { checking ->
+                    row.isEnabled = !checking
+                    subtitle.text = if (checking) {
+                        "Checking for updates…"
+                    } else {
+                        "Version v${UpdateManager.currentVersionName(this)}"
+                    }
+                }
+            }
+        handleUpdateIntent(intent)
+
         // ---------- 0. Microphone permission (v2.4) ----------
         // Voice typing needs RECORD_AUDIO at RUNTIME — declaring it in
         // the manifest alone is not enough, and no code ever asked for
@@ -1249,9 +1320,6 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.row_theme_preset).setOnClickListener {
             openSettingsSub(R.id.block_theme_preset, "Keyboard theme presets")
-        }
-        findViewById<LinearLayout>(R.id.row_key_colour).setOnClickListener {
-            openSettingsSub(R.id.block_key_colour, "Key color")
         }
         findViewById<LinearLayout>(R.id.row_key_shape).setOnClickListener {
             openSettingsSub(R.id.block_key_shape, "Key shape")
@@ -1398,9 +1466,19 @@ class MainActivity : AppCompatActivity() {
         // WhatsApp chat with Murad (the number itself is never
         // shown on screen).
         val openWhatsApp = {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(whatsappLink(WHATSAPP_NUMBER))))
+            // v2.10.31 — Help-এও আগে থেকে তৈরি মেসেজ
+            // (মুরাদ): ক্লিক করে সরাসরি পাঠানো যাবে।
+            val helpText = URLEncoder.encode(
+                "Hello, I need help with NexaKeyboard.", "UTF-8"
+            )
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                whatsappLink(WHATSAPP_NUMBER) + "?text=" + helpText
+            )))
         }
-        findViewById<Button>(R.id.btn_help_message_us).setOnClickListener { openWhatsApp() }
+        findViewById<Button>(R.id.btn_help_message_us).apply {
+            addWhatsAppIcon(this)
+            setOnClickListener { openWhatsApp() }
+        }
         findViewById<LinearLayout>(R.id.row_help_guide_howto).setOnClickListener {
             openHelpSub(R.id.block_guide_howto, "How to use the app")
         }
@@ -1529,11 +1607,9 @@ class MainActivity : AppCompatActivity() {
         // layout was deleted, only the Gboard direct layout remains.
 
         // ---------- 7. Theme editor ----------
-        val swTheme = findViewById<Switch>(R.id.switch_theme)
-        swTheme.isChecked = SettingsStore.isDarkTheme(this)
-        swTheme.setOnCheckedChangeListener { _, checked ->
-            SettingsStore.prefs(this).edit().putBoolean("dark_theme", checked).apply()
-        }
+        // v2.10.30 — আলাদা Dark টগল আর Key color অপশন তোলা
+        // হলো (মুরাদ): শুধু তিনটা প্রিসেট (White/Grey/Dark),
+        // প্রিসেট বাছলেই সব রং একসাথে বদলায়।
 
         // v2.10.16 (9) — কি-শেডিং অন/অফ (প্লেইন কীবোর্ড)।
         val swShading = findViewById<Switch>(R.id.switch_key_shading)
@@ -1544,25 +1620,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.row_key_shading).setOnClickListener {
             swShading.toggle()
         }
-
-        // v2.5.16 — key colour only 2: White and Dark.
-        // v2.8.3 — option rows; re-rendered when a theme preset
-        // changes the colour (see the preset block below).
-        val segColour = findViewById<LinearLayout>(R.id.segment_key_colour)
-        val renderColour: () -> Unit = {
-            setupOptionRows(
-                segColour,
-                listOf(
-                    Triple("white", "White", "White keys"),
-                    Triple("dark", "Dark", "Dark keys")
-                ),
-                SettingsStore.keyColour(this)
-            ) { v ->
-                SettingsStore.prefs(this).edit().putString("key_colour", v).apply()
-                refreshSettingsRows()
-            }
-        }
-        renderColour()
 
         // v2.8.3 — key shape as option rows (Rounded | Square).
         setupOptionRows(
@@ -1685,27 +1742,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         // ---------- 5. Theme presets ----------
-        // Picking a preset applies its dark/light + key colour at
-        // once, and keeps the editor controls above in sync.
-        // v2.5.16 — theme presets only 2: White and Dark.
-        // v2.8.3 — theme presets as option rows.
+        // v2.10.30 — তিনটা প্রিসেট: White, Grey, Dark (মুরাদ)।
+        // প্রিসেট বাছলেই ব্যাকগ্রাউন্ড, কি-র রং আর শেডিং
+        // একসাথে বদলায় (saveThemePreset dark_theme/key_colour-ও
+        // মিলিয়ে সেভ করে)।
         setupOptionRows(
             findViewById(R.id.segment_theme_preset),
             listOf(
-                Triple("White", "White", "Light keys and background"),
-                Triple("Dark", "Dark", "Dark keys and background")
+                Triple("White", "White", "White keys on a light background"),
+                Triple("Grey", "Grey", "Grey keys on a grey background"),
+                Triple("Dark", "Dark", "Dark keys on a black background")
             ),
             SettingsStore.themePreset(this)
         ) { name ->
             val preset = SettingsStore.THEME_PRESETS.firstOrNull { it.name == name }
                 ?: SettingsStore.THEME_PRESETS.first()
             SettingsStore.saveThemePreset(this, preset.name)
-            SettingsStore.prefs(this).edit()
-                .putBoolean("dark_theme", preset.dark)
-                .putString("key_colour", preset.keyColour)
-                .apply()
-            swTheme.isChecked = preset.dark
-            renderColour()
             refreshSettingsRows()
             Toast.makeText(this, "Keyboard theme preset: ${preset.name} ✓", Toast.LENGTH_SHORT).show()
         }
@@ -1825,6 +1877,10 @@ class MainActivity : AppCompatActivity() {
         try {
             val info = packageManager.getPackageInfo(packageName, 0)
             findViewById<TextView>(R.id.text_version).text =
+                "Version v${info.versionName}"
+            // v2.10.29 — Settings-এর Check for updates
+            // রো-র সাবটাইটেলেও বর্তমান ভার্সন।
+            findViewById<TextView>(R.id.text_sub_check_updates).text =
                 "Version v${info.versionName}"
         } catch (e: Exception) {
             // fallback: the XML text stays.
@@ -2084,14 +2140,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // v2.10.27 — আধুনিক বাটন ছন্দ (মুরাদের নির্দেশ
+    // ১১ ডিসেম্বর ২০২৬: পুরো অ্যাপের সব বাটন আধুনিক হবে,
+    // আয়তকার ব্লক দেখতে খারাপ): গোল পিল ব্যাকগ্রাউন্ড
+    // (drawable-এ), sentence case লেখা (textAllCaps বন্ধ),
+    // সব বাটনে একই উচ্চতা/প্যাডিং (উল্লম্ব 14dp), হালকা
+    // ছায়া। স্পিনার (setAccountButtonLoading) আগের মতোই
+    // সেন্টারে ঘোরে।
     private fun accountButton(text: String, onClick: (Button) -> Unit): Button =
         Button(this).apply {
             this.text = text
             setBackgroundResource(R.drawable.bg_dark_button)
             setTextColor(Color.WHITE)
             textSize = 15f
+            isAllCaps = false
             setTypeface(null, Typeface.BOLD)
-            setPadding(wbDp(16), wbDp(10), wbDp(16), wbDp(10))
+            setPadding(wbDp(16), wbDp(14), wbDp(16), wbDp(14))
+            elevation = wbDp(2).toFloat()
+            stateListAnimator = null
+            setOnClickListener { onClick(this) }
+        }
+
+    // v2.10.27 — Continue with Google: আধুনিক অ্যাপগুলোর
+    // মতো হালকা ব্যাকগ্রাউন্ড, গাঢ় লেখা, বামে রঙিন G
+    // আইকন, গোল পিল। লোডিং স্পিনার লেখার রঙেই ঘোরে
+    // (setAccountButtonLoading textColor নেয়) আর শেষে
+    // G আইকন ফিরে আসে (compound drawable সেভ/রিস্টোর)।
+    private fun googleButton(text: String, onClick: (Button) -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            setBackgroundResource(R.drawable.bg_google_button)
+            setTextColor(Color.parseColor("#202124"))
+            textSize = 15f
+            isAllCaps = false
+            setTypeface(null, Typeface.BOLD)
+            setPadding(wbDp(16), wbDp(14), wbDp(16), wbDp(14))
+            elevation = wbDp(2).toFloat()
+            stateListAnimator = null
+            val gIcon = ContextCompat.getDrawable(
+                this@MainActivity, R.drawable.ic_google_g
+            )
+            compoundDrawablePadding = wbDp(12)
+            setCompoundDrawablesWithIntrinsicBounds(gIcon, null, null, null)
             setOnClickListener { onClick(this) }
         }
 
@@ -2101,26 +2191,63 @@ class MainActivity : AppCompatActivity() {
     // ব্রাউজার খুলে যায় বলে ফিরে এলে প্যানেল নতুন করে বানানো
     // হয় (onResume → refreshAccountUi) — স্পিনার এমনিই সরে।
     private val accountLoadingButtons = mutableSetOf<Button>()
+    private val accountLoadingPadding = mutableMapOf<Button, IntArray>()
+    // v2.10.27 — লোডিংয়ের আগের compound drawable (Google
+    // বাটনের G আইকন) সংরক্ষণ — স্পিনার শেষে ফেরত দিতে।
+    private val accountLoadingDrawables =
+        mutableMapOf<Button, Array<android.graphics.drawable.Drawable?>>()
 
     private fun setAccountButtonLoading(button: Button, loading: Boolean) {
         if (loading) {
             if (button in accountLoadingButtons) return
-            val raw = android.widget.ProgressBar(
-                this, null, android.R.attr.progressBarStyleSmall
-            ).indeterminateDrawable ?: return
-            val spinner = raw.mutate()
-            spinner.setTint(Color.WHITE)
+            // v2.10.26 — মোটা স্পিনার + ঠিক সেন্টারে (মুরাদের
+            // নির্দেশ ১১ ডিসেম্বর ২০২৬): আগের platform চিকন
+            // রিং বাম compound drawable হিসেবে বামে থাকত,
+            // লেখা সেন্টারে থাকলেও স্পিনার বামে দেখাত। এখন
+            // কাস্টম মোটা রিং (ThickSpinnerDrawable, সাদা), আর
+            // দুই পাশের প্যাডিং হিসাব করে সমান বসানো হয় —
+            // স্পিনার বাটনের ঠিক মাঝখানে ঘোরে।
+            val spinnerSize = wbDp(22)
+            // v2.10.27 — স্পিনারের রং বাটনের লেখার রঙে:
+            // ডার্ক/সবুজ বাটনে সাদা, Google বাটনের হালকা
+            // ব্যাকগ্রাউন্ডে গাঢ় (নইলে সাদা স্পিনার দেখা
+            // যেত না)।
+            val spinner = ThickSpinnerDrawable(
+                spinnerSize, wbDp(4).toFloat(), button.currentTextColor
+            )
             button.tag = button.text
+            accountLoadingDrawables[button] = button.compoundDrawables.copyOf()
+            accountLoadingPadding[button] = intArrayOf(
+                button.paddingLeft, button.paddingTop,
+                button.paddingRight, button.paddingBottom
+            )
             button.minimumHeight = button.height
             button.text = ""
             button.isEnabled = false
+            val sidePad = ((button.width - spinnerSize) / 2).coerceAtLeast(0)
+            button.setPadding(
+                sidePad, button.paddingTop, sidePad, button.paddingBottom
+            )
+            button.compoundDrawablePadding = 0
             button.setCompoundDrawablesWithIntrinsicBounds(spinner, null, null, null)
-            (spinner as? android.graphics.drawable.Animatable)?.start()
+            spinner.start()
             accountLoadingButtons.add(button)
         } else {
             if (button !in accountLoadingButtons) return
             (button.compoundDrawables[0] as? android.graphics.drawable.Animatable)?.stop()
-            button.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
+            // v2.10.27 — আগের compound drawable ফেরত (Google
+            // বাটনের G আইকন); না থাকলে খালি।
+            val saved = accountLoadingDrawables.remove(button)
+            if (saved != null) {
+                button.setCompoundDrawablesWithIntrinsicBounds(
+                    saved[0], saved[1], saved[2], saved[3]
+                )
+            } else {
+                button.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
+            }
+            accountLoadingPadding.remove(button)?.let { p ->
+                button.setPadding(p[0], p[1], p[2], p[3])
+            }
             button.text = button.tag as? CharSequence ?: ""
             button.isEnabled = true
             button.minimumHeight = 0
@@ -2167,39 +2294,186 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_green_button)
             setTextColor(Color.WHITE)
             textSize = 15f
+            isAllCaps = false
             setTypeface(null, Typeface.BOLD)
-            setPadding(wbDp(16), wbDp(10), wbDp(16), wbDp(10))
+            setPadding(wbDp(16), wbDp(14), wbDp(16), wbDp(14))
+            elevation = wbDp(2).toFloat()
+            stateListAnimator = null
             setOnClickListener { onClick(this) }
+        }
+
+    /** v2.10.28 — একীভূত স্ট্যাটাস লেখা (মুরাদের নির্দেশ
+     *  ১১ ডিসেম্বর ২০২৬): হোমের Package রো আর Account-এর
+     *  Status রো-তে হুবহু একই ফরম্যাট ("Trial · 7 days
+     *  left")। প্যাকেজের নাম স্বাভাবিক রঙে (mainColor),
+     *  "· 7 days left" অংশটা সবুজে (মেয়াদ শেষ হলে
+     *  অ্যাম্বার) — পুরো লেখা সবুজ নয়। */
+    private fun statusLabelText(mainColor: String): CharSequence {
+        val label = LicenseManager.statusLabel(this)
+        val suffix = label.suffix ?: return label.main
+        val sb = SpannableStringBuilder()
+        sb.append(label.main)
+        val start = sb.length + 1
+        sb.append(" ").append(suffix)
+        sb.setSpan(
+            ForegroundColorSpan(Color.parseColor(label.suffixColor)),
+            start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        // main অংশের রং কলারের TextView-র রঙেই থাকে;
+        // mainColor শুধু ডকুমেন্টেশনের জন্য নয় — span
+        // দিয়ে নিশ্চিত করা হয় যাতে দুই জায়গায় একই থাকে।
+        sb.setSpan(
+            ForegroundColorSpan(Color.parseColor(mainColor)),
+            0, label.main.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        return sb
+    }
+
+    /** v2.10.28 — হোম পেজের ছোট Upgrade পিলের হুবহু কপি
+     *  (24dp উঁচু, 12sp bold, bg_green_pill) — Account
+     *  কার্ডের Status রো-তে বসে। */
+    private fun smallUpgradePill(): Button =
+        Button(this).apply {
+            text = "Upgrade"
+            setBackgroundResource(R.drawable.bg_green_pill)
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            isAllCaps = false
+            setTypeface(null, Typeface.BOLD)
+            minHeight = 0
+            minWidth = 0
+            minimumHeight = 0
+            minimumWidth = 0
+            setPadding(wbDp(12), 0, wbDp(12), 0)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, wbDp(24)
+            ).apply { marginStart = wbDp(8) }
+            setOnClickListener {
+                showPage(3)
+                openSettingsSub(R.id.block_purchase, "Upgrade")
+                refreshPurchaseUi()
+            }
+        }
+
+    /** v2.10.28 — সরু আধুনিক Log out বাটন (মকআপ অনুমোদিত):
+     *  মোটা পুরো-চওড়া বাটন নয় — মাঝখানে বসানো ছোট
+     *  আউটলাইন পিল, হালকা লালচে রং, পাশে লগআউট আইকন। */
+    private fun logoutButton(onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = "Log out"
+            setBackgroundResource(R.drawable.bg_logout_button)
+            setTextColor(Color.parseColor("#EF9A9A"))
+            textSize = 15f
+            isAllCaps = false
+            minHeight = 0
+            minWidth = 0
+            minimumHeight = 0
+            minimumWidth = 0
+            setPadding(wbDp(16), 0, wbDp(16), 0)
+            stateListAnimator = null
+            val icon = ContextCompat.getDrawable(
+                this@MainActivity, R.drawable.ic_logout
+            )
+            compoundDrawablePadding = wbDp(8)
+            setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null)
+            layoutParams = LinearLayout.LayoutParams(wbDp(168), wbDp(42)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = wbDp(24)
+            }
+            setOnClickListener { onClick() }
         }
 
     /** v2.10.20 — লগইন থাকা ইউজারের Account বিবরণ (মকআপ):
      *  Email / Package / Status / Activated on / Expires on /
      *  AI features। তথ্য Supabase থেকে (expiry + activation),
-     *  ফোনে ক্যাশ করা; Activated on না জানা থাকলে রো লুকায়। */
+     *  ফোনে ক্যাশ করা; Activated on না জানা থাকলে রো লুকায়।
+     *  v2.10.28 — Status রো-তেই ছোট Upgrade পিল (আলাদা
+     *  বড় বাটন নয়), কার্ডের শেষে Password রো (ডানে
+     *  "Change password" / Google-only হলে "Set password")। */
     private fun accountDetailsCard(): LinearLayout {
         val card = accountCard()
-        val rows = ArrayList<Triple<String, String, String>>()
-        rows.add(Triple("Email", AuthRepository.currentEmail(this) ?: "", "#FFFFFF"))
-        rows.add(Triple("Package", LicenseManager.packageDisplayName(this), "#FFFFFF"))
-        val (status, statusColor) = LicenseManager.accountStatus(this)
-        rows.add(Triple("Status", status, statusColor))
+        card.addView(
+            accountDetailRow("Email", AuthRepository.currentEmail(this) ?: "")
+        )
+        card.addView(accountDivider())
+        card.addView(
+            accountDetailRow("Package", LicenseManager.packageDisplayName(this))
+        )
+        card.addView(accountDivider())
+        // Status রো: বামে লেবেল, ডানে স্ট্যাটাস লেখা +
+        // হোমের মতো ছোট Upgrade পিল (Lifetime/Insider-এ
+        // পিল থাকবে না — বিদ্যমান নিয়ম)।
+        card.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, wbDp(9), 0, wbDp(9))
+            addView(accountText("Status", 14f, "#97A8B4"))
+            addView(accountText("", 15f, "#FFFFFF").apply {
+                text = statusLabelText("#FFFFFF")
+                gravity = Gravity.END
+                isSingleLine = true
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+            })
+            if (!LicenseManager.isPermanentPremium(this@MainActivity)) {
+                addView(smallUpgradePill())
+            }
+        })
         LicenseManager.activatedOnText(this)?.let {
-            rows.add(Triple("Activated on", it, "#FFFFFF"))
+            card.addView(accountDivider())
+            card.addView(accountDetailRow("Activated on", it))
         }
         LicenseManager.expiresOnText(this)?.let {
-            rows.add(Triple("Expires on", it, "#FFFFFF"))
+            card.addView(accountDivider())
+            card.addView(accountDetailRow("Expires on", it))
         }
+        card.addView(accountDivider())
         val aiUnlocked = LicenseManager.isPremium(this)
-        rows.add(
-            Triple(
+        card.addView(
+            accountDetailRow(
                 "AI features",
                 if (aiUnlocked) "Unlocked" else "Locked",
                 if (aiUnlocked) "#81C784" else "#FFFFFF"
             )
         )
-        rows.forEachIndexed { i, (label, value, color) ->
-            if (i > 0) card.addView(accountDivider())
-            card.addView(accountDetailRow(label, value, color))
+        // Password রো: ডান পাশের লেখায় ক্লিক করলে আগের
+        // পাসওয়ার্ড বদলের ফর্মই আসে। Google-only অ্যাকাউন্টে
+        // লেখাটা "Set password" — providers অ্যাসিঙ্কে জানা
+        // যায় বলে প্রথমে "Change password" দেখিয়ে পরে
+        // বদলে দেওয়া হয় (ক্লিকের লজিক আগের মতোই)।
+        card.addView(accountDivider())
+        val passwordAction = accountText("Change password", 15f, "#8FB8D8").apply {
+            gravity = Gravity.END
+            isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        }
+        card.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, wbDp(9), 0, wbDp(9))
+            val ripple = android.util.TypedValue()
+            theme.resolveAttribute(
+                android.R.attr.selectableItemBackground, ripple, true
+            )
+            setBackgroundResource(ripple.resourceId)
+            isClickable = true
+            isFocusable = true
+            addView(accountText("Password", 14f, "#97A8B4"))
+            addView(passwordAction)
+            setOnClickListener { showChangePasswordDialog() }
+        })
+        AuthRepository.currentSession(this)?.let { session ->
+            AuthRepository.fetchUserProviders(session.accessToken) { providers ->
+                if (providers != null && providers.size == 1 &&
+                    providers[0] == "google"
+                ) {
+                    passwordAction.text = "Set password"
+                }
+            }
         }
         return card
     }
@@ -2271,7 +2545,14 @@ class MainActivity : AppCompatActivity() {
             showResetPasswordDialog(recoveryToken)
             return
         }
-        AuthRepository.handleOAuthRedirect(this, data) { result ->
+        AuthRepository.handleOAuthRedirect(
+            this, data,
+            onSynced = { synced ->
+                // v2.10.26 — Google প্রথম লগইনেও অটো-ট্রায়াল,
+                // সিঙ্ক শেষে প্যাকেজ ফ্রেশ হলেই।
+                if (synced) maybeAutoStartTrialAfterLogin()
+            }
+        ) { result ->
             when (result) {
                 is AuthRepository.AuthResult.Ok -> {
                     refreshAccountUi()
@@ -2291,6 +2572,26 @@ class MainActivity : AppCompatActivity() {
                 AuthRepository.AuthResult.AlreadyExists -> {
                     refreshAccountUi()
                 }
+            }
+        }
+    }
+
+    /** v2.10.26 — লগইনের পর অটো-ট্রায়াল: লাইসেন্স সিঙ্ক
+     *  সফলভাবে শেষ হওয়ার পরেই ডাকা হয় (প্যাকেজ ফ্রেশ)।
+     *  গার্ড: প্যাকেজ ঠিক 'free' এবং ট্রায়াল available —
+     *  premium/trial/insider-এ কখনো চলে না। startTrialChecked-এর
+     *  নিজের গার্ড (ফোনের trial_used + সার্ভারের trial_used +
+     *  ডিভাইস RPC) ডাবল-স্টার্ট আটকায়; একবার চালু হলে
+     *  প্যাকেজ 'trial' হয়ে এই গার্ডেই আর ঢোকে না। ব্যর্থ
+     *  হলে চুপ — রুটিন লগইনে পপআপ নয়। */
+    private fun maybeAutoStartTrialAfterLogin() {
+        if (!LicenseManager.isFreePackage(this)) return
+        if (!LicenseManager.isTrialAvailable(this)) return
+        LicenseManager.startTrialChecked(this) { ok ->
+            if (ok) {
+                refreshAccountUi()
+                refreshSettingsRows()
+                accountMsg("Your 7-day free trial has started", true)
             }
         }
     }
@@ -2469,6 +2770,18 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         handleOAuthIntent(intent)
         handleOpenTabIntent(intent)
+        handleUpdateIntent(intent)
+    }
+
+    /** v2.10.29 — আপডেট নোটিফিকেশনে চাপ দিয়ে অ্যাপ
+     *  খুললে সরাসরি আপডেট ডায়ালগ (extra একবারই)। */
+    private fun handleUpdateIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATE, false)
+            == true
+        ) {
+            intent.removeExtra(UpdateManager.EXTRA_OPEN_UPDATE)
+            UpdateManager.checkFromNotification(this)
+        }
     }
 
     /** v2.10.16 (4) — কীবোর্ডের স্ট্রিপ থেকে Settings চাপলে
@@ -2552,7 +2865,7 @@ class MainActivity : AppCompatActivity() {
                 form.addView(phoneInput)
                 form.addView(passRow)
                 form.addView(confirmRow)
-                form.addView(accountButton("Sign up") { btn ->
+                form.addView(accountButton("Sign up and get 7-day free trial") { btn ->
                     val name = nameInput.text.toString().trim()
                     val e = emailInput.text.toString().trim()
                     val ph = phoneInput.text.toString().trim()
@@ -2582,7 +2895,29 @@ class MainActivity : AppCompatActivity() {
                             is AuthRepository.AuthResult.Ok -> {
                                 refreshAccountUi()
                                 refreshSettingsRows()
-                                accountMsg("Account created — logged in as $e", true)
+                                // v2.10.26 — সাইন আপেই ৭ দিনের
+                                // ট্রায়াল অটোমেটিক চালু (বাটনের
+                                // লেখার প্রতিশ্রুতি)। এই অ্যাকাউন্ট/
+                                // ডিভাইসে আগেই নেওয়া থাকলে সাইন আপ
+                                // তবু সফল, শুধু পপআপে জানানো হয়।
+                                LicenseManager.startTrialChecked(this) { ok ->
+                                    refreshAccountUi()
+                                    refreshSettingsRows()
+                                    if (ok) {
+                                        accountMsg(
+                                            "Account created — 7-day free trial started",
+                                            true
+                                        )
+                                    } else {
+                                        accountMsg(
+                                            "Account created — logged in as $e",
+                                            true
+                                        )
+                                        accountErrorPopup(
+                                            "Free trial already used on this account or device"
+                                        )
+                                    }
+                                }
                             }
                             is AuthRepository.AuthResult.Fail -> accountErrorPopup(result.reason)
                             AuthRepository.AuthResult.AlreadyExists ->
@@ -2601,10 +2936,10 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = wbDp(12) }
                 })
-                form.addView(accountButton("Continue with Google") { btn ->
+                form.addView(googleButton("Continue with Google") { btn ->
                     val url = AuthRepository.googleAuthUrl()
                     if (url == null) {
-                        accountErrorPopup("Server not set up yet"); return@accountButton
+                        accountErrorPopup("Server not set up yet"); return@googleButton
                     }
                     setAccountButtonLoading(btn, true)
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -2656,7 +2991,15 @@ class MainActivity : AppCompatActivity() {
                     }
                     accountMsg("Logging in…", true)
                     setAccountButtonLoading(btn, true)
-                    AuthRepository.signIn(this, e, pw) { result ->
+                    AuthRepository.signIn(
+                        this, e, pw,
+                        onSynced = { synced ->
+                            // v2.10.26 — সিঙ্ক শেষে প্যাকেজ ফ্রেশ
+                            // হলে তবেই অটো-ট্রায়াল (ইমেইল
+                            // কনফার্মেশনের পর প্রথম লগইন কভার)।
+                            if (synced) maybeAutoStartTrialAfterLogin()
+                        }
+                    ) { result ->
                         setAccountButtonLoading(btn, false)
                         when (result) {
                             is AuthRepository.AuthResult.Ok -> {
@@ -2677,10 +3020,10 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = wbDp(12) }
                 })
-                form.addView(accountButton("Continue with Google") { btn ->
+                form.addView(googleButton("Continue with Google") { btn ->
                     val url = AuthRepository.googleAuthUrl()
                     if (url == null) {
-                        accountErrorPopup("Server not set up yet"); return@accountButton
+                        accountErrorPopup("Server not set up yet"); return@googleButton
                     }
                     setAccountButtonLoading(btn, true)
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -2722,43 +3065,17 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             // ----- v2.10.20 — বিস্তারিত Account কার্ড (মকআপ) -----
+            // v2.10.28 — Upgrade ছোট পিল হিসেবে কার্ডের Status
+            // রো-তে, Change password কার্ডের Password রো-তে;
+            // আলাদা বড় বাটন দুটোই তোলা (মুরাদের নির্দেশ)।
             container.addView(accountSectionTitle("YOUR ACCOUNT"))
             container.addView(accountDetailsCard())
-            // Upgrade — শুধু আপগ্রেড করা গেলে (Lifetime/Insider-এ
-            // বাটন থাকবে না); চাপলে কেনার পেজ খুলবে।
-            if (!LicenseManager.isPermanentPremium(this)) {
-                container.addView(accountGreenButton("Upgrade") {
-                    showPage(3)
-                    openSettingsSub(R.id.block_purchase, "Upgrade")
-                    refreshPurchaseUi()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = wbDp(12) }
-                })
-            }
-            // v2.10.22 (3) — Change password (Account কার্ডের
-            // নিচে, Upgrade/Log out-এর কাছে)।
-            container.addView(accountButton("Change password") {
-                showChangePasswordDialog()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = wbDp(12) }
-            })
-            // ----- Logged in: log out -----
-            container.addView(accountButton("Log out") {
+            // ----- Logged in: log out (সরু আধুনিক বাটন) -----
+            container.addView(logoutButton {
                 AuthRepository.signOut(this)
                 refreshAccountUi()
                 refreshSettingsRows()
                 accountMsg("Logged out", true)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = wbDp(12) }
             })
             // v2.10.3 (item 9) — মেসেজ উপরে, লগ-আউট বাটনের
             // ঠিক নিচে — কীবোর্ড খোলা থাকলেও দেখা যায়।
@@ -2774,6 +3091,39 @@ class MainActivity : AppCompatActivity() {
      *  instead. The trial section moved here too, so the Account
      *  page keeps only the customer's own info (email, package,
      *  expiry, log out) and the trial can still be started. */
+    /**
+     * v2.10.29 — "Chat on WhatsApp" বাটনে লেখার পাশে
+     * WhatsApp আইকন (মুরাদ)। Help আর Upgrade — দুই
+     * বাটনেই একই।
+     * v2.10.30 — compound drawable Button-এর সেন্টার
+     * গ্র্যাভিটিতে আইকনকে বাম ধারে ঠেলে দিত (ফোনে ধরা
+     * পড়েছে)। এখন আইকন+ফাঁক+লেখার মোট চওড়া মেপে
+     * বাম প্যাডিং হিসাব করে বসানো হয়, যাতে আইকন লেখার
+     * ঠিক পাশে লাগানো থাকে আর দুটো একসাথে মাঝখানে থাকে।
+     * বাটনের চওড়া বদলালে (ঘূর্ণন/রিলেআউট) আবার হিসাব হয়।
+     */
+    private fun addWhatsAppIcon(button: Button) {
+        val icon = ContextCompat.getDrawable(this, R.drawable.ic_whatsapp) ?: return
+        val size = wbDp(22)
+        val gap = wbDp(8)
+        icon.setBounds(0, 0, size, size)
+        button.setCompoundDrawables(icon, null, null, null)
+        button.compoundDrawablePadding = gap
+        button.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        fun centerContent() {
+            val w = button.width
+            if (w <= 0) return
+            val textW = button.paint.measureText(button.text.toString())
+            val contentW = size + gap + textW
+            val left = ((w - contentW) / 2f).toInt().coerceAtLeast(wbDp(16))
+            button.setPadding(left, button.paddingTop, wbDp(16), button.paddingBottom)
+        }
+        button.addOnLayoutChangeListener { _, l, _, r, _, ol, _, orr, _ ->
+            if (r - l != orr - ol) centerContent()
+        }
+        button.post { centerContent() }
+    }
+
     private fun refreshPurchaseUi() {
         val container = findViewById<LinearLayout>(R.id.layout_purchase)
         container.removeAllViews()
@@ -2819,9 +3169,11 @@ class MainActivity : AppCompatActivity() {
                 ).apply { topMargin = wbDp(12) }
             })
         } else {
+            // v2.10.29 — "(s)" বাদ, সংখ্যা অনুযায়ী day/days।
+            val trialDays = LicenseManager.trialDaysLeft(this)
             trialCard.addView(accountText(
-                "Your free trial is running — " +
-                "${LicenseManager.trialDaysLeft(this)} day(s) left.",
+                "Your free trial is running — $trialDays " +
+                if (trialDays == 1L) "day left." else "days left.",
                 14f, "#97A8B4"))
         }
         container.addView(trialCard)
@@ -2840,7 +3192,18 @@ class MainActivity : AppCompatActivity() {
             LicenseManager.PACKAGES.map {
                 Triple(it.id, "${it.name} — ৳${it.priceBdt}", it.blurb)
             },
-            accountSelectedPackage
+            accountSelectedPackage,
+            // v2.10.29 — Yearly ব্যাজ: ৯৯×১২=১,১৮৮ বনাম
+            // ৪৯৯, সাশ্রয় ৫৮%।
+            badges = mapOf(
+                "yearly" to "Save 58%",
+                // v2.10.31 — Lifetime-এ "Best value" ব্যাজ
+                // (মুরাদ), সোনালি রঙে।
+                "lifetime" to "Best value"
+            ),
+            badgeDrawables = mapOf(
+                "lifetime" to R.drawable.bg_best_value_badge
+            )
         ) { v -> accountSelectedPackage = v }
         container.addView(packagesContainer)
 
@@ -2858,6 +3221,8 @@ class MainActivity : AppCompatActivity() {
             "Get a premium package on WhatsApp.",
             14f, "#97A8B4").apply {
             isSingleLine = true
+            // v2.10.29 — লেখাটা মাঝখানে (মুরাদ)।
+            gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2868,8 +3233,11 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_teal_pill)
             setTextColor(Color.WHITE)
             textSize = 16f
+            isAllCaps = false
             setTypeface(null, Typeface.BOLD)
-            setPadding(wbDp(16), wbDp(12), wbDp(16), wbDp(12))
+            setPadding(wbDp(16), wbDp(14), wbDp(16), wbDp(14))
+            elevation = wbDp(2).toFloat()
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2886,7 +3254,61 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
             }
         }
+        addWhatsAppIcon(waButton)
         container.addView(waButton)
+
+        // ----- Premium AI features (v2.10.29) -----
+        // ফাঁকা জায়গায় প্রিমিয়ামে কী পাওয়া যাবে তার
+        // তালিকা (সাজেশন ৪, মুরাদের অনুমোদন)। শুধু
+        // যেগুলো সত্যিই প্রিমিয়াম-গেটেড ও অ্যাপে আছে:
+        // ভয়েস টাইপিং, Grammar, Tone, Rewrite,
+        // Translate, Ask AI (সবগুলোই requirePremiumAi
+        // দিয়ে গেটেড — কোড যাচাই করা)।
+        container.addView(accountSectionTitle("PREMIUM AI FEATURES"))
+        val featuresCard = accountCard()
+        val premiumFeatures = listOf(
+            "AI voice typing" to
+                "Speak in Bangla or English — Original, Refine and Professional modes",
+            "Grammar fix" to "Fix grammar and spelling in one tap",
+            "Tone change" to "Rewrite your text in a different tone",
+            "Rewrite" to "Make your writing clearer and better",
+            "Translate" to "Translate text without leaving the keyboard",
+            "Ask AI" to "Ask anything and get the answer in your text"
+        )
+        premiumFeatures.forEachIndexed { index, (title, subtitle) ->
+            if (index > 0) {
+                featuresCard.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, wbDp(1)
+                    ).apply { topMargin = wbDp(10); bottomMargin = wbDp(10) }
+                    setBackgroundColor(Color.parseColor("#253C4A"))
+                })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ic_done_check)
+                setColorFilter(Color.parseColor("#66BB6A"))
+                layoutParams = LinearLayout.LayoutParams(wbDp(22), wbDp(22))
+            })
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginStart = wbDp(12) }
+            }
+            texts.addView(accountText(title, 15f, "#FFFFFF").apply {
+                setTypeface(null, Typeface.BOLD)
+            })
+            texts.addView(accountText(subtitle, 13f, "#97A8B4").apply {
+                setPadding(0, wbDp(2), 0, 0)
+            })
+            row.addView(texts)
+            featuresCard.addView(row)
+        }
+        container.addView(featuresCard)
 
         // v2.10.8 — PENDING PAYMENTS section removed entirely
         // (Murad, 10 Dec 2026): it never disappears on its own

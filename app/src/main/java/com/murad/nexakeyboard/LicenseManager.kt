@@ -104,6 +104,11 @@ object LicenseManager {
 
     fun isTrialAvailable(context: Context): Boolean = !isTrialUsed(context)
 
+    /** v2.10.26 — লগইনের পর অটো-ট্রায়ালের গার্ড: প্যাকেজ
+     *  ঠিক 'free' হলেই চলবে; premium/trial/insider-এ কখনো নয়। */
+    fun isFreePackage(context: Context): Boolean =
+        storedPackage(context) == "free"
+
     fun trialDaysLeft(context: Context): Long {
         if (storedPackage(context) != "trial") return 0
         return trialDaysLeftFromExpiry(
@@ -273,8 +278,11 @@ object LicenseManager {
         val base = if (storedPackage(context) == "trial" &&
             storedExpiryMs(context) > now
         ) storedExpiryMs(context) else now
+        // v2.10.31 — মেয়াদ শেষ তারিখের রাত ১২টায় (মুরাদ):
+        // কেনার ঘণ্টা মিলবে না, শুধু তারিখ — রাত ১১টায়
+        // কিনলেও এক মাস পরে ওই তারিখের রাত ১২টা পর্যন্ত।
         val expiry = if (def.months == null) 0L
-        else base + def.months * 30L * 86_400_000L
+        else normalizeExpiryEndOfDay(addMonthsMs(base, def.months))
         prefs(context).edit()
             .putString("package", def.id)
             .putLong("expiry_ms", expiry)
@@ -291,8 +299,38 @@ object LicenseManager {
             .apply()
     }
 
-    /** দিনে একবারের sync ব্যবধান (২৪ ঘণ্টা)। */
-    private const val SYNC_INTERVAL_MS = 86_400_000L
+    /** v2.10.31 — মেয়াদকে ওই তারিখের শেষ মুহূর্তে
+     *  (রাত ১২টার ঠিক আগে) normalize করো — ফোনের
+     *  টাইমজোনে। 0/ঋণাত্মক হলে 0-ই থাকে। */
+    fun normalizeExpiryEndOfDay(ms: Long): Long {
+        if (ms <= 0) return 0L
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = ms - 1
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        cal.set(java.util.Calendar.MINUTE, 59)
+        cal.set(java.util.Calendar.SECOND, 59)
+        cal.set(java.util.Calendar.MILLISECOND, 999)
+        return cal.timeInMillis
+    }
+
+    private fun addMonthsMs(baseMs: Long, months: Int): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = baseMs
+        cal.add(java.util.Calendar.MONTH, months)
+        return cal.timeInMillis
+    }
+
+    /** v2.10.31 — সার্ভার চেক ক্যালেন্ডার-দিনভিত্তিক
+     *  (মুরাদ): প্রতিদিন রাত ১২টার পর প্রথম ব্যবহারে চেক;
+     *  ২৪ ঘণ্টা-ভিত্তিক নয়। শেষ চেক আজকের তারিখে হলে
+     *  আর নয়, আগের দিনের হলে (বা কখনো না হলে) চেক। */
+    fun isLicenseSyncDue(lastSyncMs: Long, nowMs: Long): Boolean {
+        if (lastSyncMs <= 0) return true
+        val a = java.util.Calendar.getInstance().apply { timeInMillis = lastSyncMs }
+        val b = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+        return a.get(java.util.Calendar.YEAR) != b.get(java.util.Calendar.YEAR) ||
+            a.get(java.util.Calendar.DAY_OF_YEAR) != b.get(java.util.Calendar.DAY_OF_YEAR)
+    }
 
     /**
      * v2.10.2 — দিনে একবারের লাইসেন্স sync (মুরাদের নির্দেশ):
@@ -307,27 +345,47 @@ object LicenseManager {
     fun syncLicenseIfDue(context: Context) {
         if (!ServerConfig.isConfigured) return
         val last = prefs(context).getLong("last_license_sync_ms", 0L)
-        if (System.currentTimeMillis() - last < SYNC_INTERVAL_MS) return
+        if (!isLicenseSyncDue(last, System.currentTimeMillis())) return
         doSyncLicense(context.applicationContext)
     }
 
     /** লগইনের পরপরই একবার sync (২৪ ঘণ্টার নিয়ম না মেনে) —
-     *  ensureProfile-এর শেষে চলে, তিন লগইন পথেই। */
-    fun syncLicenseNow(context: Context) {
-        if (!ServerConfig.isConfigured) return
-        doSyncLicense(context.applicationContext)
+     *  ensureProfile-এর শেষে চলে, তিন লগইন পথেই।
+     *  v2.10.26 — onDone মূল থ্রেডে ডাকা হয় সিঙ্ক শেষ হলে;
+     *  true = সার্ভারের প্যাকেজ ফোনে বসেছে (ফ্রেশ), false =
+     *  সিঙ্ক ব্যর্থ (প্যাকেজ বাসি হতে পারে)। লগইনের পর
+     *  অটো-ট্রায়াল শুধু true হলেই চলে, নইলে প্রিমিয়াম
+     *  ইউজারের ট্রায়াল ভুল করে চালু হয়ে যেতে পারে। */
+    fun syncLicenseNow(
+        context: Context,
+        onDone: ((Boolean) -> Unit)? = null
+    ) {
+        if (!ServerConfig.isConfigured) {
+            onDone?.invoke(false)
+            return
+        }
+        doSyncLicense(context.applicationContext, onDone)
     }
 
-    private fun doSyncLicense(context: Context) {
-        val session0 = AuthRepository.currentSession(context) ?: return
+    private fun doSyncLicense(
+        context: Context,
+        onDone: ((Boolean) -> Unit)? = null
+    ) {
+        val session0 = AuthRepository.currentSession(context)
+        if (session0 == null) {
+            onDone?.invoke(false)
+            return
+        }
         Thread {
+            var success = false
             try {
                 var session = session0
                 // access token-এর মেয়াদ (১ ঘণ্টা) পার হলে refresh।
                 if (session.expiresAtMs > 0 &&
                     session.expiresAtMs <= System.currentTimeMillis()
                 ) {
-                    session = AuthRepository.refreshSession(context) ?: return@Thread
+                    session = AuthRepository.refreshSession(context)
+                        ?: return@Thread
                 }
                 val (code, body) = AuthRepository.fetchOwnProfile(session)
                 if (code !in 200..299) return@Thread // ব্যর্থ: লাইসেন্স অপরিবর্তিত।
@@ -358,8 +416,14 @@ object LicenseManager {
                 prefs(context).edit()
                     .putLong("last_license_sync_ms", System.currentTimeMillis())
                     .apply()
+                success = true
             } catch (e: Exception) {
                 // নেট/পার্স এরর: লাইসেন্স কাটবে না, পরের চেকে আবার।
+            } finally {
+                if (onDone != null) {
+                    val ok = success
+                    mainHandler.post { onDone(ok) }
+                }
             }
         }.start()
     }
@@ -403,7 +467,12 @@ object LicenseManager {
             ).apply()
             return
         }
-        p.edit().putString("package", pkg).putLong("expiry_ms", expiryMs).apply()
+        // v2.10.31 — সার্ভারের মেয়াদও শেষ তারিখের রাত
+        // ১২টায় normalize (monthly/yearly)।
+        val normalizedExpiry = if (pkg == "monthly" || pkg == "yearly") {
+            normalizeExpiryEndOfDay(expiryMs)
+        } else expiryMs
+        p.edit().putString("package", pkg).putLong("expiry_ms", normalizedExpiry).apply()
         val activation = when (pkg) {
             "monthly", "yearly", "lifetime", "insider" -> updatedMs
             else -> 0L
@@ -465,31 +534,54 @@ object LicenseManager {
         }
     }
 
-    /** v2.10.5 — Home Account card: short package label (trial
-     *  shows days left, monthly/yearly show the expiry date). */
-    fun packageLabel(context: Context): String {
-        val pkg = storedPackage(context)
-        return when (pkg) {
-            "lifetime" -> "Lifetime"
-            "insider" -> "Insider"
+    /** v2.10.28 — একীভূত স্ট্যাটাস লেবেল (মুরাদের নির্দেশ
+     *  ১১ ডিসেম্বর ২০২৬): হোমের Package রো আর Account-এর
+     *  Status রো — দুই জায়গাতেই হুবহু একই ফরম্যাট
+     *  ("Trial · 7 days left" / "Yearly · 9 Dec 2027")।
+     *  main = প্যাকেজের নাম (স্বাভাবিক রং), suffix = "· …"
+     *  অংশটা আলাদা রঙে (চলমান মেয়াদ সবুজ, শেষ হলে
+     *  অ্যাম্বার)। suffix না থাকলে শুধু main। */
+    data class StatusLabel(
+        val main: String,
+        val suffix: String?,
+        val suffixColor: String
+    ) {
+        val fullText: String get() = if (suffix == null) main else "$main $suffix"
+    }
+
+    fun statusLabel(context: Context): StatusLabel {
+        val green = "#81C784"
+        val amber = "#FFB74D"
+        return when (val pkg = storedPackage(context)) {
+            "lifetime" -> StatusLabel("Lifetime", null, green)
+            "insider" -> StatusLabel("Insider", null, green)
             "trial" -> {
                 val left = trialDaysLeft(context)
-                if (left > 0) "Trial — $left day${if (left == 1L) "" else "s"} left"
-                else "Trial expired"
+                if (left > 0) {
+                    StatusLabel(
+                        "Trial",
+                        "· $left day${if (left == 1L) "" else "s"} left",
+                        green
+                    )
+                } else StatusLabel("Trial", "· expired", amber)
             }
             "monthly", "yearly" -> {
-                val def = packageById(pkg)
+                val name = packageById(pkg)?.name ?: pkg
                 val expiry = storedExpiryMs(context)
                 if (expiry > System.currentTimeMillis()) {
-                    // v2.10.17 (2) — ছোট লেখা ("until" ছাড়া):
-                    // "Yearly · 9 Dec 2027" — Package রো-তে
-                    // বড় UPGRADE বাটনের পাশে ধরাতে।
-                    "${def?.name ?: pkg} · ${formatDate(expiry)}"
-                } else "${def?.name ?: pkg} (expired)"
+                    StatusLabel(name, "· ${formatDate(expiry)}", green)
+                } else StatusLabel(name, "· expired", amber)
             }
-            else -> "Free"
+            else -> StatusLabel("Free", null, "#FFFFFF")
         }
     }
+
+    /** v2.10.5 — Home Account card: short package label (trial
+     *  shows days left, monthly/yearly show the expiry date).
+     *  v2.10.28 — statusLabel() থেকেই আসে, যাতে হোম আর
+     *  Account-এর লেখা কখনো আলাদা না হয়। */
+    fun packageLabel(context: Context): String =
+        statusLabel(context).fullText
 
     /** v2.10.20 — Account বিবরণ কার্ডের জন্য (মকআপ)।
      *  তথ্য Supabase থেকে (expiry + activation), ফোনে ক্যাশ। */
@@ -502,26 +594,11 @@ object LicenseManager {
         else -> "Free"
     }
 
-    /** Status লেবেল + রং: Active (সবুজ) / Expired (অ্যাম্বার) /
-     *  Free (সাদা)। ট্রায়ালে বাকি দিনও দেখায়। */
+    /** Status লেবেল + রং। v2.10.28 — statusLabel() থেকেই
+     *  আসে (হোমের Package রো-র সাথে হুবহু একই লেখা)। */
     fun accountStatus(context: Context): Pair<String, String> {
-        val green = "#81C784"
-        val amber = "#FFB74D"
-        return when (storedPackage(context)) {
-            "lifetime", "insider" -> "Active" to green
-            "trial" -> {
-                val left = trialDaysLeft(context)
-                if (left > 0) {
-                    "Active — $left day${if (left == 1L) "" else "s"} left" to green
-                } else "Expired" to amber
-            }
-            "monthly", "yearly" -> {
-                if (storedExpiryMs(context) > System.currentTimeMillis()) {
-                    "Active" to green
-                } else "Expired" to amber
-            }
-            else -> "Free" to "#FFFFFF"
-        }
+        val label = statusLabel(context)
+        return label.fullText to label.suffixColor
     }
 
     /** Activated on — ফরম্যাট করা তারিখ, না জানা থাকলে null

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.10.29 — Yearly প্যাকেজের "Save 58%" ব্যাজ: ছোট
+     সবুজ পিল (প্রাইমারি সবুজের সাথে মিলিয়ে)। -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#388E3C" />
+    <corners android:radius="999dp" />
+</shape>

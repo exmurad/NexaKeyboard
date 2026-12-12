@@ -186,8 +186,15 @@ object AuthRepository {
      *  "free" পাঠানোয় প্রতিবার লগইনে মুরাদের দেওয়া প্যাকেজ
      *  (Insider/প্রিমিয়াম) মুছে যেত। নতুন রো ট্রিগার
      *  (handle_new_user) এমনিতেই package 'free' দিয়ে বানায়। */
-    private fun ensureProfile(context: Context, session: Session) {
-        if (!ServerConfig.isConfigured) return
+    private fun ensureProfile(
+        context: Context,
+        session: Session,
+        onSynced: ((Boolean) -> Unit)? = null
+    ) {
+        if (!ServerConfig.isConfigured) {
+            onSynced?.invoke(false)
+            return
+        }
         try {
             val body = JSONObject()
                 .put("id", session.userId)
@@ -211,8 +218,9 @@ object AuthRepository {
         }
         // লগইনের পরপরই সার্ভারের প্যাকেজটা ফোনে নামাও (দিনে
         // একবারের নিয়ম না মেনে) — মুরাদের দেওয়া Insider/
-        // প্রিমিয়াম সাথে সাথে চালু হবে।
-        LicenseManager.syncLicenseNow(context)
+        // প্রিমিয়াম সাথে সাথে চালু হবে। v2.10.26 — onSynced
+        // সিঙ্ক শেষে মূল থ্রেডে ডাকা হয় (অটো-ট্রায়ালের হুক)।
+        LicenseManager.syncLicenseNow(context, onSynced)
     }
 
     /** access token-এর মেয়াদ (১ ঘণ্টা) পার হলে refresh_token
@@ -315,7 +323,13 @@ object AuthRepository {
         }.start()
     }
 
-    fun signIn(context: Context, email: String, password: String, callback: (AuthResult) -> Unit) {
+    fun signIn(
+        context: Context,
+        email: String,
+        password: String,
+        onSynced: ((Boolean) -> Unit)? = null,
+        callback: (AuthResult) -> Unit
+    ) {
         if (!ServerConfig.isConfigured) {
             mainHandler.post { callback(AuthResult.Fail("Server not set up yet")) }
             return
@@ -332,7 +346,7 @@ object AuthRepository {
                     val session = sessionFromJson(JSONObject(body ?: "{}"))
                     if (session != null) {
                         saveSession(context, session)
-                        ensureProfile(context, session)
+                        ensureProfile(context, session, onSynced)
                         AuthResult.Ok(session)
                     } else {
                         AuthResult.Fail("Sign in failed — empty reply")
@@ -459,7 +473,12 @@ object AuthRepository {
     /** Deep-link থেকে ফেরা: fragment-এ access_token থাকে
      *  (#access_token=...&refresh_token=...&expires_in=...);
      *  তারপর /auth/v1/user দিয়ে id/email নিয়ে সেশন সেভ করো। */
-    fun handleOAuthRedirect(context: Context, uri: Uri, callback: (AuthResult) -> Unit) {
+    fun handleOAuthRedirect(
+        context: Context,
+        uri: Uri,
+        onSynced: ((Boolean) -> Unit)? = null,
+        callback: (AuthResult) -> Unit
+    ) {
         val fragment = uri.fragment ?: uri.encodedFragment ?: ""
         val params = fragment.split("&").mapNotNull {
             val kv = it.split("=", limit = 2)
@@ -490,7 +509,7 @@ object AuthRepository {
                             System.currentTimeMillis() + expiresIn * 1000L
                         )
                         saveSession(context, session)
-                        ensureProfile(context, session)
+                        ensureProfile(context, session, onSynced)
                         AuthResult.Ok(session)
                     }
                 }

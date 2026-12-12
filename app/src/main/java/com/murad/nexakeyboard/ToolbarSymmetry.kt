@@ -70,6 +70,25 @@ object ToolbarSymmetry {
         toolCount: Int
     ): AnchoredSpacing {
         require(toolCount >= 0)
+        // v2.10.31 — ৮টা টুল থাকলে মোট ১০টা আইকন: প্রতিটা
+        // আইকনের কেন্দ্র ঠিক একটা নাম্বার কি-র কেন্দ্রের উপরে
+        // (মেনু ১, টুল ২–৯, মাইক ০)। নাম্বার রো ৬dp ইনসেটে
+        // শুরু, চওড়া W−১২dp, সেল (W−১২)/১০।
+        if (toolCount == 8) {
+            val cell = (screenWidthDp - 2f * sideInsetDp) / 10f
+            val menuC = sideInsetDp + cell / 2f
+            val micC = screenWidthDp - sideInsetDp - cell / 2f
+            return AnchoredSpacing(
+                spacingDp = cell,
+                menuCenterDp = menuC,
+                micCenterDp = micC,
+                toolsRowLeftDp = menuC + cell / 2f,
+                toolsRowWidthDp = cell * 8f,
+                menuPadLeftDp = menuC - menuIconDp / 2f - sideInsetDp,
+                micPadLeftDp = sideButtonDp - micIconDp -
+                    (screenWidthDp - sideInsetDp - (micC + micIconDp / 2f))
+            )
+        }
         val iconInsetDp = sideInsetDp + 2f
         val menuCenter = iconInsetDp + menuIconDp / 2f
         val micCenter = screenWidthDp - iconInsetDp - micIconDp / 2f

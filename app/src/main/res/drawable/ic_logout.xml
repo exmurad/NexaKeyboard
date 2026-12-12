@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.10.28 — Log out আইকন: দরজার ফ্রেম + বের হওয়ার তীর,
+     হালকা লালচে স্ট্রোক (বাটনের লেখার রঙের সাথে মিলিয়ে)। -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10,4 L6,4 A2,2 0 0,0 4,6 L4,18 A2,2 0 0,0 6,20 L10,20"
+        android:strokeWidth="2"
+        android:strokeColor="#EF9A9A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M9,12 L19,12"
+        android:strokeWidth="2"
+        android:strokeColor="#EF9A9A"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M15,8 L19,12 L15,16"
+        android:strokeWidth="2"
+        android:strokeColor="#EF9A9A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent" />
+</vector>

@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v2.7.0 — Segmented control track (Hazari-style): the row of
      options sits on this medium-slate rounded track; the selected
-     option gets the darker pill (bg_segment_selected) on top. -->
+     option gets the darker pill (bg_segment_selected) on top.
+     v2.10.27 — আধুনিক বাটনের ছন্দে কোনা আরও গোল (12dp →
+     16dp); Add word ডায়ালগের ইনপুট ঘরেও এই ব্যাকগ্রাউন্ড,
+     তাই পুরো পিল নয় — ইনপুটে লেখা কিনারায় আটকে যেত। -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="#253C4A" />
-    <corners android:radius="12dp" />
+    <corners android:radius="16dp" />
 </shape>

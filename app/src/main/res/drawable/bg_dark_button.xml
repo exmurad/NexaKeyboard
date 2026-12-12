@@ -1,19 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.14 — ডার্ক বাটন: চালু থাকলে #3F515B, বন্ধ
-     (disabled) থাকলে আরও গাঢ় #253C4A (v2.8.3 — ভিপিএন-ধাঁচের
-     রং, মুরাদের ছবি থেকে হুবহু নেওয়া) — যাতে "অনুমতি দেওয়া
-     আছে ✓"-এর মতো বন্ধ বাটনও চেনা যায়। -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- v2.10.27 — আধুনিক সেকেন্ডারি বাটন (মুরাদের নির্দেশ
+     ১১ ডিসেম্বর ২০২৬): আগের ৪dp কোনার আয়তকার ব্লক বাদ —
+     এখন পুরো গোল পিল, হালকা ডার্ক ফিল #3F515B, সূক্ষ্ম
+     স্ট্রোক, চাপলে রিপল। disabled আগের মতোই গাঢ় #253C4A
+     (বন্ধ বাটন চেনা যায়)। -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33FFFFFF">
     <item android:state_enabled="false">
         <shape android:shape="rectangle">
             <solid android:color="#253C4A" />
-            <corners android:radius="4dp" />
+            <stroke
+                android:width="1dp"
+                android:color="#2E4555" />
+            <corners android:radius="999dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
             <solid android:color="#3F515B" />
-            <corners android:radius="4dp" />
+            <stroke
+                android:width="1dp"
+                android:color="#546E7A" />
+            <corners android:radius="999dp" />
         </shape>
     </item>
-</selector>
+</ripple>

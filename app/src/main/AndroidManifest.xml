@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- v2.7.7 (৯) — মাইক বাটনের ভাইব্রেশন (Vibrator সার্ভিস)। -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- v2.10.29 — আপডেট ব্যবস্থা: ব্যাকগ্রাউন্ড চেকের
+         নোটিফিকেশন, ডাউনলোড করা APK ইনস্টল, ফোন চালুর
+         পর দৈনিক চেক আবার বসানো। -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".NexaApplication"
@@ -68,6 +74,23 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- v2.10.29 — দৈনিক ব্যাকগ্রাউন্ড আপডেট চেক
+             (AlarmManager এই রিসিভারকে ডাকে)। -->
+        <receiver
+            android:name=".UpdateCheckReceiver"
+            android:exported="false" />
+
+        <!-- v2.10.29 — ফোন চালু / অ্যাপ আপডেটের পর
+             দৈনিক চেকের অ্যালার্ম আবার বসানো। -->
+        <receiver
+            android:name=".UpdateBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

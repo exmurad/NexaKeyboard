@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.10.27 — সিলেক্টর রো-র (setupOptionRows) সিলেক্ট
+     অবস্থার হাইলাইট: কার্ডের (#334A58) চেয়ে একটু উজ্জ্বল
+     নীলচে ধূসর #3D5A6E, গোল কোনা, চাপলে রিপল। -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#3D5A6E" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+</ripple>

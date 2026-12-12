@@ -170,20 +170,33 @@ class NexaKeyboardService : InputMethodService() {
     private var pendingPreBase: String? = null
 
     private var darkTheme = true
-    private var keyColour = "grey"
+    private var keyColour = "dark"
+    // v2.10.30 — থিম প্রিসেট (White/Grey/Dark, মুরাদ): রঙের
+    // মূল উৎস এটাই; darkTheme/keyColour প্রিসেট থেকে derived
+    // (Grey-তে darkTheme=true, keyColour="grey")।
+    private var themePresetName = "Dark"
     private var keyShape = "rounded"
     private var keyHeightDp = 58
-    // v2.7.43 (4) — সারির উপর-নিচের ফাঁকা (Gboard-এর সমান
-    // করতে ৩dp থেকে ১dp): সব কি-র LayoutParams আর সব
-    // উচ্চতার হিসাব এই একটা মানই ব্যবহার করে।
-    private val keyVerticalMarginDp = 1
+    // v2.7.43 (4) — সারির উপর-নিচের ফাঁকা: সব কি-র
+    // LayoutParams আর সব উচ্চতার হিসাব এই একটা মানই
+    // ব্যবহার করে।
+    // v2.10.32 — মুরাদ: ডানে-বামে (২+২=৪dp) আর উপরে-নিচে
+    // ফাঁক সমান হবে। তাই ১→২dp (উপর-নিচেও ২+২=৪dp);
+    // কীবোর্ডের মোট উচ্চতা ঠিক রাখতে keyHeightDp ২dp
+    // কমানো হয়েছে (সারির মোট = কি + ২×মার্জিন অপরিবর্তিত)।
+    private val keyVerticalMarginDp = 2
     // v2.10.14 (1) — স্পেসবার পিলের উচ্চতা: কি-র উচ্চতার
     // ১০০% (ডিফল্ট সাইজ — v2.7.42-এর ~৬৫% চিকন পিল তোলা
     // হলো: v2.10.12-এর কি-শেডিংয়ের পরে চিকন স্পেসবার
     // আরও চিকন দেখাত)। নিচের সারির বাটনের bottom-align-ও
     // এই একই মান থেকে হিসাব হয় — দুটো জায়গায় আলাদা
     // সংখ্যা লিখলে আবার গরমিল হবে।
-    private val spacePillHeightFraction = 0.8f
+    // v2.10.28 — মানটা আসলে 0.8f রয়ে গিয়েছিল (কমেন্টে
+    // ১০০% লেখা থাকলেও); সব কি-তে শেডিং আসার পর মুরাদ
+    // ধরলেন স্পেসবার অন্য বাটনের চেয়ে চিকন। এখন সত্যিই
+    // 1.0f — শেডিং পুরো উচ্চতা, দুই লেআউটেই। শুধু
+    // শেডিংটাই বদলেছে, ওজন/লেখা/অবস্থান আগের মতোই।
+    private val spacePillHeightFraction = 1.0f
     private var keyFontSizeSp = 26f
     // v2.7.47 (3) — বাংলা স্বরবর্ণের ভিজ্যুয়াল সাইজ ব্যঞ্জনবর্ণের
     // সমান: একই sp-তেও স্বরবর্ণের গ্লিফ ~২১% লম্বা আর ~৩৮% বেশি
@@ -482,10 +495,12 @@ class NexaKeyboardService : InputMethodService() {
     private var plainDownCommitted = false
     // v2.5.15 — নতুন কপি সাথে সাথে সাজেশন বারে: ক্লিপবোর্ডের বদল
     // নিজে থেকে শুনে চিপ refresh করা হয়।
-    // v2.10.18 (2) — মুরাদের নিয়ম: একবার পেস্ট করা লেখা আর
-    // চিপে ফিরবে না — হুবহু একই লেখা আবার কপি করলেও নয়।
-    // তাই নতুন লেখা আগে পড়ে, সেটা পেস্ট করা লেখা থেকে
-    // আলাদা হলেই শুধু পেস্টের দাগ মুছবে।
+    // v2.10.30 — মুরাদের নতুন নিয়ম (১১ ডিসেম্বর ২০২৬):
+    // নতুন কপি হলেই পেস্টের দাগ মুছবে — হুবহু একই লেখা
+    // আবার কপি করলেও চিপ আবার দেখাবে। (v2.10.18-এর উল্টো
+    // নিয়ম বাতিল।) নিজের পেস্ট ক্লিপবোর্ড বদলায় না, তাই
+    // পেস্টের পর চিপ ঝলক দেয় না; নিজের Copy/Cut-এ কপি
+    // হলে চিপ আসে — সেটাই চাওয়া (অন্য জায়গায় পেস্টের জন্য)।
     private val clipboardListener =
         ClipboardManager.OnPrimaryClipChangedListener {
             val newClipText = try {
@@ -494,7 +509,9 @@ class NexaKeyboardService : InputMethodService() {
             } catch (e: Exception) {
                 null
             }
-            if (newClipText != lastPastedClipboardText) lastPastedClipboardText = null
+            // v2.10.30 — যেকোনো নতুন কপিতেই দাগ মোছো
+            // (persisted দাগও setter দিয়ে মুছে যায়)।
+            lastPastedClipboardText = null
             clipboardChipDirty = true
             // v2.7.0 — THE FIX for "copies don't stay": the old
             // listener never SAVED the new clip — history was only
@@ -589,13 +606,17 @@ class NexaKeyboardService : InputMethodService() {
     private val voiceFileHandler = Handler(Looper.getMainLooper())
     private var micButtonView: ImageButton? = null
     // v2.7.3 — মাইক বাটনের অ্যানিমেশন (স্ট্যাটাস লেখার বদলে):
-    // micAnimState 0 = বন্ধ, 1 = শুনছে (ধীর পালস), 2 = লিখছে
-    // (v2.7.37 (9) — লেখার সময়ও পালস, দোলা নয়)। থামলে বন্ধ
-    // হয়ে বাটন আগের মতো স্থির থাকে।
+    // micAnimState 0 = বন্ধ, 1 = শুনছে (লাল মাইক, ধীর পালস),
+    // 2 = লিখছে/প্রসেসিং (v2.10.26 — সাদা/ধূসর পালসের বদলে
+    // মাইকের জায়গায় মোটা স্পিনার, মুরাদের নির্দেশ)। থামলে
+    // বন্ধ হয়ে বাটন আগের মতো স্থির থাকে।
     // v2.7.23 (৩) — v2.7.21-এ তোলা পালস/দোলা ফিরছে (মুরাদের
     // কথায়); ডট অ্যানিমেশন ফিরছে না (তোলাই থাকবে)।
     private var micAnimator: ObjectAnimator? = null
     private var micAnimState = 0
+    // v2.10.26 — প্রসেসিং স্পিনার (micAnimState 2-তে মাইক
+    // আইকনের বদলে বসে; updateMicIcon দেখো)।
+    private var micSpinner: ThickSpinnerDrawable? = null
     // v2.7.37 (7) — প্যানেল ড্র্যাগের ইনসারশন গাইড (দাঁড়ির মতো
     // খাড়া দাগ) আর ভাসমান টুল: ইন্ডিকেটর ভিউ + শেষ দেখানো
     // টার্গেট (একই জায়গায় বারবার লেআউট না করতে)।
@@ -822,6 +843,9 @@ class NexaKeyboardService : InputMethodService() {
         pendingPreBase = null
         // v2.7.9 (১) — ফিল্ড বদলে পুরনো টাচ-দাগ মুছে স্থগিত
         // রিফ্রেশ চালাও (কীবোর্ড লুকানোর সময় টাচ শেষ হয়)।
+        // v2.10.30 — স্লাইড-সিলেকশন চলাকালীন কীবোর্ড লুকালে
+        // ডিলিট নয়, কার্সর আগের জায়গায় ফেরত।
+        finishSwipeSelect(delete = false)
         activeTouchPointers.clear()
         gapTouchTargets.clear()
         downCommitBlockedPointers.clear()
@@ -931,7 +955,15 @@ class NexaKeyboardService : InputMethodService() {
         // textColor হয়ে যেত); বন্ধ/লক অবস্থায় textColor tint।
         // v2.7.28 (৭) — Shift চেপে ধরে থাকলে ব্যাকগ্রাউন্ড
         // রিসেট করো না — চাপের shade মুছে যেত।
-        if (!shiftKeyPressedVisual) shiftKeyView?.background = shiftKeyBackground(active)
+        if (!shiftKeyPressedVisual) {
+            // v2.10.30 — ইংরেজিতে শিফটের বাক্সও ইনসেটে (exactAlign
+            // সারির গ্রিডে); বাংলায় আগের মতোই সরাসরি।
+            shiftKeyView?.background = if (mode == Mode.ENGLISH) {
+                insetBoxDrawable(shiftKeyBackground(active), 2)
+            } else {
+                shiftKeyBackground(active)
+            }
+        }
         shiftIconView?.setImageResource(
             if (locked) R.drawable.ic_shift_lock
             else if (active) (if (darkTheme) R.drawable.ic_shift_filled else R.drawable.ic_shift_filled_light)
@@ -1105,16 +1137,24 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     private fun loadSettings() {
-        darkTheme = SettingsStore.isDarkTheme(this)
-        keyColour = SettingsStore.keyColour(this)
+        // v2.10.30 — প্রিসেটই রঙের উৎস (আলাদা Dark টগল/Key
+        // color তোলা হয়েছে); পুরনো সেভ migration
+        // SettingsStore.themePreset()-এ।
+        themePresetName = SettingsStore.themePreset(this)
+        darkTheme = themePresetName != "White"
+        keyColour = when (themePresetName) {
+            "White" -> "white"
+            "Grey" -> "grey"
+            else -> "dark"
+        }
         keyShape = SettingsStore.keyShape(this)
-        // v2.5.18 — কি একটু বড়: সব উচ্চতা 4dp বাড়ানো (44/50/56)।
+        // v2.10.32 — ফাঁক সমান করতে উপর-নিচের মার্জিন ২dp
+        // হওয়ায় কি-উচ্চতা ২dp কম (আগে 44/50/56): সারির মোট
+        // উচ্চতা (কি + ২×মার্জিন) আগের হুবহু সমান থাকে।
         keyHeightDp = when (SettingsStore.keyboardHeight(this)) {
-            "medium" -> 50
-            "tall" -> 56
-            // v2.4 — default is now "short" (44dp): at the old default
-            // (54dp, 7 rows) the keyboard covered the whole display.
-            else -> 44
+            "medium" -> 48
+            "tall" -> 54
+            else -> 42
         }
         // v2.10.16 (7) — এক হাতের মোডে উচ্চতাও ৮০% (উপর থেকে
         // খাটো): চওড়া ৮০% + উচ্চতা ৮০% — অনুপাত ঠিক থাকে,
@@ -1151,7 +1191,7 @@ class NexaKeyboardService : InputMethodService() {
     // পুরনো ইংরেজি ভিউই থেকে যেত (v2.7.18-এর ফিক্স ফোনে
     // কাজ না করার মূল কারণ)।
     private fun currentLayoutFingerprint(): String =
-        "$mode|$showNumberRow|$darkTheme|$keyColour|$keyHeightDp|$keyFontSizeSp|$keyShape|$showKeyAlts"
+        "$mode|$showNumberRow|$themePresetName|$keyHeightDp|$keyFontSizeSp|$keyShape|$showKeyAlts"
 
     private fun toast(msg: String) {
         // v2.7.30 (১) — Toast নয়, কীবোর্ডের উপরের ব্যানার:
@@ -1179,7 +1219,9 @@ class NexaKeyboardService : InputMethodService() {
         }
         try {
             val content = (noticePopup?.contentView as? TextView) ?: TextView(this).apply {
-                textSize = 14f
+                // v2.10.31 — নোটিশ ফন্ট কীবোর্ডের সাথে
+                // মানানসই বড় (মুরাদ): 14sp → 16sp।
+                textSize = 16f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 maxWidth = resources.displayMetrics.widthPixels - dp(32)
@@ -1270,8 +1312,13 @@ class NexaKeyboardService : InputMethodService() {
     // সাদা কি (#FFFFFF) থেকে সবে চোখে পড়ে — v2.10.12-এর
     // শেডিং চোখে পড়ত বলে মুরাদ হালকা করতে বলেছেন। ডার্ক
     // ব্যাকগ্রাউন্ড #000000 অপরিবর্তিত।
-    private fun bgColor() =
-        if (darkTheme) Color.parseColor("#000000") else Color.parseColor("#FAFAFA")
+    // v2.10.30 — প্রিসেট অনুযায়ী ব্যাকগ্রাউন্ড: White #FAFAFA,
+    // Grey #303134 (মাঝারি ধূসর), Dark #000000।
+    private fun bgColor() = when (themePresetName) {
+        "White" -> Color.parseColor("#FAFAFA")
+        "Grey" -> Color.parseColor("#1E1F21") // v2.10.31 — Gboard-এর ধূসরের সাথে হুবহু (মুরাদ)
+        else -> Color.parseColor("#000000")
+    }
 
     // v2.5.16 — শুধু ২টা রং: "white" (সাদা কি, দুই থিমেই)
     // আর "dark" (ডার্ক ধূসর কি)। আগের রং থাকলে dark ধরা হয়।
@@ -1281,11 +1328,16 @@ class NexaKeyboardService : InputMethodService() {
         if (!SettingsStore.isKeyShadingEnabled(this)) return bgColor()
         return when (keyColour) {
             "white" -> Color.parseColor("#FFFFFF")
+            // v2.10.30 — Grey প্রিসেটের কি ব্যাকগ্রাউন্ডের
+            // (#303134) চেয়ে হালকা ধূসর।
+            "grey" -> Color.parseColor("#4A4D51")
             else -> if (darkTheme) Color.parseColor("#3C4043") else Color.parseColor("#D0D0D0")
         }
     }
 
     private fun specialBg() =
+        // v2.10.30 — Grey/Dark দুটোতেই #5F6368 (ব্যাকগ্রাউন্ড
+        // থেকে আলাদা বোঝা যায়), White-এ #DADCE0।
         if (darkTheme) Color.parseColor("#5F6368") else Color.parseColor("#DADCE0")
 
     private fun textColor() =
@@ -1326,12 +1378,19 @@ class NexaKeyboardService : InputMethodService() {
 
     private var holdRepeatTick = false
 
-    // v2.7.39 (2) — ব্যাকস্পেস সোয়াইপে ওয়ার্ড ডিলিট: DELETE কি-তে
-    // আঙুল বামে টানলে ওয়ার্ড মোড চালু হয় — তখন hold-repeat-এর
-    // টিক আর MOVE-এর ধাপগুলো অক্ষরের বদলে পুরো শব্দ মোছে।
-    // কি-র উপরে হোল্ড = অক্ষর অটো-ডিলিট; বামে টেনে হোল্ড =
-    // ওয়ার্ড অটো-ডিলিট। DOWN/UP-এ মোড রিসেট হয়।
-    private var deleteWordSwipeMode = false
+    // v2.10.30 — ব্যাকস্পেস স্লাইড Gboard-ধাঁচে (মুরাদ,
+    // ১১ ডিসেম্বর ২০২৬): বামে টানলে কার্সরের আগের শব্দগুলো
+    // শুধু সিলেক্ট (হাইলাইট) হয়, তখনই মোছে না; আঙুল তুললেই
+    // সিলেক্ট অংশ ডিলিট; ডানে স্লাইড করলে সিলেকশন কমে।
+    // আগের সরাসরি শব্দ-মোছা + ধরে থাকলে অটো-ডিলিট বাতিল।
+    // swipeSelectLengths[n-1] = কার্সর থেকে nটা শব্দের মোট
+    // দৈর্ঘ্য (স্পেসসহ); swipeSelectCursorEnd = স্লাইড শুরুর
+    // কার্সরের absolute অবস্থান (-1 = অজানা, তখন সিলেকশন
+    // দেখানো যায় না কিন্তু UP-এ দৈর্ঘ্য দিয়ে ডিলিট হয়)।
+    private var swipeSelectActive = false
+    private var swipeSelectCursorEnd = -1
+    private var swipeSelectLengths: List<Int> = emptyList()
+    private var swipeSelectCount = 0
 
     /**
      * Hold-to-delete: run the action once now, then repeat it with
@@ -1380,8 +1439,10 @@ class NexaKeyboardService : InputMethodService() {
         clipboardFullText = null
         clipboardChipDirty = true
         clipboardEntityTexts = emptyList()
+        clipboardEntityIsEmail = emptyList()
         clipboardEntityChipViews = emptyList()
         clipboardEntityChipTextViews = emptyList()
+        clipboardEntityChipIconViews = emptyList()
         letterKeyViews.clear()
         keyViewDefs.clear()
         toolbarCenterView = null
@@ -1682,7 +1743,8 @@ class NexaKeyboardService : InputMethodService() {
             // অবস্থায় দৃশ্যমান (updateStripState)।
             val noInputTextView = TextView(this).apply {
                 gravity = Gravity.CENTER
-                textSize = 16f
+                // v2.10.31 — নো-ইনপুট ফন্ট বড় (মুরাদ): 16sp → 18sp।
+                textSize = 18f
                 setTypeface(null, Typeface.NORMAL)
                 setTextColor(textColor())
                 // v2.7.36 (6) — এক লাইনেই থাকবে (সাইজ এখন
@@ -1702,7 +1764,8 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.37 (5) — 16sp ফিক্সড, নরমাল।
             val voiceStatusText = TextView(this).apply {
                 gravity = Gravity.CENTER
-                textSize = 16f
+                // v2.10.31 — ভয়েস স্ট্যাটাস ফন্ট বড় (মুরাদ): 16sp → 18sp।
+                textSize = 18f
                 setTypeface(null, Typeface.NORMAL)
                 setTextColor(textColor())
                 isSingleLine = true
@@ -1759,7 +1822,8 @@ class NexaKeyboardService : InputMethodService() {
             // মাঝে ফাঁকা জায়গা — মুরাদের ০৯:১৯-এর ছবি)।
             // লেখা বোল্ড (৭) — setTypeface(null, BOLD)।
             val chipText = TextView(this).apply {
-                textSize = 16f
+                // v2.10.30 — তিনটা চিপ একসাথে ধরাতে একটু ছোট।
+                textSize = 15f
                 // v2.7.36 (7) — চিপ নরমাল (বোল্ড শুধু
                 // ডিকশনারিতে থাকা সাজেশন শব্দে)।
                 setTypeface(null, Typeface.NORMAL)
@@ -1771,7 +1835,7 @@ class NexaKeyboardService : InputMethodService() {
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setPadding(dp(6), dp(6), dp(6), dp(6))
                 // v2.7.5 — চিপ ট্রান্সপারেন্ট (ধূসর ব্যাকগ্রাউন্ড
                 // তুলে দেওয়া)।
                 background = null
@@ -1783,7 +1847,7 @@ class NexaKeyboardService : InputMethodService() {
                             android.content.res.ColorStateList.valueOf(suggestionColor())
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
                     },
-                    LinearLayout.LayoutParams(dp(20), dp(20))
+                    LinearLayout.LayoutParams(dp(18), dp(18))
                 )
                 addView(
                     chipText,
@@ -1808,35 +1872,41 @@ class NexaKeyboardService : InputMethodService() {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
             // v2.10.18 (3) — নম্বর/ইমেইল চিপ (সর্বোচ্চ ২টা):
-            // পুরো লেখার চিপের পরে, একই ধাঁচে (পেস্ট আইকন +
-            // লেখা) — চাপলে শুধু ওই নম্বর/ইমেইলটাই পেস্ট হয়।
-            // WRAP_CONTENT (ওজন নেই): নিজের চওড়া নেবে, বাকিটা
-            // পুরো লেখার চিপের; GONE থাকলে জায়গা নেয় না।
+            // পুরো লেখার চিপের পরে — চাপলে শুধু ওই
+            // নম্বর/ইমেইলটাই পেস্ট হয়। WRAP_CONTENT (ওজন
+            // নেই): নিজের চওড়া নেবে, বাকিটা পুরো লেখার
+            // চিপের; GONE থাকলে জায়গা নেয় না।
+            // v2.10.30 — পেস্ট আইকন নয়: ফোন নম্বরে ফোন আইকন,
+            // ইমেইলে খাম আইকন (মুরাদ); তিনটা চিপ একসাথে
+            // ধরাতে ফন্ট/আইকন/প্যাডিং একটু ছোট।
             val entityViews = mutableListOf<LinearLayout>()
             val entityTextViews = mutableListOf<TextView>()
+            val entityIconViews = mutableListOf<ImageView>()
             for (i in 0 until 2) {
                 val et = TextView(this).apply {
-                    textSize = 16f
+                    textSize = 15f
                     setTypeface(null, Typeface.NORMAL)
                     setTextColor(suggestionColor())
                     isSingleLine = true
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    maxWidth = dp(110)
+                    maxWidth = dp(104)
                 }
+                val eicon = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_phone_chip)
+                    imageTintList =
+                        android.content.res.ColorStateList.valueOf(suggestionColor())
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+                entityIconViews.add(eicon)
                 val echip = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
                     background = null
                     visibility = View.GONE
                     addView(
-                        ImageView(this@NexaKeyboardService).apply {
-                            setImageResource(R.drawable.ic_paste)
-                            imageTintList =
-                                android.content.res.ColorStateList.valueOf(suggestionColor())
-                            scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        },
-                        LinearLayout.LayoutParams(dp(20), dp(20))
+                        eicon,
+                        LinearLayout.LayoutParams(dp(18), dp(18))
                     )
                     addView(
                         et,
@@ -1849,9 +1919,12 @@ class NexaKeyboardService : InputMethodService() {
                 val idx = i
                 echip.setOnClickListener { onClipboardEntityClicked(idx) }
                 echip.setOnLongClickListener {
-                    val t = clipboardEntityTexts.getOrNull(idx)
-                    if (t != null) {
-                        lastPastedClipboardText = t
+                    // v2.10.30 — হোল্ড করে বাদ দিলেও তিনটা চিপই
+                    // যাবে (মুরাদ, ১১ ডিসেম্বর ২০২৬): দাগ পুরো
+                    // কপি করা লেখায়, শুধু এই entity-তে নয়।
+                    if (clipboardEntityTexts.getOrNull(idx) != null) {
+                        lastPastedClipboardText =
+                            clipboardFullText ?: clipboardEntityTexts[idx]
                         clipboardChipDirty = true
                         updateSuggestions()
                     }
@@ -1869,6 +1942,7 @@ class NexaKeyboardService : InputMethodService() {
             }
             clipboardEntityChipViews = entityViews
             clipboardEntityChipTextViews = entityTextViews
+            clipboardEntityChipIconViews = entityIconViews
             toolbar.addView(
                 center,
                 // v2.7.40 (3) — সেন্টার ওজন ১f: টুল দেখা গেলে
@@ -2253,13 +2327,16 @@ class NexaKeyboardService : InputMethodService() {
         swipeWordDelete: Boolean = false,
         // v2.7.42 (4) — স্পেসবার পিল: ট্যাপ এরিয়া পুরো সারিই
         // থাকে (কি-র FrameLayout পুরো উচ্চতায়)।
-        // v2.10.16 (2) — পিল এখন ৮০% উচ্চতায় (ডিফল্ট
-        // সাইজ — spacePillHeightFraction = 0.8f): v2.7.42-এর
-        // ~৬৫% চিকন পিল তোলা হলো; v2.10.14-এর ১০০% বেশি উচু ছিল।
+        // v2.10.16 (2) — পিল ৮০% উচ্চতায় ছিল
+        // (spacePillHeightFraction = 0.8f)।
+        // v2.10.28 — মুরাদের নির্দেশে পিল পুরো উচ্চতায়
+        // (1.0f): সব কি-তে শেডিংয়ের পর চিকন স্পেসবার
+        // অন্য বাটনের পাশে গরমিল দেখাত।
         isSpacePill: Boolean = false,
-        // v2.7.43 (7) — নিচের সারির বাটনের কনটেন্ট পিলের
-        // নিচের লাইনে (bottom-align)।
-        bottomAlignContent: Boolean = false,
+        // v2.10.27 — bottomAlignContent প্যারামিটার তোলা
+        // হলো: নিচের সারির সব কনটেন্ট এখন উল্লম্ব মাঝখানে
+        // (স্পেসবারের লেবেল পিলের মাঝখানে, পাশের আইটেম
+        // একই সেন্টার লাইনে — মুরাদ ১১ ডিসেম্বর ২০২৬)।
         // v2.7.51 (5) — commitOnDown: ইমোজি গ্রিডে false —
         // স্ক্রল করলে DOWN-কমিটে ইমোজি বসে যেত; false হলে
         // পরিষ্কার ট্যাপে (UP-এ) কমিট হয়। অক্ষরের কি-তে
@@ -2274,18 +2351,40 @@ class NexaKeyboardService : InputMethodService() {
         slidePopupOnMove: Boolean = false,
         // v2.10.12 (9) — স্পেসবার-স্লাইড কার্সর: শুধু SPACE কি-তে true।
         spaceSlide: Boolean = false,
+        // v2.10.30 — exactAlign: কি-র মার্জিন LayoutParams-এ না
+        // দিয়ে শেডিং বাক্সে ইনসেট হিসেবে বসে। মার্জিন ওজনের
+        // জায়গা থেকে কাটে বলে সারিতে কি-র সংখ্যা অনুযায়ী একক
+        // চওড়া বদলে যেত (Z সারি ৯ কি, নিচের সারি ৫ কি) —
+        // বাক্সের প্রান্ত মিলত না (মুরাদের স্ক্রিনশটে ধরা)।
+        // ইনসেটে ভিউয়ের চওড়া হুবহু ওজন×একক, বাক্স ভেতরে
+        // ২dp/১dp সরে — সব সারির প্রান্ত একই গ্রিডে পড়ে।
+        // শুধু ইংরেজি অক্ষর সারি + ইংরেজি নিচের সারিতে।
+        exactAlign: Boolean = false,
     ): View {
         // v2.5.17 — Gboard-এর মতো overlap লেআউট: ছোট বিকল্প চিহ্ন
         // (৯sp, আগের সাইজই) কি-র উপরের ডান কোণে, আর মূল অক্ষর
         // (পূর্ণ সাইজ) কি-র মাঝখানে — একটার উপরে আরেকটা বসে,
         // তাই ছোট কি-তেও (বাংলা ০.৮/০.৬ স্কেল) লেখা আঁটে।
         // প্যাডিং/মার্জিন/আইকনের সাইজও আর ছোট করা হয় না।
+        // v2.10.30 — exactAlign-এ বাক্সের ইনসেট (মার্জিনের
+        // বদলে); উচ্চতায় মার্জিনের ২dp যোগ থাকে যাতে সারির
+        // মোট উচ্চতা আগের মতোই থাকে।
+        fun insetBox(d: android.graphics.drawable.Drawable?): android.graphics.drawable.Drawable? =
+            if (d == null || !exactAlign) d else insetBoxDrawable(d, sideMarginDp)
         val key = FrameLayout(this).apply {
             // v2.7.42 (4) — স্পেসবারে bg কি-তে নয়, ভেতরের পিলে বসে
             // (নিচে spacePillView) — কি-র পটভূমি স্বচ্ছ থাকে।
-            if (bg != null && !isSpacePill) background = bg else setBackgroundColor(Color.TRANSPARENT)
-            layoutParams = LinearLayout.LayoutParams(0, rowHeightPx ?: dp(rowHeightDp), weight).apply {
-                setMargins(dp(sideMarginDp), dp(keyVerticalMarginDp), dp(sideMarginDp), dp(keyVerticalMarginDp))
+            if (bg != null && !isSpacePill) background = insetBox(bg)
+            else setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                (rowHeightPx ?: dp(rowHeightDp)) +
+                    if (exactAlign) dp(keyVerticalMarginDp) * 2 else 0,
+                weight
+            ).apply {
+                if (!exactAlign) {
+                    setMargins(dp(sideMarginDp), dp(keyVerticalMarginDp), dp(sideMarginDp), dp(keyVerticalMarginDp))
+                }
             }
             isClickable = true
             isFocusable = false
@@ -2296,13 +2395,17 @@ class NexaKeyboardService : InputMethodService() {
         // যায় না। long-press ফুটলে (alt পপআপ খুললে) shade
         // সরে যায় — পপআপের হাইলাইটই তখন ফিডব্যাক।
         // v2.7.29 (৩) — preview বাবল ডিলিট: shade-ই যথেষ্ট।
-        val keyNormalBg: android.graphics.drawable.Drawable? = bg
+        val keyNormalBg: android.graphics.drawable.Drawable? = insetBox(bg)
         val keyHasPillBg = bg != null && keyColour != "white"
-        val keyPressedBg = GradientDrawable().apply {
+        fun makePressedBg() = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = keyCornerRadius()
             setColor(keyPressedColor(keyHasPillBg))
         }
+        // স্পেস পিলের নিজের মার্জিন আছে — তার pressed bg-তে
+        // ইনসেট নয় (দ্বিগুণ সরে যেত)।
+        val keyPressedBg = insetBox(makePressedBg())
+        val pillPressedBg = makePressedBg()
         // v2.7.29 (৩) — বাবল নেই: চাপের ফিডব্যাক শুধু shade।
         // v2.7.42 (4) — স্পেসবারের পিল: bg-টা কি-র নয়, ভেতরের
         // পিল ভিউয়ের — চাপের shade-ও পিলেই বদলায়। v2.10.14 (1) —
@@ -2314,19 +2417,28 @@ class NexaKeyboardService : InputMethodService() {
                 val pillH = (keyH * spacePillHeightFraction).toInt()
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, pillH
-                ).apply { gravity = Gravity.CENTER_VERTICAL }
+                ).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    // v2.10.30 — exactAlign-এ পিলের দুই পাশে
+                    // ২dp মার্জিন ভেতরে (বাক্সের প্রান্ত অন্য
+                    // কি-র বাক্সের গ্রিডেই পড়ে)।
+                    if (exactAlign) {
+                        leftMargin = dp(sideMarginDp)
+                        rightMargin = dp(sideMarginDp)
+                    }
+                }
             }
         } else null
         spacePillView?.let { key.addView(it) }
 
         fun setKeyPressedVisual(pressed: Boolean) {
             if (pressed) {
-                if (spacePillView != null) spacePillView.background = keyPressedBg
+                if (spacePillView != null) spacePillView.background = pillPressedBg
                 else key.background = keyPressedBg
                 if (iconRes == R.drawable.ic_shift_outline) shiftKeyPressedVisual = true
             } else {
                 if (spacePillView != null) {
-                    if (keyNormalBg != null) spacePillView.background = keyNormalBg
+                    if (bg != null) spacePillView.background = bg
                 } else {
                     if (keyNormalBg != null) key.background = keyNormalBg
                     else key.setBackgroundColor(Color.TRANSPARENT)
@@ -2359,38 +2471,19 @@ class NexaKeyboardService : InputMethodService() {
                 setPadding(0, 0, 0, 0)
             }
         }
-        // v2.7.43 (7) — নিচের সারির বাটন স্পেসবারের পিলের
-        // নিচের লাইনে: পিলের নিচের কিনারা কি-র নিচের কিনারা
-        // থেকে (keyH - pillH)/2 উপরে; কনটেন্টের নিচের কিনারা
-        // সেই লাইনে বসবে (bottom-align)। স্পেসবারের লেবেল
-        // (পিলের উপরে, মাঝখানে) বদলায় না।
-        val keyHForAlign = rowHeightPx ?: dp(rowHeightDp)
-        // v2.10.16 (2) — পিলের নিচের লাইন = কি-র নিচের লাইন
-        // থেকে ১০% উপরে (পিল ৮০% উচ্চতায়, উপরে-নিচে ১০% করে
-        // ফাঁকা) — এই মান spacePillHeightFraction
-        // থেকেই হিসাব হয়, যাতে পিল বদলালে অ্যালাইনমেন্টও মেলে।
-        val pillBottomMarginPx = (keyHForAlign - (keyHForAlign * spacePillHeightFraction).toInt()) / 2
+        // v2.10.27 — সব কি-র কনটেন্ট উল্লম্ব মাঝখানে
+        // (মুরাদের নির্দেশ ১১ ডিসেম্বর ২০২৬): স্পেসবারের
+        // ভাষার নাম পিলের ঠিক মাঝামাঝি থাকবে (আগে পিলের
+        // নিচের লাইনে নেমে থাকত — v2.10.17-এর নিচে-এলাইন
+        // বাতিল), আর নিচের সারির ?123/গ্লোব/ডট/এন্টারও
+        // একই উল্লম্ব সেন্টার লাইনে থাকবে। পিল নিজেও
+        // CENTER_VERTICAL-এ (৮০% উচ্চতা), তাই কি-র
+        // মাঝখান = পিলের মাঝখান = লেবেলের মাঝখান।
         key.addView(
             mainView,
             if (iconRes != null) {
                 FrameLayout.LayoutParams(dp(iconSizeDp), dp(iconSizeDp)).apply {
-                    if (bottomAlignContent && !isSpacePill) {
-                        gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-                        bottomMargin = pillBottomMarginPx
-                    } else {
-                        gravity = Gravity.CENTER
-                    }
-                }
-            } else if (bottomAlignContent) {
-                // v2.10.17 (1) — স্পেসবারের লেবেলও (isSpacePill)
-                // এখানে পড়ে: পিলের নিচের লাইনে বসে, পাশের
-                // কি-গুলোর সাথে মিলে (আগে শুধু মাঝখানে থাকত)।
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-                    bottomMargin = pillBottomMarginPx
+                    gravity = Gravity.CENTER
                 }
             } else {
                 FrameLayout.LayoutParams(
@@ -2425,15 +2518,14 @@ class NexaKeyboardService : InputMethodService() {
             // v2.7.9 (১) — মাল্টি-টাচ: শুধু এই কি-তে নামা
             // pointer-ই ট্র্যাক করো (actionMasked + pointerId)।
             var holdPointerId = -1
-            // v2.7.39 (2) — সোয়াইপ-ড্র্যাগের শুরু/শেষ ধাপের x।
+            // v2.10.30 — স্লাইড-সিলেক্টের শুরু/ধাপের x।
             var holdDownX = 0f
-            var deleteWordSwipeLastX = 0f
+            var swipeSelectAnchorX = 0f
             key.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         holdPointerId = event.getPointerId(0)
                         holdDownX = event.getX(0)
-                        deleteWordSwipeMode = false
                         noteTouchDown(holdPointerId)
                         startHoldRepeat(holdRepeat)
                         setKeyPressedVisual(true)
@@ -2447,44 +2539,54 @@ class NexaKeyboardService : InputMethodService() {
                         ) {
                             holdPointerId = event.getPointerId(idx)
                             holdDownX = event.getX(idx)
-                            deleteWordSwipeMode = false
                             noteTouchDown(holdPointerId)
                             startHoldRepeat(holdRepeat)
                             setKeyPressedVisual(true)
                         }
                         true
                     }
-                    // v2.7.39 (2) — বামে সোয়াইপ: ২৪dp টানলে
-                    // ওয়ার্ড মোড চালু (এক শব্দ মোছে); তারপর
-                    // প্রতি আরও ২৪dp বামে আরেক শব্দ। বামে টেনে
-                    // থেমে থাকলে hold-repeat-এর টিকগুলো শব্দ
-                    // মুছতেই থাকে (ওয়ার্ড অটো-ডিলিট)। ডানে
-                    // সরলে কিছু হয় না (অক্ষর মোডই থাকে)।
+                    // v2.10.30 — বামে স্লাইড: ২৪dp টানলে
+                    // সিলেক্ট মোড (প্রথম শব্দ হাইলাইট, মোছে না);
+                    // প্রতি আরও ২৪dp বামে আরেক শব্দ সিলেক্ট,
+                    // ডানে ২৪dp ফিরলে এক শব্দ সিলেকশন থেকে
+                    // বাদ। সিলেক্ট চলাকালীন hold-repeat বন্ধ
+                    // (beginSwipeSelect থামিয়ে দেয়) — ধরে
+                    // থাকলেও নিজে নিজে কিছু মোছে না।
                     MotionEvent.ACTION_MOVE -> {
                         if (swipeWordDelete && holdPointerId != -1) {
                             val idx = event.findPointerIndex(holdPointerId)
                             if (idx >= 0) {
                                 val x = event.getX(idx)
-                                if (!deleteWordSwipeMode) {
-                                    if (x <= holdDownX - dp(24)) {
-                                        deleteWordSwipeMode = true
-                                        deleteWordSwipeLastX = x
-                                        deleteWordBeforeCursor()
+                                if (!swipeSelectActive) {
+                                    if (x <= holdDownX - dp(24) && beginSwipeSelect()) {
+                                        swipeSelectAnchorX = x
                                     }
-                                } else if (x <= deleteWordSwipeLastX - dp(24)) {
-                                    deleteWordSwipeLastX = x
-                                    deleteWordBeforeCursor()
+                                } else {
+                                    swipeSelectAnchorX =
+                                        moveSwipeSelect(x, swipeSelectAnchorX)
                                 }
                             }
                         }
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
                         if (holdPointerId != -1) {
                             noteTouchUp(holdPointerId)
                             holdPointerId = -1
                         }
-                        deleteWordSwipeMode = false
+                        // v2.10.30 — আঙুল তুললেই সিলেক্ট অংশ ডিলিট।
+                        finishSwipeSelect(delete = true)
+                        stopHoldRepeat()
+                        setKeyPressedVisual(false)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (holdPointerId != -1) {
+                            noteTouchUp(holdPointerId)
+                            holdPointerId = -1
+                        }
+                        // v2.10.30 — CANCEL-এ ডিলিট নয়।
+                        finishSwipeSelect(delete = false)
                         stopHoldRepeat()
                         setKeyPressedVisual(false)
                         true
@@ -2493,7 +2595,7 @@ class NexaKeyboardService : InputMethodService() {
                         if (event.getPointerId(event.actionIndex) == holdPointerId) {
                             noteTouchUp(holdPointerId)
                             holdPointerId = -1
-                            deleteWordSwipeMode = false
+                            finishSwipeSelect(delete = true)
                             stopHoldRepeat()
                             setKeyPressedVisual(false)
                         }
@@ -3830,7 +3932,7 @@ class NexaKeyboardService : InputMethodService() {
 
     // v2.5.16 — heightScale: বাংলায় অক্ষরের সারি বেশি বলে
     // কি ছোট করে মোট উচ্চতা ইংরেজির সমান করা হয় (1f = নরমাল)।
-    private fun addRow(root: LinearLayout, keys: List<UiKey>, textSizeSp: Float = 22f, heightScale: Float = 1f, tight: Boolean = false, rowHeightPx: Int? = null, hideAlts: Boolean = false, leftSpacerWeight: Float = 0f, rightSpacerWeight: Float = 0f, bottomAlign: Boolean = false, commitOnDown: Boolean = true) {
+    private fun addRow(root: LinearLayout, keys: List<UiKey>, textSizeSp: Float = 22f, heightScale: Float = 1f, tight: Boolean = false, rowHeightPx: Int? = null, hideAlts: Boolean = false, leftSpacerWeight: Float = 0f, rightSpacerWeight: Float = 0f, commitOnDown: Boolean = true, exactAlign: Boolean = false) {
         // v2.5 — letter rows use the default size (26f), which now
         // follows the Settings font-size choice (Small 24 / Medium 26
         // / Large 28). The English number row uses the same default
@@ -3905,8 +4007,9 @@ class NexaKeyboardService : InputMethodService() {
                         bg = letterBg, textColorOverride = keyTextColor(),
                         rowHeightDp = rowKeyHeight,
                         rowHeightPx = rowHeightPx,
-                        sideMarginDp = if (tight) 1 else 2,
-                        commitOnDown = commitOnDown
+                        sideMarginDp = 2, // v2.10.32 — tight-এও পাশের ফাঁক সমান
+                        commitOnDown = commitOnDown,
+                        exactAlign = exactAlign
                     )
                     // v2.7.8 (৫) — লেবেল-ভিউটা রেজিস্ট্রিতে রাখো,
                     // যাতে কেস বদলাতে ভিউ না বানিয়ে text বদলানো
@@ -3933,11 +4036,17 @@ class NexaKeyboardService : InputMethodService() {
                         SpecialKey.DELETE -> keyFontSizeSp
                         else -> 17f
                     }
-                    // v2.7.3 — Space/Enter-এর ধূসর পিল ব্যাকগ্রাউন্ড
-                    // বাদ: রেক্ট্যাঙ্গুলার বক্স, ব্যাকগ্রাউন্ড
-                    // ট্রান্সপারেন্ট (লেবেল/তীর আগের মতোই দেখাবে)।
-                    // v2.7.8 (১) — Shift-ও সবসময় স্বচ্ছ থাকে
-                    // (চালু থাকলেও ভরাট নয়)।
+                    // v2.10.27 — কি-শেডিং সব বাটনেই (মুরাদের
+                    // নির্দেশ ১১ ডিসেম্বর ২০২৬): আগে শেডিং শুধু
+                    // অক্ষর/নম্বর কি + স্পেসবারে ছিল, ফাংশন
+                    // কি-গুলো (শিফট/ব্যাকস্পেস/এন্টার/?123/
+                    // গ্লোব/ডট…) স্বচ্ছ থেকে আলাদা চোখে পড়ত।
+                    // এখন সব ফাংশন কি-তেও অক্ষরের কি-র মতোই
+                    // একই শেডিং (letterKeyBg — শেডিং সেটিং বন্ধ
+                    // থাকলে letterKeyColor ব্যাকগ্রাউন্ডের রংই
+                    // দেয়, তাই সবই প্লেইন হয়)। শিফটেও শেডিং
+                    // থাকে; তীরের ইনফিল আগের মতোই শুধু শিফট
+                    // চালু থাকলে (আইকনেই, refreshShiftVisual)।
                     val pillBg: GradientDrawable? = when (k.type) {
                         // v2.7.5 — Space: সাদা বর্ডার তুলে হালকা ধূসর
                         // ভরাট — বর্ডার ছাড়াই এরিয়াটা বোঝা যায়।
@@ -3948,24 +4057,24 @@ class NexaKeyboardService : InputMethodService() {
                             cornerRadius = keyCornerRadius()
                             setColor(spaceFillColor())
                         }
-                        // v2.7.8 (১) — Shift: কোনো বর্ডার নেই,
-                        // ব্যাকগ্রাউন্ড সবসময় স্বচ্ছ; শুধু তীরের
-                        // আইকন বদলায় (refreshShiftVisual)।
+                        // v2.10.27 — Shift: অক্ষরের কি-র মতোই
+                        // শেডিং ব্যাকগ্রাউন্ড (shiftKeyBackground);
+                        // তীরের ইনফিল আইকনেই — চালু থাকলে ভরা
+                        // তীর, না থাকলে ফাঁকা আউটলাইন।
                         SpecialKey.SHIFT -> shiftKeyBackground(effectiveShift())
-                        // v2.7.19 (৪) — সব কি-র বর্ডার তোলা হলো:
-                        // Enter/?123-এর হেয়ারলাইন বর্ডার আর নেই —
-                        // অন্য কি-র মতোই ট্রান্সপারেন্ট (else -> null)।
-                        else -> null
+                        // v2.10.27 — বাকি সব ফাংশন কি (ব্যাকস্পেস,
+                        // এন্টার, ?123/ABC/বাং, গ্লোব, ইমোজি, ডট…)
+                        // অক্ষরের কি-র মতোই শেডিং।
+                        else -> letterKeyBg()
                     }
                     val textOverride =
                         if (k.type == SpecialKey.ENTER) enterTextColor() else null
-                    // v2.7.39 (2) — DELETE hold-repeat মোড-সচেতন:
-                    // সোয়াইপ মোডে থাকলে টিকগুলো অক্ষরের বদলে
-                    // পুরো শব্দ মোছে (বামে টেনে হোল্ড = ওয়ার্ড
-                    // অটো-ডিলিট)।
+                    // v2.10.30 — DELETE hold-repeat শুধু অক্ষর
+                    // মোছে; বামে স্লাইডে সিলেক্ট মোড চালু হলে
+                    // repeat থেমে যায় (beginSwipeSelect)।
                     val holdRepeat: (() -> Unit)? =
                         if (k.type == SpecialKey.DELETE) {
-                            { if (deleteWordSwipeMode) deleteWordBeforeCursor() else onSpecialKey(SpecialKey.DELETE) }
+                            { onSpecialKey(SpecialKey.DELETE) }
                         } else {
                             null
                         }
@@ -4016,7 +4125,7 @@ class NexaKeyboardService : InputMethodService() {
                             { onSpecialKey(k.type) }, longPress,
                             pillBg, textOverride, holdRepeat,
                             iconRes, rowKeyHeight, iconSizeDp,
-                            sideMarginDp = if (tight && k.type != SpecialKey.SPACE) 1 else 2,
+                            sideMarginDp = 2, // v2.10.32 — tight-এও পাশের ফাঁক সমান
                             rowHeightPx = rowHeightPx,
                             // v2.7.36 (2) — ↺ বোল্ড (অক্ষরের মতো মোটা)।
                             bold = k.type == SpecialKey.KAR_CANCEL,
@@ -4024,17 +4133,16 @@ class NexaKeyboardService : InputMethodService() {
                             // v2.7.42 (4) — সব লেআউটের স্পেসবার একই shared SPACE কোডে
                             // চিকন পিল হয় (বাংলা/ইংরেজি/চিহ্ন/ইমোজি/ফ্রেজ)।
                             isSpacePill = k.type == SpecialKey.SPACE,
-                            // v2.10.17 (1) — স্পেসবারের লেবেলও এখন
-                            // পিলের নিচের লাইনে (পাশের কি-গুলোর
-                            // সাথে মিলে) — v2.7.43-এ স্পেসবারকে
-                            // বাদ দেওয়া হয়েছিল বলে লেখাটা
-                            // মাঝখানে থেকে উপরে উঠে মনে হতো।
-                            bottomAlignContent = bottomAlign,
+                            // v2.10.27 — নিচের সারিসহ সব কি-র
+                            // কনটেন্ট উল্লম্ব মাঝখানে (স্পেসবারের
+                            // লেবেল পিলের মাঝখানে, পাশের আইটেম
+                            // একই সেন্টার লাইনে)।
                             // v2.10.12 (9) — স্পেসবার UP-কমিট (স্লাইড
                             // ধরতে DOWN-এ কমিট নয়) + স্লাইড-কার্সর।
                             commitOnDown = commitOnDown && k.type != SpecialKey.SPACE,
                             slidePopupOnMove = k.type == SpecialKey.DOT,
-                            spaceSlide = k.type == SpecialKey.SPACE
+                            spaceSlide = k.type == SpecialKey.SPACE,
+                            exactAlign = exactAlign
                         )
                     if (k.type == SpecialKey.SHIFT) {
                         shiftKeyView = keyView
@@ -4068,13 +4176,32 @@ class NexaKeyboardService : InputMethodService() {
         // v2.10.16 (9) — শেডিং বন্ধ থাকলে প্লেইন কীবোর্ড: কি-র
         // রং ব্যাকগ্রাউন্ডের সমান (বাক্স দেখা যাবে না)।
         if (!SettingsStore.isKeyShadingEnabled(this)) return bgColor()
-        return if (keyColour != "white" && darkTheme) Color.parseColor("#121212")
-        else Color.parseColor("#FFFFFF")
+        // v2.10.30 — শেডিং প্রিসেট অনুযায়ী: White #FFFFFF,
+        // Grey #3C4043 (ব্যাকগ্রাউন্ড #303134 থেকে সবে হালকা),
+        // Dark #121212।
+        return when (themePresetName) {
+            "White" -> Color.parseColor("#FFFFFF")
+            "Grey" -> Color.parseColor("#3C4043")
+            else -> Color.parseColor("#121212")
+        }
     }
 
     /** v2.10.12 (13) — কি-র শেডিং (বর্ডার ছাড়াই, Gboard-ধাঁচে):
      *  কি ব্যাকগ্রাউন্ডের চেয়ে সবে একটু হালকা (রং letterKeyColor
      *  দেখো)। setStroke কোথাও নেই — কোনো বর্ডার/আউটলাইন নেই। */
+    /** v2.10.30 — শেডিং বাক্সের ইনসেট ড্রয়েবল (exactAlign):
+     *  InsetDrawable-এর ৪-ইনসেট কনস্ট্রাক্টর API 26+ বলে
+     *  minSdk 24-এ LayerDrawable + setLayerInset (API 1)। */
+    private fun insetBoxDrawable(
+        d: android.graphics.drawable.Drawable, sideDp: Int
+    ): android.graphics.drawable.Drawable =
+        android.graphics.drawable.LayerDrawable(arrayOf(d)).apply {
+            setLayerInset(
+                0, dp(sideDp), dp(keyVerticalMarginDp),
+                dp(sideDp), dp(keyVerticalMarginDp)
+            )
+        }
+
     private fun letterKeyBg(): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -4739,7 +4866,7 @@ class NexaKeyboardService : InputMethodService() {
                 // আইটেম) বাধা পাবে না।
                 // v2.7.40 (2) — সর্বোচ্চ এখন ৬টা।
                 if (itemKey !in toolbarOrder && toolbarOrder.size >= SettingsStore.MAX_VISIBLE_TOOLBAR_ITEMS) {
-                    toast("সর্বোচ্চ ৭টা টুল রাখা যাবে") // v2.7.52 (5) — v2.7.52-MAX7-BN
+                    toast("সর্বোচ্চ ১০টা টুল রাখা যাবে") // v2.10.32 — মেনু+মাইক+ইমোজিসহ মোট ১০ (মুরাদ)
                     return true
                 }
                 val newOrder = toolbarOrder.toMutableList()
@@ -5130,15 +5257,24 @@ class NexaKeyboardService : InputMethodService() {
         // heightScale 1f) — দেখতে অক্ষরের সারির মতোই লাগে।
         // বাংলা লেআউটে নম্বর সারি নেই (হাত দেওয়া হয়নি); নম্বর
         // প্যাডের (?১২৩) ফন্ট নিয়ম (v2.6.2) আলাদা — ওটাও অক্ষত।
-        if (showNumberRow) addRow(root, numbers.map { UiKey.Char(it) })
-        addRow(root, r1.map { UiKey.Char(it) })
+        // v2.10.30 — ইংরেজি সব সারি exactAlign (বাক্সের প্রান্ত
+        // একই গ্রিডে; নিচের সারির সাথে হুবহু মিলবে)।
+        if (showNumberRow) addRow(root, numbers.map { UiKey.Char(it) }, exactAlign = true)
+        addRow(root, r1.map { UiKey.Char(it) }, exactAlign = true)
         // v2.7.43 (2) — A সারি আধা কি ভেতরে (Gboard-ধাঁচে)।
-        addRow(root, r2.map { UiKey.Char(it) }, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f)
+        addRow(root, r2.map { UiKey.Char(it) }, leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f, exactAlign = true)
+        // v2.10.28 — Z সারির অ্যালাইনমেন্ট (মুরাদ ১১ ডিসেম্বর
+        // ২০২৬): Backspace 1.8f → 1.5f (Shift-এর সমান),
+        // সারির মোট ওজন ঠিক 10.0। ফলে Z হুবহু S-এর নিচে,
+        // M হুবহু K-এর নিচে, A-র ডান প্রান্ত = Shift-এর ডান
+        // প্রান্ত, L-এর বাম প্রান্ত = Backspace-এর বাম প্রান্ত।
+        // শুধু ইংরেজি — বাংলার ওজন অপরিবর্তিত।
         addRow(
             root,
             listOf(UiKey.Special(SpecialKey.SHIFT, if (shift) "⇪" else "⇧", 1.5f)) +
                 r3.map { UiKey.Char(it) } +
-                listOf(UiKey.Special(SpecialKey.DELETE, "⌫", 1.8f))
+                listOf(UiKey.Special(SpecialKey.DELETE, "⌫", 1.5f)),
+            exactAlign = true
         )
         addBottomRow(root, isBangla)
     }
@@ -5175,15 +5311,25 @@ class NexaKeyboardService : InputMethodService() {
                 UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
             )
         } else {
+            // v2.10.29 — ইংরেজি নিচের সারির অ্যালাইনমেন্ট
+            // (মুরাদ): মোট ওজন ৯.৪ → ১০.০। গ্লোব ঠিক
+            // Z-এর নিচে সমান মাপে (1.5–2.5), ডট ঠিক
+            // M-এর নিচে সমান মাপে (7.5–8.5), স্পেসবারের
+            // বাম প্রান্ত X-এর বাম প্রান্তে (2.5), ডান
+            // প্রান্ত N-এর ডান প্রান্তে (7.5), ?123
+            // Shift-এর মাপে (1.5), এন্টার Backspace-এর
+            // মাপে (1.5)। বাংলা সারি অপরিবর্তিত।
             listOf(
-                UiKey.Special(SpecialKey.SYMBOLS, "?123", 1.2f, textSizeSp = keyFontSizeSp - 6f),
+                UiKey.Special(SpecialKey.SYMBOLS, "?123", 1.5f, textSizeSp = keyFontSizeSp - 6f),
                 UiKey.Special(SpecialKey.LANG, "", 1.0f),
                 UiKey.Special(SpecialKey.SPACE, spaceLabelFull(), 5f, textSizeSp = 18f),
-                UiKey.Special(SpecialKey.DOT, ".", 0.9f, textSizeSp = keyFontSizeSp),
-                UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
+                UiKey.Special(SpecialKey.DOT, ".", 1.0f, textSizeSp = keyFontSizeSp),
+                UiKey.Special(SpecialKey.ENTER, "⏎", 1.5f)
             )
         }
-        addRow(root, bottomKeys, tight = false, rowHeightPx = bottomRowHeightPx, bottomAlign = true)
+        // v2.10.30 — ইংরেজি নিচের সারি exactAlign; বাংলা সারি
+        // আগের মতোই (মুরাদ: বাংলা লেআউটে হাত নয়)।
+        addRow(root, bottomKeys, tight = false, rowHeightPx = bottomRowHeightPx, exactAlign = !isBangla)
     }
 
     /** v2.5.17 — নম্বর মোড Gboard-এর মতো: পেজ ০ = নম্বর প্যাড
@@ -5229,7 +5375,7 @@ class NexaKeyboardService : InputMethodService() {
                     UiKey.Special(SpecialKey.DOT, ".", 1.0f, textSizeSp = keyFontSizeSp - 2f),
                     UiKey.Special(SpecialKey.ENTER, "⏎", 1.3f)
                 ),
-                tight = true, rowHeightPx = symbolBottomPx, bottomAlign = true
+                tight = true, rowHeightPx = symbolBottomPx
             )
             return
         }
@@ -5284,7 +5430,10 @@ class NexaKeyboardService : InputMethodService() {
             for (c in 0 until 3) {
                 val ch = d[r * 3 + c]
                 row.addView(
-                    makeKeyView(ch, null, 1f, padSingleSp, { onCharKey(KeyDef(ch, ch)) }, rowHeightDp = padH)
+                    // v2.10.27 — প্যাডের নম্বর কি-তেও শেডিং
+                    // (সব বাটনেই শেডিং — মুরাদ)।
+                    makeKeyView(ch, null, 1f, padSingleSp, { onCharKey(KeyDef(ch, ch)) },
+                        bg = letterKeyBg(), rowHeightDp = padH)
                 )
             }
             midCol.addView(
@@ -5355,6 +5504,8 @@ class NexaKeyboardService : InputMethodService() {
                 // v2.7.19 (৪) — প্যাডের ".:?"-এর বর্ডার তোলা
                 // হলো (v2.7.11-এর টাইট বর্ডার আর নেই)।
                 makeKeyView(label, null, 1f, if (label.length > 1) padMultiSp else padSingleSp, action,
+                    // v2.10.27 — প্যাডের নিচের সারিতেও শেডিং।
+                    bg = letterKeyBg(),
                     // v2.7.19 (৪) — ".:?"-এর টাইট বর্ডার তোলা হলো।
                     // v2.7.15 (৪) — ".:?"-এর অক্ষরগুলোর মাঝে
                     // একটু ফাঁক (0.1em) — চাপানো দেখাত; সেল
@@ -5370,7 +5521,7 @@ class NexaKeyboardService : InputMethodService() {
         // (v2.7.11-এর টাইট বর্ডার আর নেই)।
         bottom.addView(
             makeKeyView("⏎", null, 1f, keyFontSizeSp, { onSpecialKey(SpecialKey.ENTER) },
-                null, null, enterTextColor(), null, R.drawable.ic_enter, padBottomH, 28),
+                null, letterKeyBg(), enterTextColor(), null, R.drawable.ic_enter, padBottomH, 28),
             LinearLayout.LayoutParams(0, dp(padBottomH), 1.3f).apply {
                 setMargins(dp(2), dp(keyVerticalMarginDp), dp(2), dp(keyVerticalMarginDp))
             }
@@ -5384,7 +5535,9 @@ class NexaKeyboardService : InputMethodService() {
         label: String,
         textSizeSp: Float,
         onLongClick: ((View) -> Unit)? = null,
-        bg: GradientDrawable? = null,
+        // v2.10.27 — প্যাডের কলামের কি-তেও শেডিং ডিফল্ট
+        // (সব বাটনেই শেডিং — মুরাদ)।
+        bg: GradientDrawable? = letterKeyBg(),
         textColorOverride: Int? = null,
         holdRepeat: (() -> Unit)? = null,
         iconRes: Int? = null,
@@ -5459,16 +5612,20 @@ class NexaKeyboardService : InputMethodService() {
                     addView(strip)
                 })
             }
-            addRow(root, EnglishLayout.row1.map { UiKey.Char(it) })
+            // v2.10.30 — ইমোজি সার্চের ইংরেজি সারিও exactAlign।
+            addRow(root, EnglishLayout.row1.map { UiKey.Char(it) }, exactAlign = true)
             addRow(
                 root, EnglishLayout.row2.map { UiKey.Char(it) },
-                leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f
+                leftSpacerWeight = 0.5f, rightSpacerWeight = 0.5f, exactAlign = true
             )
+            // v2.10.28 — ইমোজি সার্চের ইংরেজি সারিতেও একই
+            // Z-সারি অ্যালাইনমেন্ট (Backspace 1.5f, মোট 10.0)।
             addRow(
                 root,
                 listOf(UiKey.Special(SpecialKey.SHIFT, if (shift) "⇪" else "⇧", 1.5f)) +
                     EnglishLayout.row3.map { UiKey.Char(it) } +
-                    listOf(UiKey.Special(SpecialKey.DELETE, "⌫", 1.8f))
+                    listOf(UiKey.Special(SpecialKey.DELETE, "⌫", 1.5f)),
+                exactAlign = true
             )
             addBottomRow(root, isBangla = false)
             return
@@ -5602,7 +5759,6 @@ class NexaKeyboardService : InputMethodService() {
                 // কমিয়ে জায়গা করা হয়েছে, সারি ভাঙবে না।
                 UiKey.Special(SpecialKey.DELETE, "⌫", 1.5f)
             ),
-            bottomAlign = true
         )
     }
 
@@ -6634,7 +6790,13 @@ class NexaKeyboardService : InputMethodService() {
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = keyCornerRadius()
-            setColor(Color.TRANSPARENT)
+            // v2.10.27 — শিফটেও অক্ষরের কি-র মতোই শেডিং
+            // (মুরাদের নির্দেশ ১১ ডিসেম্বর ২০২৬; আগে স্বচ্ছ
+            // ছিল)। শেডিং সেটিং বন্ধ থাকলে letterKeyColor
+            // ব্যাকগ্রাউন্ডের রং দেয় — তখন প্লেইন। তীরের
+            // ইনফিল আইকনেই থাকে (চালু থাকলে ভরা, না থাকলে
+            // ফাঁকা) — `active` এখানে রং বদলায় না।
+            setColor(letterKeyColor())
         }
 
     /** কি-র কোণার গোল: কি-শেপ সেটিং মানে (Rounded → ১০dp,
@@ -7724,11 +7886,42 @@ class NexaKeyboardService : InputMethodService() {
 
     /** টুলবারের মাইক আইকন: শুনতে থাকলে লাল tint, না শুনলে
      *  নরমাল ধূসর tint (v2.5.16 — WhatsApp-ধাঁচের vector
-     *  আইকন, 🎤/🔴 emoji নয়)। */
+     *  আইকন, 🎤/🔴 emoji নয়)।
+     *  v2.10.26 — প্রসেসিংয়ে (micAnimState 2, "লেখা হচ্ছে")
+     *  মাইক আইকনের বদলে মোটা স্পিনার ঘোরে (মুরাদের
+     *  নির্দেশ): রং থিমের textColor — আগে এই অবস্থায়
+     *  মাইকের tint যেটা হতো, তাই লাইট থিমেও দেখা যায়।
+     *  এই ফাংশনই একমাত্র জায়গা যেখানে আইকন/স্পিনার বাছাই
+     *  হয়, তাই টুলবার রিবিল্ডেও প্রসেসিং অবস্থায় স্পিনারই
+     *  থাকে; অবস্থা বদলালে মাইক আইকন ফিরে আসে আর
+     *  স্পিনার থামে। */
     private fun updateMicIcon() {
-        micButtonView?.setColorFilter(
-            if (isVoiceListening) Color.parseColor("#FF3B30") else textColor()
-        )
+        val view = micButtonView ?: return
+        if (micAnimState == 2) {
+            // v2.10.27 — স্পিনার টুলবারের অন্য আইকনের সমান
+            // আকারে (toolbarIconSizeDp, সাধারণত ১৮–২১dp;
+            // আগে ২৬dp — পাশের আইকনের চেয়ে বড় দেখাত,
+            // মুরাদ ১১ ডিসেম্বর ২০২৬)। stroke ৩dp — ছোট
+            // আকারেও মোটা ভাব থাকে। কি-সাইজ বদলালে ক্যাশ
+            // করা স্পিনারের আকার মিলবে না, তখন নতুন বানাও।
+            val spinnerSize = dp(toolbarIconSizeDp())
+            val cached = micSpinner
+            val spinner = if (cached != null && cached.intrinsicWidth == spinnerSize) cached
+                else ThickSpinnerDrawable(spinnerSize, dp(3).toFloat(), textColor())
+                    .also { micSpinner = it }
+            spinner.color = textColor()
+            if (view.drawable !== spinner) view.setImageDrawable(spinner)
+            view.clearColorFilter()
+            if (!spinner.isRunning) spinner.start()
+        } else {
+            micSpinner?.stop()
+            if (view.drawable === micSpinner) {
+                view.setImageResource(R.drawable.ic_mic_big)
+            }
+            view.setColorFilter(
+                if (isVoiceListening) Color.parseColor("#FF3B30") else textColor()
+            )
+        }
     }
 
     /** v2.7.5 — ভয়েস ক্যান্সেল: রেকর্ডিং থামাও, জমানো ভয়েস
@@ -7783,22 +7976,20 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /** v2.7.3 — মাইক বাটনের অ্যানিমেশন, সাজেশন বারের
-     *  "Listening…"/"Writing…" লেখার বদলে: শোনার সময় বাটন
-     *  ধীরে পালস করে (বড়-ছোট হয়), লেখার সময়ও একই
-     *  পালস — শুধু রং ধূসর/মনোক্রোম, দোলা নয় (v2.7.37
-     *  (9), মুরাদ — দোলা "ঝাকাজাকি" লাগে)। শোনার সময়
-     *  লাল + পালস, লেখার সময় ধূসর + পালস — রং দিয়েই
-     *  বোঝা যাবে কোন পর্যায়ে আছে। থামলে বন্ধ হয়ে বাটন
-     *  আগের মতো
-     *  স্থির থাকে। recognizer পথেই একই অ্যানিমেশন
-     *  (v2.7.49 (4) — Gemini-অডিও পথ তোলা হলো)। v2.7.23
-     *  (৩) — v2.7.21-এ তোলা পালস ফিরছে; দোলা v2.7.37
-     *  (9)-এ তোলা হলো; ডট অ্যানিমেশন ফিরছে না। */
+     *  "Listening…"/"Writing…" লেখার বদলে: শোনার সময়
+     *  লাল মাইক ধীরে পালস করে (বড়-ছোট হয়) — অপরিবর্তিত।
+     *  লেখার/প্রসেসিংয়ের সময় v2.10.26 থেকে ধূসর পালসের
+     *  বদলে মোটা স্পিনার (startMicAnimationWriting দেখো)।
+     *  থামলে বন্ধ হয়ে বাটন আগের মতো স্থির থাকে। */
     private fun startMicAnimationListening() {
         if (micAnimState == 1 && micAnimator != null) return
         micAnimState = 1
         val view = micButtonView ?: return
         stopMicAnimatorOnly()
+        // v2.10.26 — প্রসেসিং স্পিনার থেকে এলে মাইক আইকন
+        // ফেরাও (updateMicIcon অবস্থা দেখে বাছে); শোনার
+        // লাল পালস আগের মতোই অপরিবর্তিত।
+        updateMicIcon()
         micAnimator = ObjectAnimator.ofPropertyValuesHolder(
             view,
             PropertyValuesHolder.ofFloat("scaleX", 1f, 1.3f, 1f),
@@ -7811,28 +8002,21 @@ class NexaKeyboardService : InputMethodService() {
         updateStripState()
     }
 
-    // v2.7.37 (9) — লেখার সময়ও পালস (শোনার মতোই
-    // ১.০↔১.৩, ৯০০ms) — দোলা (rotation sway) নয়, মুরাদ
-    // "ঝাকাজাকি" বলেছেন। আর updateMicIcon() এখানেই ডাকা
-    // হয় — লেখার পর্যায়ে ঢোকামাত্র মাইক ধূসর/মনোক্রোম
-    // হয় (আগে শুধু থামার পথের caller-এর উপর ভরসা ছিল,
-    // তাই ফোনে লাল থেকে যেত); রিবিল্ডেও এই ফাংশনই
-    // চলে, তাই ধূসর রিবিল্ড পেরিয়েও থাকে।
+    // v2.10.26 — লেখার/প্রসেসিংয়ের সময় সাদা/ধূসর মাইক
+    // পালসের বদলে মাইকের জায়গায় মোটা স্পিনার ঘোরে
+    // (মুরাদের নির্দেশ ১১ ডিসেম্বর ২০২৬ — দেখলেই বোঝা
+    // যাবে প্রসেস চলছে)। পালস অ্যানিমেটর আর নয়;
+    // updateMicIcon() micAnimState==2 দেখে স্পিনার বসায়
+    // + চালায়। রিবিল্ডেও এই ফাংশনই চলে, তাই নতুন
+    // ভিউতেও স্পিনার ফিরে আসে। আচরণ অপরিবর্তিত:
+    // প্রসেসিংয়ে মাইক চাপ উপেক্ষা হয়
+    // (toggleVoiceTyping-এর voiceFileProcessing গার্ড),
+    // ক্যানসেল শুধু ✕/Back-এ।
     private fun startMicAnimationWriting() {
-        if (micAnimState == 2 && micAnimator != null) return
         micAnimState = 2
-        val view = micButtonView ?: return
+        if (micButtonView == null) return
         stopMicAnimatorOnly()
         updateMicIcon()
-        micAnimator = ObjectAnimator.ofPropertyValuesHolder(
-            view,
-            PropertyValuesHolder.ofFloat("scaleX", 1f, 1.3f, 1f),
-            PropertyValuesHolder.ofFloat("scaleY", 1f, 1.3f, 1f)
-        ).apply {
-            duration = 900
-            repeatCount = ObjectAnimator.INFINITE
-            start()
-        }
         updateStripState()
     }
 
@@ -8456,7 +8640,15 @@ class NexaKeyboardService : InputMethodService() {
             if (sessionAtDispatch != voiceCommitSession) return@transcribeAudioWavDetailed
             when (result) {
                 is GeminiClient.GeminiResult.Ok -> {
-                    synchronized(voiceChunkTexts) { voiceChunkTexts[slot] = result.text.trim() }
+                    // v2.10.31 — ক্র্যাশ ফিক্স: callback আসার
+                    // আগেই নতুন সেশনে তালিকা clear হয়ে গেলে
+                    // slot থাকে না (IndexOutOfBounds, slot 0
+                    // length 0) — bounds যাচাই করে তবেই বসাও।
+                    synchronized(voiceChunkTexts) {
+                        if (slot < voiceChunkTexts.size) {
+                            voiceChunkTexts[slot] = result.text.trim()
+                        }
+                    }
                     voiceDiag("FILE chunk $slot ok words=${countWords(result.text)}")
                 }
                 is GeminiClient.GeminiResult.Fail -> {
@@ -8792,6 +8984,30 @@ class NexaKeyboardService : InputMethodService() {
      *  হলে একটাই কলে refine + প্রফেশনাল ঢঙে লেখা (দুটো কল
      *  করলে দেরি আর খরচ দুটোই বাড়ত); নইলে আগের refine। */
     private fun refineVoiceChunk(
+        text: String,
+        key: String,
+        callback: (GeminiClient.GeminiResult) -> Unit
+    ) {
+        // v2.10.31 — শব্দের ভাষা যাচাই (মুরাদ): refined
+        // লেখায় হিন্দি শব্দ থাকলে বাংলায় রূপান্তর করে
+        // বসাও; স্বাভাবিক বাংলা/ইংরেজিতে কোনো ছোঁয়া নয়,
+        // বাড়তি কলও নয়। রূপান্তর ব্যর্থ হলে আসল লেখাই।
+        refineVoiceChunkRaw(text, key) { result ->
+            if (result is GeminiClient.GeminiResult.Ok &&
+                VoiceScriptFix.containsHindiWords(result.text)
+            ) {
+                voiceDiag("HINDI words detected -> converting to Bangla")
+                GeminiClient.convertHindiToBanglaDetailed(result.text, key) { conv ->
+                    if (conv is GeminiClient.GeminiResult.Ok &&
+                        conv.text.isNotBlank() &&
+                        !VoiceScriptFix.containsHindiWords(conv.text)
+                    ) callback(conv) else callback(result)
+                }
+            } else callback(result)
+        }
+    }
+
+    private fun refineVoiceChunkRaw(
         text: String,
         key: String,
         callback: (GeminiClient.GeminiResult) -> Unit
@@ -9181,41 +9397,135 @@ class NexaKeyboardService : InputMethodService() {
         return currentWordFrom(text)
     }
 
-    /** v2.7.39 (2) — ব্যাকস্পেস সোয়াইপে ওয়ার্ড ডিলিট: কার্সরের
-     *  আগের পুরো শব্দ মোছে (শব্দের পরের স্পেস থাকলে সেটাও যায়,
-     *  তাই একটার পর একটা সোয়াইপে শব্দ-স্পেস-শব্দ মুছতে থাকে,
-     *  Gboard-ধাঁচে)। সিলেকশন থাকলে সিলেকশন মোছে (DELETE-এর
-     *  মতো); pendingPreBase থাকলে composing শেষ করে (অক্ষর
-     *  মোছে না — পরের ধাপে শব্দ মুছবে)। undo snapshot নিজে
-     *  নেয় না — DOWN-এর snapshot-ই পুরো জেসচারটা ধরে (এক
-     *  জেসচার = এক undo ধাপ)। */
-    private fun deleteWordBeforeCursor() {
-        val ic = currentInputConnection ?: return
+    /** v2.10.30 — ব্যাকস্পেস স্লাইড-সিলেক্ট শুরু (Gboard-ধাঁচে,
+     *  মুরাদ ১১ ডিসেম্বর ২০২৬): কার্সরের আগের লেখা ও শব্দ-
+     *  সীমানা ধরে প্রথম শব্দটা শুধু সিলেক্ট করে, মোছে না।
+     *  শব্দের সীমানা আগের deleteWordBeforeCursor-এর যুক্তিতেই
+     *  (শব্দের পরের স্পেসসহ)। সফল হলে true; লেখা না থাকলে/
+     *  composing থাকলে false (সাধারণ হোল্ড-ডিলিট চলতে থাকে,
+     *  পরের MOVE-এ আবার চেষ্টা হয়)। */
+    private fun beginSwipeSelect(): Boolean {
+        val ic = currentInputConnection ?: return false
         if (pendingPreBase != null) {
             pendingPreBase = null
             ic.finishComposingText()
-            return
-        }
-        val selected = ic.getSelectedText(0)?.toString()
-        if (!selected.isNullOrEmpty()) {
-            ic.finishComposingText()
-            ic.commitText("", 1)
-            autoShiftSuppressed = false
-            updateSuggestions()
-            return
+            return false
         }
         val text = textBeforeCursor()
-        if (text.isEmpty()) return
-        val trimmed = text.trimEnd()
-        if (trimmed.isEmpty()) {
-            ic.deleteSurroundingText(text.length, 0)
-        } else {
+        if (text.isEmpty()) return false
+        // কার্সর থেকে পেছনে শব্দ ধরে ধরে cumulative দৈর্ঘ্য।
+        val lengths = mutableListOf<Int>()
+        var end = text.length
+        while (end > 0) {
+            val sub = text.substring(0, end)
+            val trimmed = sub.trimEnd()
+            if (trimmed.isEmpty()) {
+                lengths.add(text.length)
+                break
+            }
             val idx = trimmed.indexOfLast { it == ' ' || it == '\n' || it == '\t' }
-            ic.deleteSurroundingText(text.length - (idx + 1), 0)
+            val start = idx + 1
+            lengths.add(text.length - start)
+            end = start
         }
-        autoShiftSuppressed = false
-        if (currentWord().isEmpty()) stripTypingActive = false
+        if (lengths.isEmpty()) return false
+        // কার্সরের absolute অবস্থান (সিলেকশন দেখাতে লাগে)।
+        // partial/অজানা হলে -1 — তখন হাইলাইট দেখা যাবে না,
+        // কিন্তু UP-এ দৈর্ঘ্য দিয়ে ডিলিট ঠিকই হবে।
+        val extracted = try {
+            ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        } catch (_: Exception) {
+            null
+        }
+        swipeSelectCursorEnd = if (extracted != null && extracted.text != null &&
+            extracted.partialStartOffset < 0 && extracted.partialEndOffset < 0 &&
+            extracted.selectionStart >= 0 &&
+            extracted.selectionStart == extracted.selectionEnd
+        ) {
+            extracted.selectionStart
+        } else {
+            -1
+        }
+        swipeSelectLengths = lengths
+        swipeSelectCount = 1
+        swipeSelectActive = true
+        // সিলেকশন চলাকালীন hold-repeat-এর অক্ষর মোছা বন্ধ।
+        stopHoldRepeat()
+        applySwipeSelect()
+        // সাজেশন স্ট্রিপ স্বাভাবিক (মেনু) অবস্থায় ফেরে।
+        stripTypingActive = false
         updateSuggestions()
+        return true
+    }
+
+    /** v2.10.30 — চলতি সিলেকশন ফিল্ডে বসাও (কার্সর জানা থাকলে)। */
+    private fun applySwipeSelect() {
+        val ic = currentInputConnection ?: return
+        val end = swipeSelectCursorEnd
+        if (end < 0) return
+        if (swipeSelectCount <= 0) {
+            ic.setSelection(end, end)
+        } else {
+            val len = swipeSelectLengths[swipeSelectCount - 1]
+            ic.setSelection((end - len).coerceAtLeast(0), end)
+        }
+    }
+
+    /** v2.10.30 — স্লাইডের ধাপ: বামে প্রতি ২৪dp-তে আরেক শব্দ
+     *  সিলেক্ট, ডানে প্রতি ২৪dp-তে এক শব্দ কম। নতুন anchor ফেরত। */
+    private fun moveSwipeSelect(x: Float, anchorX: Float): Float {
+        var anchor = anchorX
+        val step = dp(24).toFloat()
+        var changed = false
+        while (x <= anchor - step && swipeSelectCount < swipeSelectLengths.size) {
+            swipeSelectCount++
+            anchor -= step
+            changed = true
+        }
+        while (x >= anchor + step && swipeSelectCount > 0) {
+            swipeSelectCount--
+            anchor += step
+            changed = true
+        }
+        // প্রান্তে আটকে গেলে anchor আঙুলের সাথে রাখো, যাতে
+        // উল্টো দিকে সরলেই সাথে সাথে সাড়া পাওয়া যায়।
+        if (swipeSelectCount >= swipeSelectLengths.size && x < anchor) anchor = x
+        if (swipeSelectCount <= 0 && x > anchor) anchor = x
+        if (changed) applySwipeSelect()
+        return anchor
+    }
+
+    /** v2.10.30 — স্লাইড শেষ: delete=true (আঙুল তোলা) হলে
+     *  সিলেক্ট অংশ মুছে যায়; delete=false (CANCEL/কীবোর্ড
+     *  লুকানো) হলে কিছু মোছে না, কার্সর আগের জায়গায় ফেরে।
+     *  undo snapshot DOWN-এরটাই পুরো জেসচার ধরে। */
+    private fun finishSwipeSelect(delete: Boolean) {
+        if (!swipeSelectActive) return
+        val ic = currentInputConnection
+        val count = swipeSelectCount
+        val len = if (count > 0) swipeSelectLengths[count - 1] else 0
+        val end = swipeSelectCursorEnd
+        swipeSelectActive = false
+        swipeSelectCount = 0
+        swipeSelectLengths = emptyList()
+        swipeSelectCursorEnd = -1
+        if (ic == null) return
+        if (delete && len > 0) {
+            ic.finishComposingText()
+            if (end >= 0) {
+                // সিলেকশন বসানোই আছে — খালি কমিটে মুছে যায়,
+                // কার্সর সিলেকশনের শুরুতে থাকে।
+                ic.commitText("", 1)
+            } else {
+                ic.deleteSurroundingText(len, 0)
+            }
+            fieldTextMirror = null
+            autoShiftSuppressed = false
+            stripTypingActive = false
+            updateSuggestions()
+        } else if (end >= 0) {
+            ic.setSelection(end, end)
+        }
     }
 
     // v2.7.32 (1) - ফিল্ডের লেখা থেকে চলতি শব্দ: updateSuggestions()
@@ -9536,8 +9846,12 @@ class NexaKeyboardService : InputMethodService() {
     // v2.10.18 (3) — কপি করা লেখা থেকে আলাদা করা নম্বর/ইমেইল
     // (সাজেশন বারের আলাদা চিপে) আর তাদের ভিউ।
     private var clipboardEntityTexts: List<String> = emptyList()
+    // v2.10.30 — entity চিপের ধরন (true=ইমেইল, false=ফোন)
+    // আর আইকন ভিউ — ধরন অনুযায়ী ফোন/খাম আইকন বসে।
+    private var clipboardEntityIsEmail: List<Boolean> = emptyList()
     private var clipboardEntityChipViews: List<LinearLayout> = emptyList()
     private var clipboardEntityChipTextViews: List<TextView> = emptyList()
+    private var clipboardEntityChipIconViews: List<ImageView> = emptyList()
 
     private fun updateSuggestions() {
         // v2.7.7 — সাজেশন বার আর আলাদা সারি নয় (৬ নম্বর) —
@@ -10070,29 +10384,70 @@ class NexaKeyboardService : InputMethodService() {
         if (text.isNullOrEmpty()) {
             clipboardFullText = null
             clipboardEntityTexts = emptyList()
+            clipboardEntityIsEmail = emptyList()
             return
         }
         // v2.7.14 (২) — persisted দাগও দেখো: রিস্টার্টের পর
         // মেমরির var null থাকলেও সেভ করা মান থাকে।
         val pasted = lastPastedClipboardText ?: SettingsStore.lastPastedClipboard(this)
         if (text == pasted) {
-            // ইতিমধ্যে পেস্ট করা হয়েছে — চিপে আর দেখাবে না।
+            // ইতিমধ্যে পেস্ট করা হয়েছে — চিপে আর দেখাবে না
+            // (নতুন কপি হলেই দাগ মুছে আবার আসবে, v2.10.30)।
             clipboardFullText = null
             clipboardEntityTexts = emptyList()
+            clipboardEntityIsEmail = emptyList()
             return
         }
         clipboardFullText = text
         // v2.10.18 (3) — নম্বর/ইমেইল আলাদা চিপে (পেস্ট করা
         // থাকলে বাদ — পুরো লেখা পেস্ট করলেও নম্বর/ইমেইল
-        // চিপ আর দেখাবে না)।
-        clipboardEntityTexts = extractClipEntities(text)
-            .filter { it != pasted && text != pasted }
+        // চিপ আর দেখাবে না)। ক্রম: লেখায় আসার ক্রমে।
+        val entities = extractClipEntities(text)
+            .filter { it.first != pasted }
             .take(2)
+        clipboardEntityTexts = entities.map { it.first }
+        clipboardEntityIsEmail = entities.map { it.second }
         for (i in clipboardEntityChipTextViews.indices) {
             clipboardEntityChipTextViews[i].text = clipboardEntityTexts.getOrNull(i) ?: ""
         }
+        // v2.10.30 — ধরন অনুযায়ী আইকন: ইমেইলে খাম, ফোনে ফোন।
+        for (i in clipboardEntityChipIconViews.indices) {
+            clipboardEntityChipIconViews[i].setImageResource(
+                if (clipboardEntityIsEmail.getOrNull(i) == true) {
+                    R.drawable.ic_email_chip
+                } else {
+                    R.drawable.ic_phone_chip
+                }
+            )
+        }
+        // v2.10.31 — তিনটা চিপই সাজেশন বারের ভেতরে ধরবে
+        // (মুরাদ, ১২ ডিসেম্বর ২০২৬): মোট চওড়া স্ট্রিপের
+        // মাঝের জায়গা (মেনু+মাইক বাদে) অনুযায়ী ভাগ হয়;
+        // প্রয়োজনে ফোন/ইমেইলের অংশ কেটে …, পুরো মেসেজের
+        // দুই-একটা ওয়ার্ড + …। আগের ফিক্সড মাপে পুরো
+        // লেখার চিপ বামে কেটে যেত, পেস্টের জায়গা থাকত না।
         val flat = text.replace(Regex("\\s+"), " ")
-        val preview = if (flat.length > 20) flat.take(20) + "…" else flat
+        val densityF = resources.displayMetrics.density
+        val availDp = (resources.displayMetrics.widthPixels / densityF *
+            (if (oneHandedSide == 0) 1f else 0.8f) - 108f).coerceAtLeast(150f)
+        // চিপের আইকন ১৮dp + প্যাডিং ১২dp = ৩০dp বাদে লেখা।
+        val (fullFrac, entityFrac) = when (entities.size) {
+            2 -> 0.32f to 0.34f
+            1 -> 0.55f to 0.45f
+            else -> 1f to 0f
+        }
+        chipText.maxWidth = dp((availDp * fullFrac - 30f).toInt().coerceAtLeast(36))
+        val entityTextMaxDp = (availDp * entityFrac - 30f).toInt().coerceAtLeast(36)
+        for (tv in clipboardEntityChipTextViews) {
+            tv.maxWidth = dp(entityTextMaxDp)
+        }
+        val preview = if (entities.isNotEmpty() && flat.length > 14) {
+            // দুই-একটা ওয়ার্ড + … (মুরাদ)।
+            val words = flat.split(" ")
+            var p = words.take(2).joinToString(" ")
+            if (p.length > 12) p = p.take(12)
+            p + "…"
+        } else if (flat.length > 20) flat.take(20) + "…" else flat
         chipText.text = preview
         // v2.7.7 — চিপের visibility আর এখানে বদলায় না;
         // updateStripState() স্ট্রিপের অবস্থা দেখে বসায়।
@@ -10111,8 +10466,12 @@ class NexaKeyboardService : InputMethodService() {
     // আর L4 গার্ডের জন্য।
     private var stripFlashViewIsStripContent: Boolean = false
     private var stripFlashViewWasChip: Boolean = false
-    private fun stripFlashColor(): Int =
-        if (darkTheme) Color.parseColor("#3C4043") else Color.parseColor("#DADCE0")
+    private fun stripFlashColor(): Int = when (themePresetName) {
+        // v2.10.30 — Grey-তে ফ্ল্যাশ ব্যাকগ্রাউন্ডের চেয়ে হালকা।
+        "White" -> Color.parseColor("#DADCE0")
+        "Grey" -> Color.parseColor("#5F6368")
+        else -> Color.parseColor("#3C4043")
+    }
     private fun runAfterStripFlash(view: View, block: () -> Unit) {
         // v2.7.43 (3) — কমিট সাথে সাথে হয় বলে একই ভিউতে
         // আবার ট্যাপ হলে দ্বিতীয় কমিট নয় (আগে দেরির কারণে
@@ -10157,14 +10516,18 @@ class NexaKeyboardService : InputMethodService() {
     }
 
     /** v2.10.18 (3) — কপি করা লেখা থেকে ফোন নম্বর (বাংলাদেশি)
-     *  আর ইমেইল বের করো — লেখায় আসার ক্রমে (ডুপ্লিকেট বাদ)। */
-    private fun extractClipEntities(text: String): List<String> {
-        val found = mutableListOf<Pair<Int, String>>()
+     *  আর ইমেইল বের করো — লেখায় আসার ক্রমে (ডুপ্লিকেট বাদ)।
+     *  v2.10.30 — ধরনও ফেরত (second: true=ইমেইল, false=ফোন),
+     *  চিপে ফোন/খাম আইকন বসাতে। */
+    private fun extractClipEntities(text: String): List<Pair<String, Boolean>> {
+        val found = mutableListOf<Triple<Int, String, Boolean>>()
         val phoneRe = Regex("""\+?8801[3-9]\d{8}|01[3-9]\d{8}""")
         val emailRe = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
-        for (m in phoneRe.findAll(text)) found.add(m.range.first to m.value)
-        for (m in emailRe.findAll(text)) found.add(m.range.first to m.value)
-        return found.sortedBy { it.first }.map { it.second }.distinct()
+        for (m in phoneRe.findAll(text)) found.add(Triple(m.range.first, m.value, false))
+        for (m in emailRe.findAll(text)) found.add(Triple(m.range.first, m.value, true))
+        return found.sortedBy { it.first }
+            .distinctBy { it.second }
+            .map { it.second to it.third }
     }
 
     /** v2.10.18 (3) — নম্বর/ইমেইল চিপে ট্যাপ: শুধু ওই
@@ -10178,7 +10541,14 @@ class NexaKeyboardService : InputMethodService() {
         pushUndoSnapshot()
         currentInputConnection?.commitText(text, 1)
         SettingsStore.addClipboardItem(this, text)
-        lastPastedClipboardText = text
+        // v2.10.30 — যেকোনো একটা চিপ পেস্ট হলেই তিনটা চিপই
+        // চলে যাবে (মুরাদ, ১১ ডিসেম্বর ২০২৬): দাগটা শুধু এই
+        // entity-তে নয়, পুরো কপি করা লেখাটায় পড়ে — তাই
+        // পুরো লেখার চিপ আর অন্য entity চিপও লুকায়। আবার
+        // নতুন কপি করলে (একই লেখা হলেও) তিনটাই ফিরবে
+        // (ক্লিপবোর্ড লিসেনার দাগ মোছে)। হোল্ড করে বাদ
+        // দিলেও একই — তিনটাই যাবে।
+        lastPastedClipboardText = clipboardFullText ?: text
         clipboardChipDirty = true
         updateSuggestions()
     }

@@ -79,8 +79,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:background="@drawable/bg_dark_button"
+        android:background="@drawable/bg_green_button"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
         android:text="Save"
+        android:textAllCaps="false"
         android:textColor="#FFFFFF"
         android:textSize="16sp"
         android:textStyle="bold" />

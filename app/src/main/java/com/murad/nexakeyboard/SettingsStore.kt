@@ -83,7 +83,7 @@ object SettingsStore {
      *  কম রাখা যাবে (০–৫), বেশির সুযোগ নেই।
      *  v2.7.40 (2) — সর্বোচ্চ ৬টা টুল (মেনু ☰ + মাইক আগের
      *  মতোই ফিক্সড, গণনায় আসে না); Copy/Cut যোগ হলো। */
-    const val MAX_VISIBLE_TOOLBAR_ITEMS = 7
+    const val MAX_VISIBLE_TOOLBAR_ITEMS = 8 // v2.10.31 — মুরাদ: সর্বোচ্চ ৮ টুল (মেনু+মাইকসহ ১০)
     // v2.5 default visible order (6 shortcuts): Grammar, Tone,
     // Ask AI, Rewrite, Clipboard, Settings. The older items
     // (phrases, paste, undo, redo) stay available in Settings —
@@ -110,17 +110,21 @@ object SettingsStore {
     // v2.7.4 — এখন ৩টা: Professional যোগ হলো (প্রফেশনাল/
     // ফরমাল ঢঙে নতুন করে লেখা)।
     val TONES = listOf("Original", "Refine", "Professional")
-    val KEY_COLOURS = listOf("white", "dark")
+    val KEY_COLOURS = listOf("white", "grey", "dark")
     val KEY_SHAPES = listOf("rounded", "square")
     val KEYBOARD_HEIGHTS = listOf("short", "medium", "tall")
 
     /** Theme preset: name, dark theme?, key colour. */
     data class ThemePreset(val name: String, val dark: Boolean, val keyColour: String)
 
-    // v2.5.16 — শুধু ২টা প্রিসেট: White (লাইট থিম, সাদা কি)
-    // আর Dark (ডার্ক থিম, ডার্ক কি)।
+    // v2.5.16 — শুধু ২টা প্রিসেট ছিল: White আর Dark।
+    // v2.10.30 — তিনটা প্রিসেট: White, Grey (নতুন), Dark
+    // (মুরাদ, ১১ ডিসেম্বর ২০২৬)। প্রিসেট বাছলেই ব্যাকগ্রাউন্ড,
+    // কি-র রং আর শেডিং একসাথে বদলায়; আলাদা Dark টগল আর
+    // Key color অপশন তুলে দেওয়া হয়েছে।
     val THEME_PRESETS = listOf(
         ThemePreset("White", false, "white"),
+        ThemePreset("Grey", true, "grey"),
         ThemePreset("Dark", true, "dark")
     )
 
@@ -360,8 +364,8 @@ object SettingsStore {
     fun isDarkTheme(context: Context): Boolean =
         prefs(context).getBoolean("dark_theme", true)
 
-    // v2.5.16 — শুধু "white" | "dark"; আগের রং (grey/blue/…)
-    // থাকলে "dark" ধরে নেওয়া হয়।
+    // v2.10.30 — "white" | "grey" | "dark" (প্রিসেট থেকে আসে);
+    // অচেনা রং থাকলে "dark" ধরে নেওয়া হয়।
     fun keyColour(context: Context): String {
         val v = prefs(context).getString("key_colour", "dark") ?: "dark"
         return if (v in KEY_COLOURS) v else "dark"
@@ -460,10 +464,15 @@ object SettingsStore {
     /** The tone Gemini should actually use. */
     fun effectiveTone(context: Context): String = tone(context)
 
-    /** Theme preset name, default "Dark". */
+    /** Theme preset name, default "Dark".
+     *  v2.10.30 — migration: theme_preset সেভ না থাকলে পুরনো
+     *  dark_theme/key_colour থেকে কাছের প্রিসেট ধরা হয়
+     *  (লাইট ব্যাকগ্রাউন্ড → White, ডার্ক ব্যাকগ্রাউন্ড → Dark),
+     *  যাতে পুরনো ব্যবহারকারীর চেহারা হঠাৎ বদলে না যায়। */
     fun themePreset(context: Context): String {
-        val t = prefs(context).getString("theme_preset", "Dark") ?: "Dark"
-        return if (THEME_PRESETS.any { it.name == t }) t else "Dark"
+        val t = prefs(context).getString("theme_preset", null)
+        if (t != null && THEME_PRESETS.any { it.name == t }) return t
+        return if (isDarkTheme(context)) "Dark" else "White"
     }
 
     fun themePresetDef(context: Context): ThemePreset =
@@ -471,7 +480,15 @@ object SettingsStore {
             ?: THEME_PRESETS.first()
 
     fun saveThemePreset(context: Context, name: String) {
-        prefs(context).edit().putString("theme_preset", name).apply()
+        // v2.10.30 — প্রিসেটের সাথে dark_theme/key_colour-ও
+        // মিলিয়ে সেভ হয় (পুরনো পাঠকদের জন্য)।
+        val preset = THEME_PRESETS.firstOrNull { it.name == name }
+        val e = prefs(context).edit().putString("theme_preset", name)
+        if (preset != null) {
+            e.putBoolean("dark_theme", preset.dark)
+            e.putString("key_colour", preset.keyColour)
+        }
+        e.apply()
     }
 
     /** Key font size: "small" | "medium" | "large", default "medium". */
