@@ -439,6 +439,21 @@ object SettingsStore {
         prefs(context).edit().putBoolean("key_shading", enabled).apply()
     }
 
+    /** v2.10.35 — কি স্টাইল: "grey" (আগের ধূসর শেডিং,
+     *  ডিফল্ট) | "outline" (শুধু কি-র চারদিকে আউটলাইন,
+     *  কোনো গ্রে ফিল নয় — মুরাদ)। */
+    fun keyStyle(context: Context): String {
+        val v = prefs(context).getString("key_style", "grey") ?: "grey"
+        return if (v == "outline") "outline" else "grey"
+    }
+
+    fun setKeyStyle(context: Context, style: String) {
+        prefs(context).edit()
+            .putString("key_style", if (style == "outline") "outline" else "grey")
+            .putBoolean("key_shading", true)
+            .apply()
+    }
+
     // v2.7.4 — ডিফল্ট আবার "Refine" (v2.7.3-এ "Original" করা
     // হয়েছিল — মুরাদ বললেন ইনস্টলের পর Refine-ই থাকবে)।
     // আগের সেভ করা অচেনা টোন থাকলে "Refine" ধরে নেওয়া হয়।

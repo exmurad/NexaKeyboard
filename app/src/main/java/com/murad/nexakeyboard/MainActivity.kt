@@ -434,7 +434,8 @@ class MainActivity : AppCompatActivity() {
     private val settingsSubBlocks = listOf(
         R.id.block_key_font_size, R.id.block_keyboard_height,
         R.id.block_theme_preset,
-        R.id.block_key_shape, R.id.block_autocorrect, R.id.block_api_key,
+        R.id.block_key_shape, R.id.block_key_style, // v2.10.36-keystyle-block
+        R.id.block_autocorrect, R.id.block_api_key,
         R.id.block_ai_writing_mode, R.id.block_account,
         R.id.block_vibration, R.id.block_long_press_delay,
         R.id.block_purchase, R.id.block_keypress_sound
@@ -529,6 +530,8 @@ class MainActivity : AppCompatActivity() {
         val shape = SettingsStore.keyShape(this)
         findViewById<TextView>(R.id.text_sub_key_shape).text =
             shape.replaceFirstChar { it.uppercase() }
+        findViewById<TextView>(R.id.text_sub_key_style).text =
+            SettingsStore.keyStyle(this).replaceFirstChar { it.uppercase() }
         val bn = if (SettingsStore.autocorrectBangla(this)) "on" else "off"
         val en = if (SettingsStore.autocorrectEnglish(this)) "on" else "off"
         findViewById<TextView>(R.id.text_sub_autocorrect).text =
@@ -706,7 +709,7 @@ class MainActivity : AppCompatActivity() {
         keepScrollInBox(dictScroll)
         val dictRows = shownDict.size.coerceAtMost(4)
         dictScroll.layoutParams.height = if (shownDict.isEmpty()) wbDp(42)
-        else dictRows * wbDp(32) + (dictRows - 1) * wbDp(1)
+        else dictRows * wbDp(40) + (dictRows - 1) * wbDp(1)
         dictScroll.requestLayout()
         // See-all bottom row: only when more matches than the 4 shown.
         findViewById<View>(R.id.row_wb_see_all_dict).visibility =
@@ -739,7 +742,7 @@ class MainActivity : AppCompatActivity() {
         // may run to two lines and must never be cut off.
         learnedScroll.layoutParams.height = if (shownLearned.isEmpty())
             ViewGroup.LayoutParams.WRAP_CONTENT
-        else learnedRows * wbDp(32) + (learnedRows - 1) * wbDp(1)
+        else learnedRows * wbDp(40) + (learnedRows - 1) * wbDp(1)
         learnedScroll.requestLayout()
         // Bottom row carries the count (never plain "See all");
         // the header "See all N" link is gone (v2.10.11).
@@ -1132,9 +1135,9 @@ class MainActivity : AppCompatActivity() {
         }
 
     // One learned word: book icon + word (16sp = Manage row
-    // titles, v2.10.11). The row is explicitly 32dp tall — the
-    // scroll-height formula (rows * 32dp) only matches if the row
-    // really is 32dp; before, wrap_content rows were ~20dp and the
+    // titles, v2.10.11). The row is explicitly 40dp tall — the
+    // scroll-height formula (rows * 40dp) only matches if the row
+    // really is 40dp; before, wrap_content rows were ~20dp and the
     // card showed an empty band under the last row (v2.10.11).
     // showActions =
     // false on the main tab (Murad, 10 Dec 2026 — no Edit/Delete
@@ -1145,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(32)
+                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(40)
             )
             setPadding(wbDp(16), 0, if (showActions) 0 else wbDp(16), 0)
             addView(wordBankBookIcon())
@@ -1162,7 +1165,7 @@ class MainActivity : AppCompatActivity() {
 
     // One shortcut, one line (v2.8.8-SHORTCUT-ROW — Murad,
     // 8 Dec 2026): tag icon + BOLD shortcut → muted word... —
-    // single line, ellipsized; same 32dp height as learned rows
+    // single line, ellipsized; same 40dp height as learned rows
     // (v2.10.6). showActions = false on the main tab (no pencil,
     // no ✕); true on the See-all page: pencil (Edit) before the
     // boxed ✕, as before.
@@ -1170,11 +1173,11 @@ class MainActivity : AppCompatActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            // v2.10.11 — explicit 32dp height (see wordBankRow):
+            // v2.10.11 — explicit 40dp height (see wordBankRow):
             // 16sp text like the Manage titles, and the row really
-            // is 32dp so the scroll-height formula leaves no gap.
+            // is 40dp so the scroll-height formula leaves no gap.
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(32)
+                LinearLayout.LayoutParams.MATCH_PARENT, wbDp(40)
             )
             setPadding(wbDp(16), 0, if (showActions) 0 else wbDp(16), 0)
             addView(wordBankTagIcon())
@@ -1206,14 +1209,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 32dp
+    // The boxed ✕: a 20dp box with a 10sp ✕, centred in a 40dp
     // tap zone (the full row height, v2.10.6 compact), so it stays
     // easy to tap even though the box itself is small.
     private fun wordBankDeleteBox(onDelete: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(wbDp(32), wbDp(32))
+            layoutParams = LinearLayout.LayoutParams(wbDp(40), wbDp(40))
             addView(TextView(this@MainActivity).apply {
                 this.text = "✕"
                 gravity = Gravity.CENTER
@@ -1228,12 +1231,12 @@ class MainActivity : AppCompatActivity() {
         }
 
     // v2.8.7 — Edit (পেনসিল): Delete বক্সের আগে বসে (Murad,
-    // 7 Dec) — একই 32dp (v2.10.6 compact) ট্যাপ জোন, 20dp পেনসিল আইকন।
+    // 7 Dec) — একই 40dp (v2.10.6 compact) ট্যাপ জোন, 20dp পেনসিল আইকন।
     private fun wordBankEditBox(onEdit: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(wbDp(32), wbDp(32))
+            layoutParams = LinearLayout.LayoutParams(wbDp(40), wbDp(40))
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_edit_pencil)
                 setColorFilter(Color.parseColor("#A3B4C2"))
@@ -1273,7 +1276,7 @@ class MainActivity : AppCompatActivity() {
                     subtitle.text = if (checking) {
                         "Checking for updates…"
                     } else {
-                        "Version v${UpdateManager.currentVersionName(this)}"
+                        versionLabel()
                     }
                 }
             }
@@ -1323,6 +1326,9 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<LinearLayout>(R.id.row_key_shape).setOnClickListener {
             openSettingsSub(R.id.block_key_shape, "Key shape")
+        }
+        findViewById<LinearLayout>(R.id.row_key_style).setOnClickListener {
+            openSettingsSub(R.id.block_key_style, "Key style")
         }
         findViewById<LinearLayout>(R.id.row_autocorrect).setOnClickListener {
             openSettingsSub(R.id.block_autocorrect, "Auto-correction")
@@ -1497,7 +1503,7 @@ class MainActivity : AppCompatActivity() {
         // v2.8.5 — the version comes from the installed package, not
         // a generated version class: the manual build has no Gradle-
         // generated one, so that reference would not compile there.
-        val appVersion = "v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "")
+        val appVersion = versionLabel()
         findViewById<TextView>(R.id.text_help_app_version).text = appVersion
         findViewById<TextView>(R.id.text_help_about_version).text = appVersion
 
@@ -1611,14 +1617,19 @@ class MainActivity : AppCompatActivity() {
         // হলো (মুরাদ): শুধু তিনটা প্রিসেট (White/Grey/Dark),
         // প্রিসেট বাছলেই সব রং একসাথে বদলায়।
 
-        // v2.10.16 (9) — কি-শেডিং অন/অফ (প্লেইন কীবোর্ড)।
-        val swShading = findViewById<Switch>(R.id.switch_key_shading)
-        swShading.isChecked = SettingsStore.isKeyShadingEnabled(this)
-        swShading.setOnCheckedChangeListener { _, checked ->
-            SettingsStore.setKeyShadingEnabled(this, checked)
-        }
-        findViewById<LinearLayout>(R.id.row_key_shading).setOnClickListener {
-            swShading.toggle()
+        // v2.10.35 — Key style: Grey (আগের শেডিং) / Outline
+        // (শুধু আউটলাইন, গ্রে ফিল নয়) — Key shape-এর মতোই
+        // অপশন রো (মুরাদ)। ডিফল্ট Grey।
+        setupOptionRows(
+            findViewById(R.id.segment_key_style),
+            listOf(
+                Triple("grey", "Grey", "Grey shading behind the keys"),
+                Triple("outline", "Outline", "Only an outline around each key")
+            ),
+            SettingsStore.keyStyle(this)
+        ) { v ->
+            SettingsStore.setKeyStyle(this, v)
+            refreshSettingsRows()
         }
 
         // v2.8.3 — key shape as option rows (Rounded | Square).
@@ -1872,19 +1883,23 @@ class MainActivity : AppCompatActivity() {
      * the runtime versionName is set, so a hardcoded old number
      * never stays.
      */
+    /** v2.10.35 — ভার্সন লেখা এক জায়গায় (মুরাদ):
+     *  "Version 2.10.35 · Build 154" — নাম + বিল্ড কোড,
+     *  আসল PackageInfo থেকে (হার্ডকোড নয়)। হোমের নিচে,
+     *  Settings-এর Check for updates-এর নিচে আর Help-এর
+     *  About — তিন জায়গাতেই হুবহু এই লেখা। */
     @Suppress("DEPRECATION")
+    private fun versionLabel(): String = try {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        "Version ${info.versionName ?: ""} · Build ${info.versionCode}"
+    } catch (e: Exception) {
+        "Version"
+    }
+
     private fun refreshVersionLine() {
-        try {
-            val info = packageManager.getPackageInfo(packageName, 0)
-            findViewById<TextView>(R.id.text_version).text =
-                "Version v${info.versionName}"
-            // v2.10.29 — Settings-এর Check for updates
-            // রো-র সাবটাইটেলেও বর্তমান ভার্সন।
-            findViewById<TextView>(R.id.text_sub_check_updates).text =
-                "Version v${info.versionName}"
-        } catch (e: Exception) {
-            // fallback: the XML text stays.
-        }
+        val label = versionLabel()
+        findViewById<TextView>(R.id.text_version).text = label
+        findViewById<TextView>(R.id.text_sub_check_updates).text = label
     }
 
     /**
@@ -2391,12 +2406,112 @@ class MainActivity : AppCompatActivity() {
      *  v2.10.28 — Status রো-তেই ছোট Upgrade পিল (আলাদা
      *  বড় বাটন নয়), কার্ডের শেষে Password রো (ডানে
      *  "Change password" / Google-only হলে "Set password")। */
+    /** v2.10.35 — মোবাইল নম্বর একবার যোগের ফরম (মুরাদ):
+     *  যোগ হয়ে গেলে অ্যাপ থেকে বদলানো যাবে না, সাপোর্টে
+     *  যোগাযোগ করতে হবে — ফরমেই লেখা থাকে। */
+    private fun showAddPhoneDialog() {
+        val session = AuthRepository.currentSession(this) ?: return
+        val input = EditText(this).apply {
+            hint = "Phone number"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setHintTextColor(Color.parseColor("#97A8B4"))
+            setSingleLine(true)
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(wbDp(20), wbDp(8), wbDp(20), 0)
+            addView(input)
+            addView(accountText(
+                "You can add your phone number only once. " +
+                    "To change it later, please contact support.",
+                13f, "#97A8B4"
+            ).apply { setPadding(0, wbDp(10), 0, 0) })
+        }
+        val dialog = showFadeDialog(AlertDialog.Builder(this)
+            .setTitle("Add phone number")
+            .setView(form)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null))
+        val okButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        okButton.setOnClickListener {
+            val phone = input.text.toString().trim()
+            val digits = phone.filter { it.isDigit() }
+            if (digits.length !in 11..15 ||
+                !phone.all { it.isDigit() || it == '+' || it == ' ' }
+            ) {
+                accountErrorPopup("Enter a valid phone number")
+                return@setOnClickListener
+            }
+            okButton.isEnabled = false
+            AuthRepository.addPhoneNumber(this, session, phone) { ok, m ->
+                if (!ok) {
+                    okButton.isEnabled = true
+                    accountErrorPopup(m)
+                    refreshAccountUi()
+                } else {
+                    dialog.dismiss()
+                    refreshAccountUi()
+                    accountMsg("Phone number saved", true)
+                }
+            }
+        }
+    }
+
     private fun accountDetailsCard(): LinearLayout {
         val card = accountCard()
+        // v2.10.34 — নাম / ইমেইল / ফোন ক্রমানুযায়ী সবার উপরে
+        // (মুরাদ): নাম/ফোন সাইন-আপে নেওয়া, user_metadata-তে
+        // থাকে; ক্যাশে না থাকলে সার্ভার থেকে এনে রো ভরে।
+        // তথ্য না থাকলে রো দেখায় না (ফাঁকা রো দেখতে খারাপ)।
+        val session = AuthRepository.currentSession(this)
+        val nameRow = accountDetailRow("Name", session?.name ?: "")
+        val phoneRow = accountDetailRow("Phone", session?.phone ?: "")
+        val nameDivider = accountDivider()
+        val phoneDivider = accountDivider()
+        fun showNamePhone(name: String, phone: String) {
+            (nameRow.getChildAt(1) as TextView).text = name
+            nameRow.visibility = if (name.isNotBlank()) View.VISIBLE else View.GONE
+            nameDivider.visibility = nameRow.visibility
+            // v2.10.35 — ফোন না থাকলে রো লুকায় না: "Add phone
+            // number" দেখায়, ক্লিকে একবার যোগ করা যায়
+            // (মুরাদ)। যোগ হয়ে গেলে শুধু নম্বরটাই থাকে,
+            // বদলানোর কোনো বাটন নেই।
+            val phoneValue = phoneRow.getChildAt(1) as TextView
+            if (phone.isNotBlank()) {
+                phoneValue.text = phone
+                phoneValue.setTextColor(Color.parseColor("#FFFFFF"))
+                phoneRow.isClickable = false
+                phoneRow.setOnClickListener(null)
+            } else {
+                phoneValue.text = "Add phone number"
+                phoneValue.setTextColor(Color.parseColor("#8FB8D8"))
+                phoneRow.isClickable = true
+                phoneRow.isFocusable = true
+                phoneRow.setOnClickListener { showAddPhoneDialog() }
+            }
+            phoneRow.visibility = View.VISIBLE
+            phoneDivider.visibility = View.VISIBLE
+        }
+        card.addView(nameRow)
+        card.addView(nameDivider)
         card.addView(
             accountDetailRow("Email", AuthRepository.currentEmail(this) ?: "")
         )
+        card.addView(phoneDivider)
+        card.addView(phoneRow)
         card.addView(accountDivider())
+        showNamePhone(session?.name ?: "", session?.phone ?: "")
+        if (session != null &&
+            (session.name.isBlank() || session.phone.isBlank())
+        ) {
+            AuthRepository.fetchUserNamePhone(this, session) { name, phone ->
+                showNamePhone(
+                    name.ifBlank { session.name },
+                    phone.ifBlank { session.phone }
+                )
+            }
+        }
         card.addView(
             accountDetailRow("Package", LicenseManager.packageDisplayName(this))
         )

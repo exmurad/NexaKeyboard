@@ -721,11 +721,11 @@
                                 android:background="#253C4A" />
 
                             <!-- v2.10.25 (3) — See-all row matches the data rows:
-                                 fixed 32dp height, 16sp text; colour #8FB8D8
+                                 fixed 40dp height, 16sp text; colour #8FB8D8
                                  unchanged so it still reads as not-a-word. -->
                             <LinearLayout
                                 android:layout_width="match_parent"
-                                android:layout_height="32dp"
+                                android:layout_height="40dp"
                                 android:background="?attr/selectableItemBackground"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal"
@@ -815,11 +815,11 @@
                                 android:background="#253C4A" />
 
                             <!-- v2.10.25 (3) — See-all row matches the data rows:
-                                 fixed 32dp height, 16sp text; colour #8FB8D8
+                                 fixed 40dp height, 16sp text; colour #8FB8D8
                                  unchanged so it still reads as not-a-word. -->
                             <LinearLayout
                                 android:layout_width="match_parent"
-                                android:layout_height="32dp"
+                                android:layout_height="40dp"
                                 android:background="?attr/selectableItemBackground"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal"
@@ -1226,8 +1226,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1235,7 +1235,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="How to use the app"
-                                android:src="@drawable/ic_book_open"
+                                android:src="@drawable/ic_help_book"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1269,8 +1269,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1278,7 +1278,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Keyboard isn't showing up"
-                                android:src="@drawable/ic_keyboard_alert"
+                                android:src="@drawable/ic_help_keyboard"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1312,8 +1312,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1321,7 +1321,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="Voice typing isn't working"
-                                android:src="@drawable/ic_mic_off"
+                                android:src="@drawable/ic_mic"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1427,8 +1427,8 @@
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -1436,7 +1436,7 @@
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
                                 android:contentDescription="About, legal and licences"
-                                android:src="@drawable/ic_document_folded"
+                                android:src="@drawable/ic_help_shield"
                                 android:tint="#FFFFFF" />
 
                             <TextView
@@ -1791,8 +1791,8 @@ Check your internet connection — voice typing needs it."
                             android:focusable="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp">
 
@@ -2295,7 +2295,7 @@ Check your internet connection — voice typing needs it."
                             android:background="#253C4A" />
 
                         <LinearLayout
-                            android:id="@+id/row_key_shading"
+                            android:id="@+id/row_key_style"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:background="?attr/selectableItemBackground"
@@ -2311,7 +2311,7 @@ Check your internet connection — voice typing needs it."
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Key shading"
+                                android:contentDescription="Key style"
                                 android:src="@drawable/ic_key_shading"
                                 android:tint="#FFFFFF" />
 
@@ -2325,26 +2325,26 @@ Check your internet connection — voice typing needs it."
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Key shading"
+                                    android:text="Key style"
                                     android:textColor="#FFFFFF"
                                     android:textSize="16sp" />
 
                                 <TextView
+                                    android:id="@+id/text_sub_key_style"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="Shade behind the keys"
+                                    android:text="Grey"
                                     android:textColor="#97A8B4"
                                     android:textSize="14sp" />
                             </LinearLayout>
 
-                            <Switch
-                                android:id="@+id/switch_key_shading"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:checked="true"
-                                android:thumbTint="#FFFFFF"
-                                android:trackTint="@color/switch_track_tint" />
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="Open"
+                                android:src="@drawable/ic_chevron_right"
+                                android:tint="#FFFFFF" />
                         </LinearLayout>
                         <View
                             android:layout_width="match_parent"
@@ -3098,6 +3098,22 @@ Check your internet connection — voice typing needs it."
                              Settings list, no more segments. -->
                         <LinearLayout
                             android:id="@+id/segment_key_shape"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_dark_panel"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                    <!-- Key style: Grey / Outline (v2.10.35) -->
+                    <LinearLayout
+                        android:id="@+id/block_key_style"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/segment_key_style"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_dark_panel"

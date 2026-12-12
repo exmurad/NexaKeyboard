@@ -2,6 +2,11 @@ package com.murad.nexakeyboard
 
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import java.util.Collections
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -222,14 +227,33 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
         }.start()
     }
 
+    // SVW-HEDGED-FALLBACK — ফাইল fallback hedged প্যারালাল
+    // (SVW je1.java a()): প্রথম মডেল সাথে সাথে, উত্তর
+    // hedge-সময় (80ms×সেকেন্ড + ৬সে, je1.java i()) পেরোলে
+    // বা ফেল করলে পরের মডেলও ছোড়া হয়; যেটা আগে সফল
+    // হয় সেটাই নেওয়া হয়, বাকিগুলো cancel (সংযোগ
+    // disconnect)। মডেল তালিকা SVW jh4.java:14। ভুল কী
+    // (401/403) এলে সাথে সাথে থামা (je1.a)। সব মডেল
+    // কোটায় ফেল করলেই পরের কী (আগের failover অপরিবর্তিত)।
+    private val AUDIO_MODELS = listOf(
+        "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"
+    )
+    private val hedgePool = Executors.newCachedThreadPool { r ->
+        Thread(r, "gemini-hedge").apply { isDaemon = true }
+    }
+
+    /** hedge অপেক্ষা (SVW je1.java i(): 80ms×সেকেন্ড + 6000)। */
+    fun hedgeDelayMs(audioSeconds: Double): Long =
+        6000L + (80.0 * audioSeconds).toLong()
+
     private fun postAudioWithFailover(wavBase64: String, apiKey: String): GeminiResult {
-        val first = tryPostAudio(wavBase64, apiKey)
+        val first = postAudioHedged(wavBase64, apiKey)
         if (first !is GeminiResult.Fail || !first.reason.startsWith("Quota exceeded")) return first
         val provider = keyFailoverProvider ?: return first
         val keys = try { provider() } catch (e: Exception) { return first }
         for (key in keys) {
             if (key == apiKey || key.isBlank()) continue
-            val r = tryPostAudio(wavBase64, key)
+            val r = postAudioHedged(wavBase64, key)
             if (r is GeminiResult.Ok) {
                 onKeySwitched?.invoke(key)
                 return r
@@ -239,9 +263,83 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
         return GeminiResult.Fail("Quota exceeded on all keys")
     }
 
-    private fun tryPostAudio(wavBase64: String, apiKey: String): GeminiResult {
-        return try {
-            postAudio(wavBase64, apiKey)
+    private fun postAudioHedged(wavBase64: String, apiKey: String): GeminiResult {
+        // অডিওর দৈর্ঘ্য base64 থেকে (SVW je1.java i()-এর হিসাব:
+        // বাইট = দৈর্ঘ্য×৩/৪, WAV 16kHz mono = 32000 বাইট/সে)।
+        val audioSeconds = (wavBase64.length * 3.0 / 4.0) / 32000.0
+        val hedgeMs = hedgeDelayMs(audioSeconds)
+        val completion = ExecutorCompletionService<GeminiResult>(hedgePool)
+        val connections = Collections.synchronizedSet(HashSet<HttpURLConnection>())
+        var launched = 0
+        var finished = 0
+        var lastFail: GeminiResult.Fail? = null
+        var allQuota = true
+        fun launchNext() {
+            val model = AUDIO_MODELS[launched]
+            launched++
+            Log.d("GeminiClient", "hedge launch $model (${audioSeconds.toInt()}s audio, hedge ${hedgeMs}ms)")
+            completion.submit { tryPostAudioModel(wavBase64, apiKey, model, connections) }
+        }
+        fun cancelOthers() {
+            synchronized(connections) {
+                for (c in connections) try { c.disconnect() } catch (e: Exception) { }
+            }
+        }
+        launchNext()
+        var lastLaunchAt = System.currentTimeMillis()
+        while (finished < launched || launched < AUDIO_MODELS.size) {
+            val future = try {
+                completion.poll(250, TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                cancelOthers()
+                return GeminiResult.Fail("Gemini error: interrupted")
+            }
+            if (future == null) {
+                if (launched < AUDIO_MODELS.size &&
+                    System.currentTimeMillis() - lastLaunchAt >= hedgeMs
+                ) {
+                    launchNext()
+                    lastLaunchAt = System.currentTimeMillis()
+                }
+                continue
+            }
+            finished++
+            val result = try { future.get() } catch (e: Exception) {
+                GeminiResult.Fail("Gemini error: ${e.cause?.message ?: e.message ?: "unknown"}")
+            }
+            when (result) {
+                is GeminiResult.Ok -> {
+                    cancelOthers()
+                    return result
+                }
+                is GeminiResult.Fail -> {
+                    Log.w("GeminiClient", "hedge fail: ${result.reason}")
+                    // ভুল কী — অন্য মডেলেও চলবে না (SVW je1.a:
+                    // 401/403 এলে সাথে সাথে throw)।
+                    if (result.reason.startsWith("Invalid API key")) {
+                        cancelOthers()
+                        return result
+                    }
+                    if (!result.reason.startsWith("Quota exceeded")) allQuota = false
+                    lastFail = result
+                    if (launched < AUDIO_MODELS.size) {
+                        launchNext()
+                        lastLaunchAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+        return if (allQuota && lastFail != null)
+            GeminiResult.Fail("Quota exceeded — try again later")
+        else lastFail ?: GeminiResult.Fail("Gemini error: chain spent")
+    }
+
+    private fun tryPostAudioModel(
+        wavBase64: String, apiKey: String, model: String,
+        connections: MutableSet<HttpURLConnection>
+    ): GeminiResult {
+        val first = try {
+            postAudio(wavBase64, apiKey, model, connections, thinkingBudgetZero = true)
         } catch (e: java.net.UnknownHostException) {
             GeminiResult.Fail("No internet — check connection")
         } catch (e: java.net.SocketTimeoutException) {
@@ -251,9 +349,26 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
         } catch (e: Exception) {
             GeminiResult.Fail("Gemini error: ${e.message ?: "unknown error"}")
         }
+        // SVW je1.java-র no_thinking_budget তালিকার ধাঁচ:
+        // মডেল thinkingConfig প্রত্যাখ্যান করলে বাজেট ছাড়া
+        // একবার আবার।
+        if (first is GeminiResult.Fail && first.reason.contains("thinking", ignoreCase = true)) {
+            return try {
+                postAudio(wavBase64, apiKey, model, connections, thinkingBudgetZero = false)
+            } catch (e: Exception) {
+                GeminiResult.Fail("Gemini error: ${e.message ?: "unknown error"}")
+            }
+        }
+        return first
     }
 
-    private fun postAudio(wavBase64: String, apiKey: String): GeminiResult {
+    // SVW-POST-AUDIO-MODEL — মডেল প্যারামিটার (jh4.java:14
+    // তালিকা) + thinkingBudget 0 (SVW je1.java c():171)।
+    private fun postAudio(
+        wavBase64: String, apiKey: String, model: String,
+        connections: MutableSet<HttpURLConnection>,
+        thinkingBudgetZero: Boolean
+    ): GeminiResult {
         val body = JSONObject()
             .put("contents", org.json.JSONArray().put(
                 JSONObject().put("parts", org.json.JSONArray()
@@ -272,17 +387,28 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
                         "Bengali words in Bengali script — never write a Bengali word in Latin letters (never Banglish; never write 'Kemom asen vai?' — write 'কেমন আছেন ভাই?'). " +
                         "English words in English (Latin) script (for example GitHub, Gboard, NexaKeyboard). " +
                         "Mixed sentences: even when English words appear in the same sentence, each Bengali word must still be written in Bengali script — English words never change the script of Bengali words. Example: 'Phone OTP pathate ki abar taka poisa lage?' must be written as 'Phone OTP পাঠাতে কি আবার টাকা পয়সা লাগে?', never in Latin letters. " +
-                        "Never use Arabic script. Never use Devanagari script. " +
+                        "Never use Arabic script. Never use Devanagari script. NEVER write Hindi or Urdu words, not even in Bengali script — the speaker speaks Bengali or English only; if speech sounds Hindi-like, write its Bengali equivalent instead. " +
                         "Examples: 'আমি GitHub-এ কোড রাখি' stays 'আমি GitHub-এ কোড রাখি'. " +
                         "'কেমন আছেন ভাই?' stays 'কেমন আছেন ভাই?'. " +
                         "'আসসালামু আলাইকুম' is written in Bengali script as 'আসসালামু আলাইকুম'. " +
                         "Never translate. Output only the transcript."))
                 )
             ))
-            .put("generationConfig", JSONObject().put("temperature", 0.3))
+            .put("generationConfig", JSONObject().put("temperature", 0.3).apply {
+                // SVW-THINKING-BUDGET — thinkingBudget 0
+                // (SVW je1.java c()): ভাবনার সময় ছাড়াই উত্তর।
+                if (thinkingBudgetZero) {
+                    put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                }
+            })
             .toString()
-        // অডিও আপলোড + ট্রান্সক্রিপশনে সময় লাগে — লম্বা read timeout।
-        return postBody(body, apiKey, 30000, 120000)
+        // SVW je1.java-র ক্লায়েন্ট টাইমআউট: connect ১৫সে,
+        // read ৬০সে (hedge-ই ধীর কলকে পেছনে ফেলে)।
+        return postBody(
+            body, apiKey, 15000, 60000,
+            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+            connections
+        )
     }
 
     fun generate(prompt: String, apiKey: String, callback: (String?) -> Unit, failover: Boolean = true) {
@@ -375,9 +501,17 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
     /** generateContent POST-এর শেয়ার করা HTTP অংশ: পাঠানো,
      *  কোড দেখা, ভুল হলে plain-language reason, ঠিক হলে
      *  candidates[0] থেকে লেখা। */
-    private fun postBody(body: String, apiKey: String, connectTimeoutMs: Int, readTimeoutMs: Int): GeminiResult {
-        val url = URL(URL_STRING)
+    // SVW-POSTBODY-URL — URL প্যারামিটার (hedged মডেল
+    // তালিকার জন্য) + চলমান সংযোগের হিসাব (জেতা কল এলে
+    // বাকিগুলো disconnect করে cancel, SVW je1.java a())।
+    private fun postBody(
+        body: String, apiKey: String, connectTimeoutMs: Int, readTimeoutMs: Int,
+        urlString: String = URL_STRING,
+        connections: MutableSet<HttpURLConnection>? = null
+    ): GeminiResult {
+        val url = URL(urlString)
         val conn = url.openConnection() as HttpURLConnection
+        connections?.add(conn)
         try {
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
@@ -406,6 +540,7 @@ Output ONLY the final professional text. Do not add any introductory remarks, ex
             return if (clean != null) GeminiResult.Ok(clean)
             else GeminiResult.Fail("Gemini error: empty reply")
         } finally {
+            connections?.remove(conn)
             conn.disconnect()
         }
     }

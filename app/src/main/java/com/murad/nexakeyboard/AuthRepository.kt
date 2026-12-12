@@ -51,7 +51,9 @@ object AuthRepository {
         val refreshToken: String,
         val userId: String,
         val email: String,
-        val expiresAtMs: Long
+        val expiresAtMs: Long,
+        val name: String = "",
+        val phone: String = ""
     )
 
     sealed class AuthResult {
@@ -77,7 +79,9 @@ object AuthRepository {
         if (userId.isBlank()) return null
         return Session(
             token, refresh, userId, email,
-            p.getLong("expires_at_ms", 0L)
+            p.getLong("expires_at_ms", 0L),
+            p.getString("name", "") ?: "",
+            p.getString("phone", "") ?: ""
         )
     }
 
@@ -93,6 +97,8 @@ object AuthRepository {
             .putString("user_id", session.userId)
             .putString("email", session.email)
             .putLong("expires_at_ms", session.expiresAtMs)
+            .putString("name", session.name)
+            .putString("phone", session.phone)
             .apply()
     }
 
@@ -174,9 +180,14 @@ object AuthRepository {
         val email = user.optString("email")
         if (access.isBlank() || userId.isBlank()) return null
         val expiresIn = root.optLong("expires_in", 3600L)
+        val meta = user.optJSONObject("user_metadata")
+        val name = meta?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: meta?.optString("full_name") ?: ""
+        val phone = meta?.optString("phone") ?: ""
         return Session(
             access, refresh, userId, email,
-            System.currentTimeMillis() + expiresIn * 1000L
+            System.currentTimeMillis() + expiresIn * 1000L,
+            name, phone
         )
     }
 
@@ -461,6 +472,117 @@ object AuthRepository {
         }.start()
     }
 
+    /** v2.10.34 — Account পেজের নাম/ফোন: user_metadata থেকে
+     *  এনে ক্যাশে রাখে (আগের লগইনে ক্যাশ হয়নি এমন ইউজারের
+     *  জন্য)। ব্যর্থ হলে ফাঁকা — রো লুকানোই থাকবে। */
+    fun fetchUserNamePhone(
+        context: Context,
+        session: Session,
+        callback: (String, String) -> Unit
+    ) {
+        if (!ServerConfig.isConfigured || session.accessToken.isBlank()) {
+            mainHandler.post { callback("", "") }
+            return
+        }
+        Thread {
+            var name = ""
+            var phone = ""
+            try {
+                val (code, body) = get("/auth/v1/user", session.accessToken)
+                if (code in 200..299) {
+                    val meta = JSONObject(body ?: "{}")
+                        .optJSONObject("user_metadata")
+                    name = meta?.optString("name")?.takeIf { it.isNotBlank() }
+                        ?: meta?.optString("full_name") ?: ""
+                    phone = meta?.optString("phone") ?: ""
+                    if (name.isNotBlank() || phone.isNotBlank()) {
+                        prefs(context).edit()
+                            .putString("name", name)
+                            .putString("phone", phone)
+                            .apply()
+                    }
+                }
+            } catch (e: Exception) {
+                // নেট নেই — রো লুকানো থাকবে, পরে আবার চেষ্টা হবে।
+            }
+            mainHandler.post { callback(name, phone) }
+        }.start()
+    }
+
+    /** v2.10.35 — মোবাইল নম্বর একবার যোগ (মুরাদ): Google
+     *  লগইনে ফোন থাকে না; Account পেজ থেকে একবার যোগ করা
+     *  যাবে, তারপর অ্যাপ থেকে বদলানো যাবে না (সাপোর্টে
+     *  যোগাযোগ)। সার্ভারে আগে থেকেই নম্বর থাকলে যোগ হবে
+     *  না — GET দিয়ে যাচাই করে তবেই PUT, যাতে পুরনো
+     *  নম্বর কোনোভাবেই ওভাররাইট না হয়। user_metadata-র
+     *  বাকি ফিল্ড (নাম ইত্যাদি) হুবহু রেখে শুধু phone
+     *  যোগ হয়; profiles টেবিলেও best-effort বসে। */
+    fun addPhoneNumber(
+        context: Context,
+        session: Session,
+        phone: String,
+        callback: (Boolean, String) -> Unit
+    ) {
+        if (!ServerConfig.isConfigured) {
+            mainHandler.post { callback(false, "Server not set up yet") }
+            return
+        }
+        Thread {
+            val result: Pair<Boolean, String> = try {
+                val (gCode, gBody) = get("/auth/v1/user", session.accessToken)
+                if (gCode !in 200..299) {
+                    false to errorReason(gCode, gBody)
+                } else {
+                    val meta = JSONObject(gBody ?: "{}")
+                        .optJSONObject("user_metadata") ?: JSONObject()
+                    val existing = meta.optString("phone")
+                    if (existing.isNotBlank()) {
+                        prefs(context).edit().putString("phone", existing).apply()
+                        false to "A phone number is already saved on this account"
+                    } else {
+                        meta.put("phone", phone)
+                        val (code, body) = put(
+                            "/auth/v1/user",
+                            JSONObject().put("data", meta),
+                            session.accessToken
+                        )
+                        if (code in 200..299) {
+                            prefs(context).edit().putString("phone", phone).apply()
+                            try {
+                                val url = ServerConfig.SUPABASE_URL.trimEnd('/') +
+                                    "/rest/v1/profiles?id=eq." + session.userId
+                                val req = Request.Builder()
+                                    .url(url)
+                                    .addHeader("apikey", ServerConfig.SUPABASE_ANON_KEY)
+                                    .addHeader(
+                                        "Authorization",
+                                        "Bearer ${session.accessToken}"
+                                    )
+                                    .patch(
+                                        JSONObject().put("phone", phone)
+                                            .toString().toRequestBody(JSON)
+                                    )
+                                    .build()
+                                client.newCall(req).execute().close()
+                            } catch (e: Exception) {
+                                // profiles-এ phone কলাম না থাকলে
+                                // metadata-রটাই যথেষ্ট।
+                            }
+                            true to "Phone number saved"
+                        } else {
+                            false to errorReason(code, body)
+                        }
+                    }
+                }
+            } catch (e: java.net.UnknownHostException) {
+                false to "No internet — check connection"
+            } catch (e: Exception) {
+                false to "Could not save — ${e.message ?: "network error"}"
+            }
+            mainHandler.post { callback(result.first, result.second) }
+        }.start()
+    }
+
     /** Google ওয়ান-ট্যাপ: এই URL ব্রাউজারে খুলতে হবে; Supabase
      *  Google লগইনের পর OAUTH_REDIRECT deep-link-এ ফেরত পাঠাবে। */
     fun googleAuthUrl(): String? {
@@ -504,9 +626,13 @@ object AuthRepository {
                         AuthResult.Fail("Google sign-in failed — empty reply")
                     } else {
                         val expiresIn = params["expires_in"]?.toLongOrNull() ?: 3600L
+                        val meta = user.optJSONObject("user_metadata")
+                        val gName = meta?.optString("name")?.takeIf { it.isNotBlank() }
+                            ?: meta?.optString("full_name") ?: ""
                         val session = Session(
                             access, refresh, userId, email,
-                            System.currentTimeMillis() + expiresIn * 1000L
+                            System.currentTimeMillis() + expiresIn * 1000L,
+                            gName, meta?.optString("phone") ?: ""
                         )
                         saveSession(context, session)
                         ensureProfile(context, session, onSynced)

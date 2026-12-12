@@ -14,8 +14,8 @@ android {
         applicationId = "com.murad.nexakeyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 151
-        versionName = "2.10.32"
+        versionCode = 155
+        versionName = "2.10.36"
     }
 
     buildTypes {

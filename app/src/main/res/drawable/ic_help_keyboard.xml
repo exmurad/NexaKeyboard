@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- v2.10.33 — Help "Keyboard isn't showing up": Material
+         keyboard, filled #000000 like the tab icons; tinted
+         white in layout. (ic_keyboard is the green app icon.) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M20,5H4C2.9,5 2,5.9 2,7v10c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7C22,5.9 21.1,5 20,5zM7,9h2v2H7V9zM11,9h2v2h-2V9zM15,9h2v2h-2V9zM7,13h10v2H7V13z" />
+</vector>

@@ -3,8 +3,9 @@ package com.murad.nexakeyboard
 import android.content.Context
 import android.util.Base64
 import java.net.SocketTimeoutException
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -482,7 +483,9 @@ class LiveWebSocket {
     @Throws(SocketTimeoutException::class)
     fun readTextMessage(): String? {
         val item = try {
-            inbound.poll(1000, TimeUnit.MILLISECONDS)
+            // SVW-TIMING: ২০০ms poll — generationComplete-এর
+            // ৬০০ms ফাইনাল (qe.java pe1) যাতে মোটা না হয়।
+            inbound.poll(200, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
             throw SocketTimeoutException("ws read interrupted")
         } ?: throw SocketTimeoutException("ws read timeout")
@@ -530,7 +533,7 @@ object LiveSetupBuilder {
     // সব মডেলের জন্য একই নির্দেশনা (SVW se1.java — প্রাইমারি
     // সহ সবসময় systemInstruction; temperature 0.3 সবসময়)।
     private const val INSTRUCTION_GENERIC =
-        "You are a strict transcription engine. Transcribe the spoken audio exactly, word for word. SCRIPT RULE (most important): write EVERY word in the script of the language it was spoken in. Bengali words MUST always stay in Bengali script, even when English words appear in the same sentence. NEVER write a Bengali word in Latin letters (never Banglish). English words MUST always stay in English (Latin) script. A mixed sentence keeps each word in its own script. Example: 'Phone OTP pathate ki abar taka poisa lage?' must be written as 'Phone OTP পাঠাতে কি আবার টাকা পয়সা লাগে?', never in Latin letters. Never translate. Output only the transcript, nothing else."
+        "You are a strict and precise speech-to-text transcriber and editor. The user speaks Bangla or English. Bangla output MUST be in Bangla script, in the Bangla language. Never translate to any other language. NEVER write Hindi or Urdu words, not even in Bangla script — if speech sounds Hindi-like, write its Bangla equivalent instead. Transcribe the spoken audio exactly, word for word. SCRIPT RULE (most important): write EVERY word in the script of the language it was spoken in. Bengali words MUST always stay in Bengali script, even when English words appear in the same sentence. NEVER write a Bengali word in Latin letters (never Banglish). English words MUST always stay in English (Latin) script. A mixed sentence keeps each word in its own script. Example: 'Phone OTP pathate ki abar taka poisa lage?' must be written as 'Phone OTP পাঠাতে কি আবার টাকা পয়সা লাগে?', never in Latin letters. Never translate. Output only the transcript, nothing else."
 
     /** setup JSON — হুবহু SVW-র আকৃতি (se1.java):
      *  temperature 0.3 সবসময়; systemInstruction সবসময়;
@@ -719,6 +722,45 @@ fun countLiveWords(text: String): Int =
     text.trim().split("\\s+".toRegex()).count { it.isNotEmpty() }
 
 // ---------------------------------------------------------------------------
+// SVW-TIMING-OBJECT — টাইমার এক হিসাবে, অডিওর দৈর্ঘ্য-ভিত্তিক
+// (SVW we1.java b() + jh4.java b() + ih4.java ডিফল্ট
+// firstTokenBaseMs=5000, firstTokenPerSecMs=30,
+// firstTokenMaxMs=20000)। আগের নির্দিষ্ট ৩সে/১.৫সে + নাজের
+// পর ৫সে আর সার্ভিসের আলাদা ৫সে latch — পরস্পরবিরোধী ছিল:
+// Live-এর হিসাব ৮সে, সার্ভিস কাটত ৫-এ। এখন সার্ভিসের latch-ও
+// এই একই হিসাব (serviceWaitMs) ব্যবহার করে।
+// ---------------------------------------------------------------------------
+object LiveTiming {
+    /** activityEnd-এর পর নাজ পাঠানোর অপেক্ষা (SVW we1.b:
+     *  min(3000 + 25ms×সেকেন্ড, 15000))। */
+    fun nudgeDelayMs(audioSeconds: Double): Long =
+        minOf(3000L + (25.0 * audioSeconds).toLong(), 15000L)
+
+    /** প্রথম লেখা আসার মোট বাজেট (SVW jh4.b + ih4 ডিফল্ট:
+     *  clamp(5000 + 30ms×সেকেন্ড, 5000, 20000))। */
+    fun firstTokenBudgetMs(audioSeconds: Double): Long =
+        (5000L + (30.0 * audioSeconds).toLong()).coerceIn(5000L, 20000L)
+
+    /** নাজের পর ছেড়ে দেওয়ার অপেক্ষা (SVW we1.b-র me1:
+     *  max(3000 + 20ms×সেকেন্ড, বাজেট − নাজ-অপেক্ষা))। */
+    fun postNudgeWaitMs(audioSeconds: Double): Long =
+        maxOf(3000L + (20.0 * audioSeconds).toLong(),
+            firstTokenBudgetMs(audioSeconds) - nudgeDelayMs(audioSeconds))
+
+    /** সার্ভিসের latch অপেক্ষা — Live-এর পুরো হিসাব + ২সে
+     *  বাফার, যাতে latch Live-এর আগে কখনো না কাটে। */
+    fun serviceWaitMs(audioSeconds: Double): Long =
+        nudgeDelayMs(audioSeconds) + postNudgeWaitMs(audioSeconds) + 2000L
+
+    /** generationComplete-এর পর ফাইনাল (SVW qe.java pe1: 600ms)। */
+    const val GENERATION_COMPLETE_FINAL_MS = 600L
+
+    /** পরিষ্কার লেখা বাড়তে থাকলে ছেড়ে-দেওয়ার টাইমার
+     *  নতুন করে শুরু (SVW qe.java oe1: 5000ms)। */
+    const val CLEAN_GROWTH_RESET_MS = 5000L
+}
+
+// ---------------------------------------------------------------------------
 // GeminiLiveVoice — Live সেশন অর্কেস্ট্রেটর (সেন্ডার + ওয়ার্কার থ্রেড)।
 // ক্যাপচার এই ক্লাস করে না — VoiceFileRecorder করে (ফাইলই সত্যের
 // উৎস); সার্ভিস রেকর্ডারের চাঙ্ক-কলব্যাক থেকে feedPcm ডাকে। UI,
@@ -754,12 +796,15 @@ class GeminiLiveVoice(
         // (SETUP_WAIT_MS/REDUCED_SETUP_WAIT_MS তোলা): SVW-র
         // মতো (we1/qe/ve1) setupComplete-র জন্য অনির্দিষ্টকাল
         // অপেক্ষা — সকেট এরর/close এলে তবেই ল্যাডার এগোবে।
-        const val TURN_WAIT_MS = 3000L // activityEnd -> turnComplete/final
-        // v2.9.14 — ট্রান্সক্রিপ্ট জমে গেছে আর outputTranscription
-        // এখনো আসেনি: মডেলের কথার-উত্তরের জন্য পুরো ৩ সেকেন্ড
-        // নয় — ~১.৫ সেকেন্ডেই ফাইনাল (লোকাল যতিচিহ্ন শেষের
-        // দাঁড়িটা দেবে)।
+        // SVW-TURN-WAIT-REMOVED — নির্দিষ্ট TURN_WAIT_MS (৩সে)
+        // তোলা: টাইমার এখন LiveTiming-এ, অডিওর দৈর্ঘ্য-ভিত্তিক
+        // (SVW we1.b/jh4.b)। শুধু v2.9.14-এর ট্রান্সক্রিপ্ট-
+        // আছে-কিন্তু-outputTranscription-নেই ছোট অপেক্ষাটা
+        // রয়ে গেছে (ফোনে প্রমাণিত গতি)।
         const val TURN_WAIT_WITH_TRANSCRIPT_MS = 1500L
+        // SVW we1.m(): একবারে সর্বোচ্চ ১২৮০০ বাইট অডিও,
+        // বাকি থাকলে ৫০ms পর আবার।
+        const val SEND_BATCH_BYTES = 12800
     }
 
     @Volatile private var state = LiveState.IDLE
@@ -835,10 +880,23 @@ class GeminiLiveVoice(
     // v2.9.6 — মডেল ডিসকভারির ক্যাশের জন্য (SharedPreferences)।
     private var appContext: Context? = null
     private var workerThread: Thread? = null
-    private var senderThread: Thread? = null
     private var ws: LiveWebSocket? = null
     private val transcript = LiveTranscriptBuilder()
-    private val audioQueue = ArrayBlockingQueue<ByteArray>(100)
+    // SVW-AUDIO-LIST-FIELDS — সীমাহীন তালিকা + index
+    // (SVW we1.java:65 g, we1.i, we1.h): কিউ ভরলে পুরনো
+    // টুকরো ফেলা বন্ধ; সংযোগ দেরি হলেও শুরুর অডিও থাকে।
+    private val audioChunks = ArrayList<ByteArray>()
+    private var sentChunkIndex = 0 // শুধু pump থ্রেডে বদলায় (we1.i)
+    @Volatile private var totalAudioBytes = 0L // we1.h
+    // SVW-SEND-EXECUTOR — অডিও-জমানো/থামা/পাঠানো এক
+    // executor-এ সারিবদ্ধ (SVW we1.java:58 f, k()/qe1.java):
+    // activityEnd হারানোর race-এর পথ নেই।
+    private var sendExecutor: ScheduledExecutorService? = null
+    @Volatile private var socketReady = false // activityStart পাঠানো হয়েছে
+    private var activityEndSent = false // শুধু pump থ্রেডে (we1.n)
+    @Volatile private var activityEndSentAtMs = 0L
+    @Volatile private var generationCompleteAtMs = 0L
+    @Volatile private var lastCleanGrowthAtMs = 0L
     private var currentKey = ""
 
     fun start(keys: List<String>, languageTag: String, listener: Listener, appContext: Context? = null) {
@@ -855,31 +913,54 @@ class GeminiLiveVoice(
         goAwaySeen = false
         state = LiveState.CONNECTING
         transcript.reset()
-        audioQueue.clear()
+        // SVW-START-RESET — তালিকা/index/পতাকা নতুন করে।
+        synchronized(audioChunks) { audioChunks.clear() }
+        sentChunkIndex = 0
+        totalAudioBytes = 0L
+        socketReady = false
+        activityEndSent = false
+        activityEndSentAtMs = 0L
+        generationCompleteAtMs = 0L
+        lastCleanGrowthAtMs = 0L
+        sendExecutor?.shutdownNow()
+        sendExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "live-sender").apply { isDaemon = true }
+        }
         currentKey = ""
-        senderThread = Thread({ senderLoop() }, "live-sender").also { it.start() }
         workerThread = Thread({ runSession(keys, languageTag) }, "live-worker").also { it.start() }
         diag("LIVE start keys=${keys.size} lang=$languageTag")
     }
 
-    /** রেকর্ডারের চাঙ্ক-কলব্যাক থেকে ডাকা হয় (ক্যাপচার থ্রেড) —
-     *  কিউতে দেওয়া ছাড়া কিছু করে না, তাই রেকর্ডিং আটকায় না।
-     *  কিউ ভরে গেলে সবচেয়ে পুরনো চাঙ্ক ফেলে দাও (ফাইলে সবই
-     *  আছে — ফলব্যাকের জন্য কিছুই হারায় না)। */
+    /** SVW-FEED-PCM — রেকর্ডারের চাঙ্ক-কলব্যাক (ক্যাপচার
+     *  থ্রেড): সীমাহীন তালিকায় জমাও, কিছুই ফেলো না
+     *  (SVW we1.java g/h), তারপর এক executor-এ pump
+     *  সারিবদ্ধ করো (we1.k/qe1.java) — রেকর্ডিং আটকায় না। */
     fun feedPcm(chunk: ByteArray) {
         if (!running || stopping) return
-        if (!audioQueue.offer(chunk)) {
-            audioQueue.poll()
-            audioQueue.offer(chunk)
+        synchronized(audioChunks) {
+            audioChunks.add(chunk)
+            totalAudioBytes += chunk.size
         }
+        enqueuePump()
     }
 
-    /** থামা (graceful): শুধু stopping ফ্ল্যাগ — সেন্ডার কিউ
-     *  খালি করে activityEnd পাঠাবে, ওয়ার্কার ENDING পর্যায়ে
-     *  চূড়ান্ত লেখা নিয়ে onFinal ডাকবে। */
+    /** থামা (graceful): stopping পতাকা + একই executor-এ
+     *  pump (SVW we1.m: পতাকা m=true থেকে যায়; setup তখনো
+     *  না হলে setupComplete এলেই pump অডিও+activityEnd
+     *  পাঠাবে)। ওয়ার্কার ENDING-এ চূড়ান্ত লেখা নেবে। */
     fun stop() {
         if (!running) return
         stopping = true
+        enqueuePump()
+    }
+
+    private fun enqueuePump(delayMs: Long = 0L) {
+        val exec = sendExecutor ?: return
+        try {
+            exec.schedule({ pumpAudio() }, delayMs, TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            // executor বন্ধ (cancel/finish) — আর পাঠানোর নেই।
+        }
     }
 
     /** ক্যান্সেল: সাথে সাথে সব থামাও, কোনো কলব্যাক নয়। */
@@ -891,67 +972,60 @@ class GeminiLiveVoice(
         try { ws?.close() } catch (e: Exception) { }
         ws = null
         workerThread?.interrupt()
-        senderThread?.interrupt()
+        // SVW-CANCEL-EXECUTOR — পাঠানোর executor-ও বন্ধ।
+        sendExecutor?.shutdownNow()
+        sendExecutor = null
         workerThread = null
-        senderThread = null
         diag("LIVE cancel")
     }
 
     // ------------------------------------------------------------------
-    // সেন্ডার থ্রেড — কিউয়ের অডিও চাঙ্ক Live-এ পাঠানো (STREAMING
-    // হলেই)। থামলে কিউ খালি করে তারপর activityEnd পাঠায় —
-    // শেষের শব্দ না পৌঁছে ফাইনাল হওয়ার সুযোগ নেই।
+    // SVW-PUMP-AUDIO — অডিও পাঠানো এক executor-এ সারিবদ্ধ
+    // (SVW we1.java m() + k()/qe1.java): তালিকা থেকে index
+    // ধরে পরপর পাঠাও, একবারে সর্বোচ্চ ১২৮০০ বাইট, বাকি
+    // থাকলে ৫০ms পর আবার। কিউ খালি হলেই একই কলে
+    // activityEnd — state-শর্ত নেই, তাই ENDING-এ জাগলেও
+    // হারায় না; অডিও পাঠাতে ব্যর্থ হলেও থামা থাকলে
+    // activityEnd পাঠানোর চেষ্টা হয়। setup তখনো না হলে
+    // (socketReady=false) কিছুই পাঠায় না — setupComplete-
+    // এর পর ready-হুক আবার pump ডাকে (qe.java:188,196)।
     // ------------------------------------------------------------------
-    private fun senderLoop() {
-        var activityEndSent = false
-        while (running) {
-            val chunk = try {
-                audioQueue.poll(100, TimeUnit.MILLISECONDS)
-            } catch (e: InterruptedException) {
-                break
-            } catch (e: Exception) {
-                break
+    private fun pumpAudio() {
+        val socket = ws ?: return
+        if (!socketReady) return
+        var batchBytes = 0
+        var sendFailed = false
+        while (true) {
+            val chunk = synchronized(audioChunks) { audioChunks.getOrNull(sentChunkIndex) }
+                ?: break
+            if (batchBytes > 0 && batchBytes + chunk.size > SEND_BATCH_BYTES) {
+                enqueuePump(50L)
+                return
             }
-            if (chunk == null) {
-                if (stopping && audioQueue.isEmpty()) {
-                    if (!activityEndSent &&
-                        (state == LiveState.STREAMING || state == LiveState.READY)
-                    ) {
-                        try {
-                            ws?.sendText(LiveSetupBuilder.buildActivityEndJson())
-                            diag("LIVE activityEnd sent after drain")
-                        } catch (e: Exception) {
-                            diag("LIVE activityEnd send fail: ${e.message}")
-                        }
-                        activityEndSent = true
-                    }
-                    break
-                }
-                continue
-            }
-            // চাঙ্ক আছে — STREAMING হওয়া পর্যন্ত অপেক্ষা (থামলে
-            // অপেক্ষা নয় — ড্রেন চালিয়ে যাও)।
-            var waited = 0
-            while (running && state != LiveState.STREAMING) {
-                if (stopping) break
-                try { Thread.sleep(50) } catch (e: InterruptedException) { break }
-                waited += 50
-                if (waited > 20000) break
-            }
-            if (!running) break
-            if (state == LiveState.STREAMING) {
-                try {
-                    ws?.sendText(
-                        LiveSetupBuilder.buildAudioJson(
-                            Base64.encodeToString(chunk, Base64.NO_WRAP)
-                        )
+            try {
+                socket.sendText(
+                    LiveSetupBuilder.buildAudioJson(
+                        Base64.encodeToString(chunk, Base64.NO_WRAP)
                     )
-                } catch (e: Exception) {
-                    diag("LIVE send audio fail: ${e.message}")
-                    break
-                }
+                )
+            } catch (e: Exception) {
+                diag("LIVE send audio fail: ${e.message}")
+                sendFailed = true
+                break
             }
-            // STREAMING নয় — চাঙ্ক বাদ (ফাইলে আছে)।
+            sentChunkIndex++
+            batchBytes += chunk.size
+        }
+        val drained = synchronized(audioChunks) { sentChunkIndex >= audioChunks.size }
+        if (stopping && !activityEndSent && (drained || sendFailed)) {
+            try {
+                socket.sendText(LiveSetupBuilder.buildActivityEndJson())
+                diag("LIVE activityEnd sent after drain")
+            } catch (e: Exception) {
+                diag("LIVE activityEnd send fail: ${e.message}")
+            }
+            activityEndSent = true
+            activityEndSentAtMs = System.currentTimeMillis()
         }
     }
 
@@ -1088,6 +1162,11 @@ class GeminiLiveVoice(
             diag("LIVE activityStart send fail: ${e.message}")
         }
         state = LiveState.STREAMING
+        // SVW-READY-HOOK — setupComplete-এর পর activityStart,
+        // সাথে সাথে pump (SVW qe.java:188,196): থামা আগেই
+        // হয়ে থাকলেও জমানো অডিও + activityEnd এখনই যাবে।
+        socketReady = true
+        enqueuePump()
         streamLoop()
         if (stopping) {
             endSessionGracefully()
@@ -1114,7 +1193,12 @@ class GeminiLiveVoice(
      *  বেরিয়ে ফাইল পথই লেখা দেবে। */
     private fun waitForSetup(socket: LiveWebSocket): LiveAttemptOutcome {
         setupOutcome = null
-        while (running && !stopping) {
+        // SVW-WAIT-SETUP-STOPPING — থামলেও চলতি চেষ্টার
+        // setupComplete পর্যন্ত অপেক্ষা (SVW we1.m-এর পতাকা):
+        // ready হলে জমানো অডিও+activityEnd যাবে; ফেল হলে
+        // ল্যাডার আর এগোবে না (runSession-এর loop-শর্ত)।
+        // cancel হলে running=false — তখনই বেরিয়ে আসে।
+        while (running) {
             try {
                 val msg = socket.readTextMessage() ?: return LiveAttemptOutcome.TRANSPORT_ERROR
                 handleMessage(msg)
@@ -1159,47 +1243,59 @@ class GeminiLiveVoice(
         val socket = ws
         var finalText = transcript.finalText
         if (socket != null) {
+            // SVW-ENDING-TIMERS — একটাই হিসাব, অডিওর
+            // দৈর্ঘ্য-ভিত্তিক (SVW we1.java b() + jh4.java b()
+            // + qe.java pe1/oe1): চূড়ান্ত লেখা খালি থাকলে
+            // activityEnd-এর পর nudgeDelayMs-এ নাজ, তারপর
+            // postNudgeWaitMs-এ ছেড়ে দেওয়া। turnComplete
+            // এলে সাথে সাথে ফাইনাল; generationComplete এলে
+            // ৬০০ms-এ ফাইনাল; পরিষ্কার লেখা বাড়তে থাকলে
+            // ৫সে টাইমার নতুন করে শুরু। ট্রান্সক্রিপ্ট আছে
+            // কিন্তু outputTranscription নেই — v2.9.14-এর
+            // ১.৫সে ছোট অপেক্ষা রয়ে গেছে।
+            val audioSeconds = totalAudioBytes / 32000.0
             val waitStart = System.currentTimeMillis()
-            var deadline = waitStart + TURN_WAIT_MS
-            while (running && System.currentTimeMillis() < deadline && !turnCompleteSeen) {
+            var giveUpAt = waitStart + LiveTiming.serviceWaitMs(audioSeconds)
+            var nudged = false
+            while (running && System.currentTimeMillis() < giveUpAt && !turnCompleteSeen) {
                 try {
                     val msg = socket.readTextMessage() ?: break
                     handleMessage(msg)
                     if (turnCompleteSeen) break
                 } catch (e: SocketTimeoutException) {
-                    // fall through to the short-wait check below
+                    // নিচের টাইমার-যাচাই চলবে
                 } catch (e: Exception) {
                     break
                 }
-                // v2.9.14 — ট্রান্সক্রিপ্ট জমে গেছে আর
-                // outputTranscription এখনো আসেনি: পুরো ৩
-                // সেকেন্ড নয়, ~১.৫ সেকেন্ডেই ফাইনাল।
-                // ট্রান্সক্রিপ্ট এখনো খালি হলে আগের অপেক্ষাই
-                // থাকবে (নাজ-পথ/ফাইল ফলব্যাক অপরিবর্তিত)।
-                if (transcript.liveText.isNotBlank() && !transcript.outputTranscriptionSeen) {
-                    deadline = minOf(deadline, waitStart + TURN_WAIT_WITH_TRANSCRIPT_MS)
-                }
-            }
-            // v2.9.6 — টার্ন শেষ হয়নি, চূড়ান্ত লেখাও নেই:
-            // নাজ পাঠিয়ে আরেকটু অপেক্ষা করো।
-            if (!turnCompleteSeen && transcript.finalText.isBlank()) {
-                try {
-                    socket.sendText(LiveSetupBuilder.buildNudgeJson())
-                    diag("LIVE nudge sent")
-                } catch (e: Exception) {
-                    diag("LIVE nudge send fail: ${e.message}")
-                }
-                val nudgeDeadline = System.currentTimeMillis() + 5000
-                while (running && System.currentTimeMillis() < nudgeDeadline && !turnCompleteSeen) {
-                    try {
-                        val msg = socket.readTextMessage() ?: break
-                        handleMessage(msg)
-                        if (turnCompleteSeen) break
-                    } catch (e: SocketTimeoutException) {
-                        continue
-                    } catch (e: Exception) {
-                        break
+                val now = System.currentTimeMillis()
+                // generationComplete (থামার পরেরটা) + ৬০০ms
+                if (generationCompleteAtMs >= waitStart &&
+                    now >= generationCompleteAtMs + LiveTiming.GENERATION_COMPLETE_FINAL_MS
+                ) break
+                if (transcript.finalText.isBlank()) {
+                    if (!nudged) {
+                        val base = if (activityEndSentAtMs > 0L) activityEndSentAtMs else waitStart
+                        if (now >= base + LiveTiming.nudgeDelayMs(audioSeconds)) {
+                            try {
+                                socket.sendText(LiveSetupBuilder.buildNudgeJson())
+                                diag("LIVE nudge sent")
+                            } catch (e: Exception) {
+                                diag("LIVE nudge send fail: ${e.message}")
+                            }
+                            nudged = true
+                            giveUpAt = minOf(giveUpAt, now + LiveTiming.postNudgeWaitMs(audioSeconds))
+                        }
                     }
+                } else if (!nudged) {
+                    if (transcript.cleanText.isNotBlank()) {
+                        // পরিষ্কার লেখা আছে: শেষ বাড়া থেকে ৫সে
+                        // (বাড়া থামার আগের হলে থামা থেকে ৫সে)।
+                        val cleanDeadline = maxOf(lastCleanGrowthAtMs, waitStart) +
+                            LiveTiming.CLEAN_GROWTH_RESET_MS
+                        if (now >= cleanDeadline) break
+                    } else if (!transcript.outputTranscriptionSeen &&
+                        now >= waitStart + TURN_WAIT_WITH_TRANSCRIPT_MS
+                    ) break
                 }
             }
             finalText = transcript.finalText
@@ -1220,7 +1316,8 @@ class GeminiLiveVoice(
         state = LiveState.DONE
         running = false
         workerThread = null
-        senderThread = null
+        sendExecutor?.shutdownNow()
+        sendExecutor = null
         try { ws?.sendClose() } catch (e: Exception) { }
         try { ws?.close() } catch (e: Exception) { }
         ws = null
@@ -1234,7 +1331,8 @@ class GeminiLiveVoice(
         state = LiveState.FAILED
         running = false
         workerThread = null
-        senderThread = null
+        sendExecutor?.shutdownNow()
+        sendExecutor = null
         try { ws?.close() } catch (e: Exception) { }
         ws = null
         val code = failCode
@@ -1307,11 +1405,20 @@ class GeminiLiveVoice(
             val parts = MiniJson.getPath(modelTurn, "parts") as? List<*>
             parts?.forEach { part ->
                 val t = (part as? Map<*, *>)?.get("text") as? String
-                if (!t.isNullOrEmpty()) transcript.addClean(t)
+                if (!t.isNullOrEmpty()) {
+                    transcript.addClean(t)
+                    // SVW-CLEAN-GROWTH-TS — পরিষ্কার লেখা বাড়ল
+                    // (qe.java z3): ENDING-এর ৫সে টাইমার
+                    // নতুন করে শুরু হবে।
+                    lastCleanGrowthAtMs = System.currentTimeMillis()
+                }
             }
         }
         val outTx = MiniJson.getPath(sc, "outputTranscription", "text") as? String
-        if (!outTx.isNullOrEmpty()) transcript.addOutputTranscription(outTx)
+        if (!outTx.isNullOrEmpty()) {
+            transcript.addOutputTranscription(outTx)
+            lastCleanGrowthAtMs = System.currentTimeMillis()
+        }
         if (MiniJson.getPath(sc, "turnComplete") == true) {
             turnCompleteSeen = true
             diag("LIVE turnComplete")
@@ -1319,7 +1426,10 @@ class GeminiLiveVoice(
         // v2.9.1 — অফিসিয়াল উদাহরণে generationComplete-ও
         // টার্ন শেষের সংকেত (turnComplete-এর পাশাপাশি)।
         if (MiniJson.getPath(sc, "generationComplete") == true) {
-            turnCompleteSeen = true
+            // SVW-GEN-COMPLETE-TS — turnComplete নয়:
+            // generationComplete এলে ৬০০ms-এ ফাইনাল
+            // (SVW qe.java pe1); সময়টা ধরে রাখো।
+            generationCompleteAtMs = System.currentTimeMillis()
             diag("LIVE generationComplete")
         }
     }
